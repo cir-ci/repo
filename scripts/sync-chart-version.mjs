@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Copies the app's version (apps/server/package.json, bumped by `changeset version`) into the Helm
 // chart's Chart.yaml: the chart is released with the app, its `version` and `appVersion` both the
-// app's, and the image tag defaults to appVersion. And into deploy/docker-compose.yml, as the image it
-// runs by default, and .env.example's example. Runs from `pnpm version-packages`;
+// app's, and the image tag defaults to appVersion. And into the Compose files, as the app's and Caddy's
+// images they run by default, and .env.example's example. Runs from `pnpm version-packages`;
 // packages/config/test/deploy-settings.test.ts fails when they differ.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -26,5 +26,7 @@ sync(
   [/^version: .*$/m, `version: ${version}`],
   [/^appVersion: .*$/m, `appVersion: ${version}`],
 )
-sync('deploy/docker-compose.yml', [/\$\{CIRCI_VERSION:-[^}]*\}/, `\${CIRCI_VERSION:-${version}}`])
+for (const path of ['deploy/docker-compose.yml', 'deploy/docker-compose.caddy.yml']) {
+  sync(path, [/\$\{CIRCI_VERSION:-[^}]*\}/, `\${CIRCI_VERSION:-${version}}`])
+}
 sync('deploy/.env.example', [/^# CIRCI_VERSION=.*$/m, `# CIRCI_VERSION=${version}`])

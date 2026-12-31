@@ -58,9 +58,10 @@ describe('deploy/docker-compose.yml', () => {
         },
       },
     )
-    const config: { services: Record<string, { ports?: { published: string }[] }> } =
+    const config: { services: Record<string, { image: string; ports?: { published: string }[] }> } =
       JSON.parse(stdout)
     expect(config.services['circi']?.ports ?? []).toEqual([])
+    expect(config.services['caddy']).not.toHaveProperty('build')
     expect(config.services['caddy']?.ports?.map((port) => port.published)).toEqual([
       '80',
       '443',

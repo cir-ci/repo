@@ -100,12 +100,15 @@ describe('deploy/docker-compose.yml', () => {
     expect(passed.filter((name) => !listed.has(name))).toEqual([])
   })
 
-  it("runs the app's released version unless CIRCI_VERSION says another", () => {
+  it('runs the released app and Caddy unless CIRCI_VERSION says another', () => {
     const { version } = z
       .object({ version: z.string() })
       .parse(JSON.parse(readFileSync(join(root, 'apps/server/package.json'), 'utf8')))
     expect(deploy('docker-compose.yml')).toContain(
       `image: ghcr.io/cir-ci/circi:\${CIRCI_VERSION:-${version}}\n`,
+    )
+    expect(deploy('docker-compose.caddy.yml')).toContain(
+      `image: ghcr.io/cir-ci/circi-caddy:\${CIRCI_VERSION:-${version}}\n`,
     )
     expect(deploy('.env.example')).toContain(`\n# CIRCI_VERSION=${version}\n`)
   })

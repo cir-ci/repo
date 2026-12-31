@@ -1,0 +1,11 @@
+# Overlay for docker-compose.caddy.yml: builds Caddy from caddy/Dockerfile instead of running the released image, for
+# another DNS provider's module (change the one line in caddy/Dockerfile). The app stays the released one.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.caddy.yml -f docker-compose.caddy-build.yml up -d --build
+#
+# Caddy is then yours to update: this, now and then, brings its security fixes. Do it with every upgrade.
+#   docker compose -f docker-compose.yml -f docker-compose.caddy.yml -f docker-compose.caddy-build.yml build --pull caddy
+services:
+  caddy:
+    build: ./caddy
+    image: circi-caddy:local

@@ -4,12 +4,9 @@
 # works without any variables). Read https://circi.dev/self-hosting/site-domains/ first, including the domain warning.
 services:
   caddy:
-    # Built here, so that caddy/Dockerfile can have another DNS provider's module. Every `up` rebuilds it, on
-    # the newest caddy:2: an upgrade needs no --build to bring Caddy's security fixes. Unchanged, it's cached.
-    build:
-      context: ./caddy
-      pull: true
-    pull_policy: build
+    # Released with the app, at the same version, with the Route53 module. For another DNS provider, change
+    # caddy/Dockerfile and add docker-compose.caddy-build.yml.
+    image: ghcr.io/cir-ci/circi-caddy:${CIRCI_VERSION:-0.2.1}
     restart: unless-stopped
     ports:
       - '80:80'
