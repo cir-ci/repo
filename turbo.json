@@ -49,8 +49,9 @@
     },
     "//#format:check": {
       "inputs": [
-        "$TURBO_ROOT$/{apps,packages,e2e,dev,docs,deploy,perf}/**",
-        "$TURBO_ROOT$/*.{json,ts,yaml,md}",
+        "$TURBO_ROOT$/{apps,packages,e2e,dev,docs,deploy,perf,scripts,.changeset,.circleci,.github}/**",
+        "$TURBO_ROOT$/*.{json,ts,js,mjs,yaml,yml,md}",
+        "$TURBO_ROOT$/.gitignore",
         "!**/node_modules/**",
         "!**/target/**",
         "!**/dist/**",
@@ -61,9 +62,10 @@
     },
     "//#lint": {
       "inputs": [
-        "$TURBO_ROOT$/{apps,packages,e2e,dev,perf}/**/*.{ts,tsx,js,json,css}",
+        "$TURBO_ROOT$/{apps,packages,e2e,dev,perf,scripts}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,json,css}",
         "$TURBO_ROOT$/.oxlintrc.json",
-        "$TURBO_ROOT$/*.{ts,json}",
+        "$TURBO_ROOT$/.gitignore",
+        "$TURBO_ROOT$/*.{ts,js,mjs,json}",
         "!**/node_modules/**",
         "!**/target/**",
         "!**/dist/**",
