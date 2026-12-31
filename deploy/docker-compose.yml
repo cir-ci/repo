@@ -16,7 +16,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: circi
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env (openssl rand -hex 32)}
       POSTGRES_DB: circi
     volumes:
       # Postgres 18 images keep their data under /var/lib/postgresql/<major>/.
@@ -40,7 +40,10 @@ services:
       # Instance > Settings (SMTP_*, AUTH_*_ENABLED, WORKSPACE_CREATION, SLACK_*, STATIC_SITES_MAX_MB,
       # UPLOAD_TIMEOUT_MINUTES, GC_GRACE_HOURS, JOB_RETENTION_DAYS, WEBHOOK_TIMEOUT_SECONDS) stay
       # changeable in the dashboard; one that is set wins and locks it there.
-      DATABASE_URL: postgres://circi:${POSTGRES_PASSWORD}@postgres:5432/circi
+      # The password goes beside the URL, not in it (node-postgres reads PGPASSWORD when the URL has none):
+      # in the URL, a `/`, `#`, `?` or `%` would have to be percent-encoded, which Compose can't do.
+      DATABASE_URL: postgres://circi@postgres:5432/circi
+      PGPASSWORD: ${POSTGRES_PASSWORD}
       DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-10}
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
       PREVIOUS_PUBLIC_URLS: ${PREVIOUS_PUBLIC_URLS:-}

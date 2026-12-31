@@ -66,7 +66,8 @@ describe('deploy/docker-compose.yml with the S3 overlay', () => {
     appUrl = `http://localhost:${appPort}`
     s3Url = `http://localhost:${s3Port}`
     env = {
-      POSTGRES_PASSWORD: 'ci-only-password',
+      // Characters that would break the connection URL if the password were put in it.
+      POSTGRES_PASSWORD: 'ci/only#pass?word%41@:',
       BETTER_AUTH_SECRET: 'ci-only-secret-that-is-at-least-32-characters',
       CIRCI_PORT: String(appPort),
       S3_PORT: String(s3Port),

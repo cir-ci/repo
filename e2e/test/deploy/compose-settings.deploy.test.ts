@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest'
 import { run } from '#stack/docker.ts'
 import { REPO_ROOT } from '#stack/paths.ts'
 
+const PASSWORD = 'pg/pass#word?%41@:'
+
 /**
  * deploy/docker-compose.yml hands each setting to the server under its own name: every setting set
  * to a value of its own, `docker compose config` (Compose's own reading of the file, no containers)
@@ -29,13 +31,15 @@ describe('deploy/docker-compose.yml', () => {
         '--format',
         'json',
       ],
-      { cwd: `${REPO_ROOT}/deploy`, env: { ...values, POSTGRES_PASSWORD: 'pg-password' } },
+      { cwd: `${REPO_ROOT}/deploy`, env: { ...values, POSTGRES_PASSWORD: PASSWORD } },
     )
     const config: { services: { circi: { environment: Record<string, string> } } } =
       JSON.parse(stdout)
     const environment = config.services.circi.environment
 
     expect(Object.fromEntries(passed.map((name) => [name, environment[name]]))).toEqual(values)
-    expect(environment['DATABASE_URL']).toBe('postgres://circi:pg-password@postgres:5432/circi')
+    // The password stays out of the URL, where its special characters would need encoding.
+    expect(environment['DATABASE_URL']).toBe('postgres://circi@postgres:5432/circi')
+    expect(environment['PGPASSWORD']).toBe(PASSWORD)
   })
 })
