@@ -8,7 +8,7 @@
 //
 // Reads GITHUB_REPOSITORY and GH_TOKEN (a token that can read commit statuses). CI_TIMEOUT_MINUTES: how long to
 // wait in all. CI_START_MINUTES: how long a job may go without any status before it counts as missing.
-const REQUIRED = ['gate', 'terraform', 'helm', 'e2e', 'compose-smoke'].map(
+const REQUIRED = ['gate', 'native-diff', 'terraform', 'helm', 'e2e', 'compose-smoke'].map(
   (job) => `ci/circleci: ${job}`,
 )
 

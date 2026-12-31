@@ -5,7 +5,7 @@
 #         The `changeset` job (branches other than main) fails when a published package changed without a
 #         changeset. The `terraform` job checks and tests deploy/terraform (`terraform test`, a mocked
 #         Docker provider: no Docker); the `helm` job lints deploy/helm/circi and checks its renders
-#         with kubeconform (`pnpm test:helm`, no cluster).
+#         with kubeconform (`pnpm test:helm`, no cluster); the `native-diff` job tests the Rust diff engine.
 #   e2e   the end-to-end tests against the real Docker stack (`e2e`) and the shipped Compose files
 #         (`compose-smoke`). Machine executor, so Docker works. Both jobs start on every pull request, so
 #         they can be required checks, and stop at once, green, when the branch changes nothing they
@@ -190,8 +190,8 @@ commands:
             - ~/.cache/Cypress
 
 jobs:
-  # Required status check. Everything in `pnpm gate`, without Docker. The image has no Rust toolchain, so
-  # the build skips the native diff engine and the JS engine (the default) is what the tests use.
+  # Everything in `pnpm gate`, without Docker. The image has no Rust toolchain, so the build skips the native
+  # diff engine and the tests use the JS one; the `native-diff` job tests the native one, the server's default.
   gate:
     executor: node-postgres
     environment:
@@ -217,6 +217,41 @@ jobs:
           command: pnpm gate:tests
           no_output_timeout: 20m
       - save-turbo
+
+  # The native diff engine (packages/diff/native, Rust), the server's default: @circi/diff's tests with the
+  # addon built, which hold it to pixelmatch's exact answers. They skip without it, so the job first checks
+  # that it loads.
+  native-diff:
+    docker:
+      - image: cimg/rust:1.100.1-node
+    resource_class: medium
+    working_directory: ~/circi
+    environment:
+      CI: 'true'
+      TURBO_TELEMETRY_DISABLED: '1'
+    steps:
+      - checkout
+      - setup
+      - restore_cache:
+          keys:
+            - cargo-v1-{{ arch }}-1.100.1-{{ checksum "packages/diff/native/Cargo.lock" }}
+      - run:
+          name: Build the addon and check that it loads
+          command: |
+            pnpm --filter @circi/diff build
+            pnpm exec node --conditions=@circi/source --input-type=module -e "
+              const { nativeEngineStatus } = await import('./packages/diff/src/engine.ts')
+              const status = nativeEngineStatus()
+              console.log(status)
+              process.exit(status.available ? 0 : 1)"
+      - save_cache:
+          key: cargo-v1-{{ arch }}-1.100.1-{{ checksum "packages/diff/native/Cargo.lock" }}
+          paths:
+            - ~/.cargo/registry
+            - packages/diff/native/target
+      - run:
+          name: '@circi/diff tests'
+          command: pnpm --filter @circi/diff test
 
   # A change to a published package (@circi/cli, @circi/vitest) needs a changeset (`pnpm changeset`).
   # Not run on main. The release pull request consumes the changesets, so there the job only succeeds: it has to
@@ -346,6 +381,8 @@ workflows:
       # The Flakiness context holds FLAKINESS_ACCESS_TOKEN, with which the test runs upload their
       # reports to Flakiness.io (packages/vitest-config/shared.ts).
       - gate:
+          context: Flakiness
+      - native-diff:
           context: Flakiness
       - terraform
       - helm
