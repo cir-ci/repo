@@ -28,6 +28,10 @@ services:
       - circi
 
   circi:
+    # Caddy is the only way in: it reaches the app on the internal network. Without this, the base file's port
+    # stays open on every interface, with the dashboard on plain HTTP and /internal/*, which Caddy hides.
+    # Needs Docker Compose 2.24 or later. To reach the app without Caddy: docker compose exec circi ...
+    ports: !reset []
     environment:
       PUBLIC_URL: https://${DASHBOARD_HOST}
       # Believe the client address Caddy forwards, and no one else's.
