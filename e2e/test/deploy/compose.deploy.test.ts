@@ -9,8 +9,8 @@ import { run } from '#stack/docker.ts'
 import { REPO_ROOT } from '#stack/paths.ts'
 
 /**
- * The shipped deploy files, as a user runs them: `deploy/docker-compose.yml` plus the S3 overlay
- * (Postgres, SeaweedFS, the bucket, CirCI built from deploy/Dockerfile) come up healthy, the admin
+ * The shipped deploy files, as a user runs them but with this checkout's image: `deploy/docker-compose.yml`
+ * plus the build and S3 overlays (Postgres, SeaweedFS, the bucket, CirCI built from deploy/Dockerfile) come up healthy, the admin
  * commands work inside the image, sign-in works, and the storage driver passes its live tests
  * against the overlay's S3 server. `pnpm test:compose`; the CircleCI job `compose-smoke` runs it.
  *
@@ -52,6 +52,8 @@ describe('deploy/docker-compose.yml with the S3 overlay', () => {
         PROJECT,
         '-f',
         'docker-compose.yml',
+        '-f',
+        'docker-compose.build.yml',
         '-f',
         'docker-compose.s3.yml',
         ...args,

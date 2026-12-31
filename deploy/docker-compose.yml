@@ -1,12 +1,16 @@
 # CirCI: single-server install with local-disk storage (the cheapest setup, PLAN §2).
 #
-#   cd deploy && cp .env.example .env   # set POSTGRES_PASSWORD and PUBLIC_URL
-#   docker compose up -d --build
+#   cd deploy && cp .env.example .env   # set POSTGRES_PASSWORD, BETTER_AUTH_SECRET and PUBLIC_URL
+#   docker compose up -d
 #   docker compose exec circi circi admin workspace create --name "Acme"
 #   docker compose exec circi circi admin project create --org acme --name "Web app"
 #
+# It runs a released image. To update, check out the newer release's tag (git fetch --tags, then
+# git checkout @circi/server@<version>) and run `docker compose up -d` again, or set CIRCI_VERSION in .env.
+#
+# To build the image from this checkout instead (development), add docker-compose.build.yml.
 # For S3-compatible storage (a local SeaweedFS for development), add the overlay:
-#   docker compose -f docker-compose.yml -f docker-compose.s3.yml up -d --build
+#   docker compose -f docker-compose.yml -f docker-compose.s3.yml up -d
 
 name: circi
 
@@ -28,10 +32,8 @@ services:
       retries: 20
 
   circi:
-    build:
-      context: ..
-      dockerfile: deploy/Dockerfile
-    image: circi:local
+    # The default is this checkout's release: `pnpm version-packages` writes it (scripts/sync-chart-version.mjs).
+    image: ghcr.io/cir-ci/circi:${CIRCI_VERSION:-0.2.1}
     restart: unless-stopped
     command: ['all']
     environment:

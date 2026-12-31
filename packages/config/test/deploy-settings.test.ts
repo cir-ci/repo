@@ -100,6 +100,16 @@ describe('deploy/docker-compose.yml', () => {
     expect(passed.filter((name) => !listed.has(name))).toEqual([])
   })
 
+  it("runs the app's released version unless CIRCI_VERSION says another", () => {
+    const { version } = z
+      .object({ version: z.string() })
+      .parse(JSON.parse(readFileSync(join(root, 'apps/server/package.json'), 'utf8')))
+    expect(deploy('docker-compose.yml')).toContain(
+      `image: ghcr.io/cir-ci/circi:\${CIRCI_VERSION:-${version}}\n`,
+    )
+    expect(deploy('.env.example')).toContain(`\n# CIRCI_VERSION=${version}\n`)
+  })
+
   it('deploy/.env.example names every setting', () => {
     const example = deploy('.env.example')
     const named = new Set([...example.matchAll(/^#? ?([A-Z0-9_]+)=/gm)].map((m) => m[1]))

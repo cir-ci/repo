@@ -1,0 +1,11 @@
+# Overlay: builds the app's image from this checkout instead of running a released one. For development, and for
+# testing the files here (`pnpm test:compose`). On a server, run a release: main holds unreleased code, and
+# database migrations only go forward.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+services:
+  circi:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: circi:local

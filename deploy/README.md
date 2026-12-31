@@ -7,7 +7,8 @@ The image and the files that run it. Installing, configuring and updating CirCI 
 | File | |
 | --- | --- |
 | `Dockerfile` | The app's image: the server bundle, the dashboard, the migrations and the native diff library |
-| `docker-compose.yml`, `.env.example` | The app and Postgres; `.env.example` names every setting (checked by `packages/config/test/deploy-settings.test.ts`) |
+| `docker-compose.yml`, `.env.example` | The released app (the version `scripts/sync-chart-version.mjs` writes, or `CIRCI_VERSION`) and Postgres; `.env.example` names every setting (checked by `packages/config/test/deploy-settings.test.ts`) |
+| `docker-compose.build.yml` | Overlay: the app built from this checkout, for development and `pnpm test:compose` |
 | `docker-compose.s3.yml` | Overlay: a local SeaweedFS for S3 storage, for development and the live S3 tests |
 | `docker-compose.caddy.yml`, `Caddyfile`, `caddy/Dockerfile` | Overlay: Caddy with the Route53 DNS module, TLS for the dashboard and the sites domain, on-demand certificates for custom domains (confirmed with `/internal/tls-ask`) |
 | [`terraform/`](terraform/README.md) | The Terraform module that runs a released image |
