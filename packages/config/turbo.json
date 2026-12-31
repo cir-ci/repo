@@ -7,6 +7,7 @@
         "$TURBO_DEFAULT$",
         "!CHANGELOG.md",
         "$TURBO_ROOT$/deploy/**",
+        "$TURBO_ROOT$/scripts/**",
         "!$TURBO_ROOT$/deploy/**/.terraform/**"
       ]
     }

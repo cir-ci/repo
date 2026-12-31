@@ -171,6 +171,22 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }} # what setup-node's registry-url .npmrc reads
           NPM_CONFIG_PROVENANCE: 'true'
+      # The action only warns when it can't create a tag, and the GitHub release it makes next then creates the tag on
+      # main's newest commit instead.
+      - if: ${{ !cancelled() && steps.changesets.outputs.published == 'true' }}
+        run: |
+          set -o pipefail
+          wrong=
+          while read -r tag; do
+            commit=$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" | tail -n 1 | cut -f 1)
+            if [ "$commit" != "$GITHUB_SHA" ]; then
+              echo "::error title=Wrong release tag::$tag is on ${commit:-no commit}, not on $GITHUB_SHA, which was published. Move it there, then use \"Re-run all jobs\"."
+              wrong=1
+            fi
+          done < <(jq -r '.[] | "\(.name)@\(.version)"' <<< "$PACKAGES")
+          [ -z "$wrong" ]
+        env:
+          PACKAGES: ${{ steps.changesets.outputs.published-packages }}
 
   # The app's images, once per version: ghcr.io/<owner>/circi:<version> (also :<major>.<minor> and :latest) and the
   # matching Caddy image, each for linux/amd64 and linux/arm64. A version is what the release's tag holds
@@ -187,12 +203,15 @@ jobs:
       commit: ${{ steps.version.outputs.commit }} # empty when the version has no tag, so there is nothing to build
       image: ${{ steps.published.outputs.image }} # whether the image is published already
       chart: ${{ steps.published.outputs.chart }} # and the chart
+      module: ${{ steps.published.outputs.module }} # and the Terraform module; empty without the mirror's key
     permissions:
       contents: read
       packages: read # read the tags on ghcr.io
       statuses: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - id: version
         run: |
           version=$(node -p "require('./apps/server/package.json').version")
@@ -203,12 +222,6 @@ jobs:
           [ -n "$commit" ] || echo "::notice::@circi/server $version has no release tag: no image, chart or Terraform module."
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
-      # The tag's commit is this run's, already checked, unless an earlier release left something unpublished.
-      - if: steps.version.outputs.commit
-        run: node scripts/wait-for-ci.mjs "$COMMIT"
-        env:
-          COMMIT: ${{ steps.version.outputs.commit }}
-          GH_TOKEN: ${{ github.token }}
       - if: steps.version.outputs.commit
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -222,10 +235,29 @@ jobs:
         run: |
           image=$(scripts/is-published.sh image "$IMAGE:$VERSION")
           chart=$(scripts/is-published.sh chart "ghcr.io/${{ github.repository_owner }}/charts/circi:$VERSION")
-          echo "image=$image" >> "$GITHUB_OUTPUT"
-          echo "chart=$chart" >> "$GITHUB_OUTPUT"
+          module=
+          if [ "$MIRROR_KEY" = true ]; then
+            # The mirror is public, so this needs no key.
+            tag=$(git ls-remote "https://github.com/${{ github.repository_owner }}/terraform-docker-circi.git" "refs/tags/v$VERSION")
+            module=$([ -n "$tag" ] && echo true || echo false)
+          else
+            echo "::notice::TERRAFORM_MIRROR_DEPLOY_KEY is not set, so the Terraform module is not mirrored."
+          fi
+          printf '%s\n' "image=$image" "chart=$chart" "module=$module" | tee -a "$GITHUB_OUTPUT"
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          MIRROR_KEY: ${{ secrets.TERRAFORM_MIRROR_DEPLOY_KEY != '' }}
+      # Only when something is missing: a release that leaves the app's version alone (the CLI's, say) mustn't depend on
+      # the CI of the app's last one. The tag's commit is usually this run's, already green; it is an older one when
+      # that release left something unpublished.
+      - if: steps.published.outputs.image == 'false' || steps.published.outputs.chart == 'false' || steps.published.outputs.module == 'false'
+        run: |
+          node scripts/release-plan.mjs --check-tag "$COMMIT" "$VERSION"
+          node scripts/wait-for-ci.mjs "$COMMIT"
+        env:
+          COMMIT: ${{ steps.version.outputs.commit }}
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
 
   image-build:
     needs: image-version
@@ -344,6 +376,7 @@ jobs:
           annotations: org.opencontainers.image.revision=${{ needs.image-version.outputs.commit }}
       - id: tag
         run: |
+          set -o pipefail
           shopt -s nullglob
           published=$(scripts/is-published.sh image "$IMAGE:$VERSION")
           if [ "$published" = true ]; then
@@ -362,6 +395,10 @@ jobs:
           # The released versions, from the release tags: the newest of all, and the newest of this <major>.<minor>.
           minor=${VERSION%.*}
           released=$(git ls-remote --refs origin 'refs/tags/@circi/server@*' | sed 's/.*@//' | sort -V)
+          if ! grep -qxF "$VERSION" <<< "$released"; then
+            echo "::error::The release tags don't include $VERSION, so :latest can't be decided. Nothing was tagged."
+            exit 1
+          fi
           if [ "$(tail -n 1 <<< "$released")" = "$VERSION" ]; then moving+=(-t "$IMAGE:latest"); fi
           if [ "$(grep "^${minor//./\\.}\." <<< "$released" | tail -n 1)" = "$VERSION" ]; then moving+=(-t "$IMAGE:$minor"); fi
           docker buildx imagetools create -t "$IMAGE-caddy:$VERSION" "${caddy[@]}"
@@ -378,7 +415,7 @@ jobs:
   helm-chart:
     needs: [image-version, image]
     # `image` is skipped when the image was published by an earlier run; a skipped job fails the implicit success().
-    if: ${{ !cancelled() && needs.image-version.outputs.chart == 'false' && (needs.image.result == 'success' || needs.image-version.outputs.image == 'true') }}
+    if: ${{ !cancelled() && needs.image-version.result == 'success' && needs.image-version.outputs.chart == 'false' && (needs.image.result == 'success' || needs.image-version.outputs.image == 'true') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -397,46 +434,27 @@ jobs:
   # The Terraform module on the Terraform Registry (cir-ci/circi/docker), which needs a repository of its own with the
   # module at its root and `vX.Y.Z` tags: each app version is copied to cir-ci/terraform-docker-circi once its image is
   # up (the module runs that image). A version already tagged there is skipped, so a rerun repairs a failed push.
-  # Pushes with a deploy key of the mirror (TERRAFORM_MIRROR_DEPLOY_KEY); without it the job only says so.
+  # Pushes with a deploy key of the mirror (TERRAFORM_MIRROR_DEPLOY_KEY); without it `image-version` only says so.
   terraform-mirror:
     needs: [image-version, image]
-    if: ${{ !cancelled() && needs.image-version.outputs.commit != '' && (needs.image.result == 'success' || needs.image-version.outputs.image == 'true') }}
+    if: ${{ !cancelled() && needs.image-version.result == 'success' && needs.image-version.outputs.module == 'false' && (needs.image.result == 'success' || needs.image-version.outputs.image == 'true') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
     env:
       VERSION: ${{ needs.image-version.outputs.version }}
     steps:
-      - id: key
-        run: |
-          if [ "${{ secrets.TERRAFORM_MIRROR_DEPLOY_KEY != '' }}" = true ]; then
-            echo "set=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::TERRAFORM_MIRROR_DEPLOY_KEY is not set, so the Terraform module was not mirrored."
-          fi
-      # Asks the mirror (public, so no key) whether this version is there, whatever its newest commit is.
-      - if: steps.key.outputs.set
-        id: tag
-        run: |
-          if git ls-remote --exit-code --tags "https://github.com/${{ github.repository_owner }}/terraform-docker-circi.git" "refs/tags/v$VERSION" > /dev/null; then
-            echo "The mirror already has v$VERSION."
-          else
-            echo "missing=true" >> "$GITHUB_OUTPUT"
-          fi
       # The module as it was released, from the release's tag, not as it is on this commit of main.
-      - if: steps.tag.outputs.missing
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.image-version.outputs.commit }}
           persist-credentials: false
-      - if: steps.tag.outputs.missing
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/terraform-docker-circi
           ssh-key: ${{ secrets.TERRAFORM_MIRROR_DEPLOY_KEY }}
           path: mirror
-      - if: steps.tag.outputs.missing
-        working-directory: mirror
+      - working-directory: mirror
         run: |
           # Every file of the module; the registry page's README instead of the module's own (which is about the code);
           # the Caddyfile the module runs (deploy/Caddyfile, which the module reads from ../ in this repository); and

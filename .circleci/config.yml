@@ -111,7 +111,14 @@ commands:
     steps:
       - run:
           name: Does this branch need the end-to-end tests?
-          command: scripts/e2e-needed.sh "$CIRCLE_BRANCH" || circleci-agent step halt
+          command: |
+            code=0
+            scripts/e2e-needed.sh "$CIRCLE_BRANCH" || code=$?
+            case $code in
+              0) ;;
+              3) circleci-agent step halt ;;
+              *) exit "$code" ;; # the script itself is broken: red, not skipped
+            esac
 
   # Turborepo's cache (.turbo/cache) makes an unchanged task instant. The key is per revision, so every
   # run saves; the restore falls back to the branch's latest, then to any run.
