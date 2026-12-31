@@ -19,6 +19,14 @@ The full guide is on the documentation site: **https://circi.dev/contributing/ho
 
 CircleCI runs on every push and pull request: the `gate` job is `pnpm gate` in its two halves, `pnpm gate:checks` (format check, lint, typecheck) and then `pnpm gate:tests` (tests and build), so the type-aware lint never runs beside the browser tests on the 8 GiB machine. A `changeset` job fails a pull request that changes a published package without a changeset. Releases run on GitHub Actions (`.github/workflows/release.yml`, for npm provenance): merging the Version Packages pull request is the release, and nothing is published until CircleCI's jobs are green for that commit. The `e2e` job (the end-to-end tests on Docker) and `compose-smoke` (the shipped Compose files) run on pushes to `main` and nightly. A nightly run is a CircleCI scheduled pipeline, which is set up in the CircleCI UI (Project Settings, Triggers) with the pipeline parameter `nightly` set to `true`. Make `gate` a required status check on pull requests.
 
+## Rolling back a release
+
+A published version is never rebuilt or replaced: undo it by pointing people at the version before, then release a fix. Example: 0.3.1 is bad, 0.3.0 was good.
+
+- **Image:** `docker buildx imagetools create -t ghcr.io/cir-ci/circi:latest -t ghcr.io/cir-ci/circi:0.3 ghcr.io/cir-ci/circi:0.3.0` (signed in to ghcr.io with write access to packages). The release workflow leaves both tags there until the next version. Going back past a database migration isn't possible: migrations only go forward.
+- **npm:** `npm dist-tag add @circi/cli@0.3.0 latest`, and `npm deprecate @circi/cli@0.3.1 "Use 0.3.0"`.
+- **Helm chart and Terraform module:** they have no `latest` to move, and the newest version is what people get by default. Say in the GitHub release that the version is bad and which one to pin, and release the fix soon.
+
 Security issues: use the repository's Security tab ("Report a vulnerability"), not a public issue.
 
 Adapted from [Ghostty's contributing guide](https://github.com/ghostty-org/ghostty/blob/main/CONTRIBUTING.md), © Mitchell Hashimoto and Ghostty contributors, MIT License (the notice is on the documentation page above).
