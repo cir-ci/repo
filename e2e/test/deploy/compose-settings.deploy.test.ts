@@ -42,4 +42,29 @@ describe('deploy/docker-compose.yml', () => {
     expect(environment['DATABASE_URL']).toBe('postgres://circi@postgres:5432/circi')
     expect(environment['PGPASSWORD']).toBe(PASSWORD)
   })
+
+  it('publishes the app only through Caddy with the Caddy overlay', async () => {
+    const files = ['-f', 'docker-compose.yml', '-f', 'docker-compose.caddy.yml']
+    const { stdout } = await run(
+      'docker',
+      ['compose', '--env-file', '/dev/null', ...files, 'config', '--format', 'json'],
+      {
+        cwd: `${REPO_ROOT}/deploy`,
+        env: {
+          POSTGRES_PASSWORD: PASSWORD,
+          BETTER_AUTH_SECRET: 'secret',
+          DASHBOARD_HOST: 'ci.example.com',
+          SITES_HOST: 'sites.example.com',
+        },
+      },
+    )
+    const config: { services: Record<string, { ports?: { published: string }[] }> } =
+      JSON.parse(stdout)
+    expect(config.services['circi']?.ports ?? []).toEqual([])
+    expect(config.services['caddy']?.ports?.map((port) => port.published)).toEqual([
+      '80',
+      '443',
+      '443',
+    ])
+  })
 })

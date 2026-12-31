@@ -4,7 +4,12 @@
 # works without any variables). Read https://circi.dev/self-hosting/site-domains/ first, including the domain warning.
 services:
   caddy:
-    build: ./caddy
+    # Built here, so that caddy/Dockerfile can have another DNS provider's module. Every `up` rebuilds it, on
+    # the newest caddy:2: an upgrade needs no --build to bring Caddy's security fixes. Unchanged, it's cached.
+    build:
+      context: ./caddy
+      pull: true
+    pull_policy: build
     restart: unless-stopped
     ports:
       - '80:80'

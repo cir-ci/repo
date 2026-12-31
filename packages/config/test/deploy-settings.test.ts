@@ -118,6 +118,15 @@ describe('deploy/docker-compose.yml', () => {
   })
 })
 
+describe('deploy/docker-compose.caddy.yml', () => {
+  it("closes the app's own port, so Caddy is the only way in", () => {
+    const overlay = deploy('docker-compose.caddy.yml')
+    const app = /\n {2}circi:\n((?: {4}.*\n|\n)*)/.exec(overlay)?.[1]
+    // `!reset` drops the base file's port; an empty list alone would keep it.
+    expect(app).toMatch(/^ {4}ports: !reset \[\]$/m)
+  })
+})
+
 /** The `include "circi.set"` lines of a Helm template's body, as setting name -> expression. */
 const sets = (body: string) =>
   new Map(

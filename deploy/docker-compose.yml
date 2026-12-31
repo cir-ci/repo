@@ -5,8 +5,9 @@
 #   docker compose exec circi circi admin workspace create --name "Acme"
 #   docker compose exec circi circi admin project create --org acme --name "Web app"
 #
-# It runs a released image. To update, check out the newer release's tag (git fetch --tags, then
-# git checkout @circi/server@<version>) and run `docker compose up -d` again, or set CIRCI_VERSION in .env.
+# It runs a released image. Use it from a release's tag, never from main: right after a release is merged,
+# main names an image that isn't published yet. To install or update: git fetch --tags, then
+# git checkout @circi/server@<version>, then `docker compose up -d`. Or set CIRCI_VERSION in .env.
 #
 # To build the image from this checkout instead (development), add docker-compose.build.yml.
 # For S3-compatible storage (a local SeaweedFS for development), add the overlay:
