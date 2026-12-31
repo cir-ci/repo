@@ -110,14 +110,31 @@ describe('release-plan.mjs', () => {
     expect((await plan('HEAD^')).out).toBe('release=false\n')
     await commit({ 'packages/new/package.json': version('0.0.1') })
     expect((await plan('HEAD^')).out).toBe('release=false\n')
-    await commit({ ...release, '.changeset/fix.md': 'A fix' })
-    expect((await plan('HEAD^')).out).toContain('release=false\n')
+  })
+
+  it('fails when a push brings a release and a later changeset', async () => {
+    const before = await git('rev-parse', 'HEAD')
+    const released = await commit(release)
+    await commit({ '.changeset/fix.md': 'A fix' })
+    const { code, out } = await plan(before)
+    expect(code).toBe(1)
+    expect(out).toContain('Merge the next Version Packages pull request')
+    expect(out).not.toContain('release=')
+    // The same follow-up in a push of its own is an ordinary one.
+    expect(await plan(released)).toEqual({ code: 0, out: 'release=false\n' })
+  })
+
+  it('releases a push that brings a release and a later commit without a changeset', async () => {
+    const before = await git('rev-parse', 'HEAD')
+    await commit(release)
+    await commit({ 'README.md': 'Hello' })
+    expect((await plan(before)).out).toBe('release=true\n')
   })
 
   it('goes by the changesets alone when started by hand', async () => {
     expect((await plan('')).out).toBe('release=true\n')
     await commit({ '.changeset/fix.md': 'A fix' })
-    expect((await plan('')).out).toContain('release=false\n')
+    expect(await plan('')).toMatchObject({ code: 1, out: expect.stringContaining('::error') })
   })
 
   /** What the script says about the release commit once `later` commits are on main. */
@@ -290,6 +307,8 @@ describe('wait-for-ci.mjs', () => {
       code: 1,
       out: expect.stringContaining("didn't finish within 0 minutes: ci/circleci: e2e"),
     })
+    expect(unfinished.out).toContain('https://circleci.test/e2e/1')
+    expect(unfinished.out).toContain('release from a newer commit on main instead')
   })
 
   it('takes a rerun over the red run before it', async () => {

@@ -97,8 +97,12 @@ for (;;) {
     }
   }
   if (late) {
-    const open = found ? inState('pending') : REQUIRED
-    stop(`CI didn't finish within ${timeout / 60_000} minutes: ${open.join(', ')}.`)
+    const open = found
+      ? inState('pending').map((c) => `${c} (${found.get(c).link ?? 'no link'})`)
+      : REQUIRED
+    stop(
+      `CI didn't finish within ${timeout / 60_000} minutes: ${open.join(', ')}. If CircleCI shows that a run there has ended (canceled, say), its status stays pending and no rerun replaces it: release from a newer commit on main instead, by merging the next Version Packages pull request or with "Run workflow".`,
+    )
   }
   // oxlint-disable-next-line no-await-in-loop -- as above
   await new Promise((resolve) => setTimeout(resolve, poll))

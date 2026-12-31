@@ -5,7 +5,8 @@
 // is only added, removed or renamed doesn't make a release. Run it from the repository's root, with full history.
 //
 //   release-plan.mjs [<before>]        prints release=true|false for HEAD, pushed on top of <before>. Without <before>
-//       (a manual run) only the changesets decide.
+//       (a manual run) only the changesets decide. Fails when versions were raised but a changeset is pending, so that
+//       a release that can't go out isn't skipped quietly.
 //   release-plan.mjs --superseded      prints superseded=true|false: whether origin/main has a newer release than HEAD.
 //       That one publishes everything HEAD hasn't, and publishing HEAD after it would move npm's `latest` back.
 //   release-plan.mjs --check-tag <commit> <version>   fails unless <commit>, which carries the tag of
@@ -76,9 +77,11 @@ if (question === '--superseded') {
   const raised =
     !question || !yes('cat-file', '-e', `${question}^{commit}`) || raises(question, 'HEAD')
   if (raised && pending('HEAD')) {
+    // On stderr: the workflow keeps stdout for the answer.
     console.error(
-      'Not a release: .changeset/ holds changes that the versions here do not count yet.',
+      '::error title=Release skipped::Nothing was published: this commit has a release but also changes that are not released yet (.changeset/), and CircleCI only tests the newest commit of a push. Merge the next Version Packages pull request: it publishes everything that is still missing. A release that is still waiting for its CI in an earlier run may count as overtaken by this one, and goes out with it.',
     )
+    process.exit(1)
   }
-  console.log(`release=${raised && !pending('HEAD')}`)
+  console.log(`release=${raised}`)
 }

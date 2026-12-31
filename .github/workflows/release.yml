@@ -5,7 +5,8 @@
 # On every push to main, `version-pr` opens or updates the "Version Packages" pull request when unreleased changesets
 # exist. The repo ruleset requires pull requests into main, so it only ever pushes the `changeset-release/main` branch;
 # merging that pull request is the release. `plan` recognizes that merge (scripts/release-plan.mjs): a commit that
-# changes versions and leaves no changeset. Any other push publishes nothing.
+# changes versions and leaves no changeset. Any other push publishes nothing. A push that raises versions but also
+# brings a changeset can't be released as it is: `plan` fails and says to merge the next Version Packages pull request.
 #
 # Nothing is published until CircleCI is green for the release's own commit: `ci` waits for its jobs
 # (scripts/wait-for-ci.mjs), and every publishing job comes after it. If a job is red, never starts, or takes more than
@@ -140,7 +141,7 @@ jobs:
           newer=$(node scripts/release-plan.mjs --superseded)
           echo "$newer" | tee -a "$GITHUB_OUTPUT"
       - if: steps.newer.outputs.superseded == 'true'
-        run: echo "::notice::main has a newer release than this commit, which publishes what this one hasn't. Not publishing to npm."
+        run: echo "::warning title=Overtaken::main has a newer release than this commit, which publishes what this one hasn't. Not publishing to npm. Check that its Release run went through."
       - if: steps.newer.outputs.superseded == 'false'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - if: steps.newer.outputs.superseded == 'false'
