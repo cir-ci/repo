@@ -2,10 +2,20 @@
 # (`id-token: write`), which CircleCI can't issue. Everything else (the gate, the end-to-end tests) stays on
 # CircleCI; see .circleci/config.yml.
 #
-# On every push to main, changesets/action either opens or updates the "Version Packages" pull request (when
-# unreleased changesets exist) or, when that pull request has just been merged, publishes @circi/cli and
-# @circi/vitest to npm. The repo ruleset requires pull requests into main, so the action only ever pushes the
-# `changeset-release/main` branch and opens a pull request; merging it is the release.
+# On every push to main, `version-pr` opens or updates the "Version Packages" pull request when unreleased changesets
+# exist. The repo ruleset requires pull requests into main, so it only ever pushes the `changeset-release/main` branch;
+# merging that pull request is the release. `plan` recognizes that merge (scripts/release-plan.mjs): a commit that
+# changes versions and leaves no changeset. Any other push publishes nothing.
+#
+# Nothing is published until CircleCI is green for the release's own commit: `ci` waits for its jobs
+# (scripts/wait-for-ci.mjs), and every publishing job comes after it. If a job is red, never starts, or takes more than
+# two hours, `ci` fails and says which. Rerun that job in CircleCI, then "Re-run failed jobs" here. If only a new commit
+# can fix it, merge that one, then release from it: merge the next Version Packages pull request or, when there is none
+# (the fix needed no changeset), start this workflow by hand on main ("Run workflow"), which publishes whatever
+# isn't published yet, after the same wait.
+#
+# `npm` publishes @circi/cli, @circi/vitest, @circi/storybook and @circi/cypress, and tags every package's version.
+# A release that a newer one has overtaken on main publishes nothing: the newer one publishes it all.
 #
 # The app is released the same way: its version is @circi/server's (Changesets versions it like the npm packages), and
 # the `image` job publishes ghcr.io/<owner>/circi:<version> and circi-caddy:<version> the first time a version is on main.
@@ -26,49 +36,134 @@ name: Release
 on:
   push:
     branches: [main]
-
-concurrency: ${{ github.workflow }}-${{ github.ref }}
+  workflow_dispatch: # publish what main has unpublished, see the top
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/circi
 
 permissions:
-  contents: write # push the changeset-release/main branch and tags, create releases
-  pull-requests: write # open and update the Version Packages pull request
-  id-token: write # npm provenance
+  contents: read # what is written to GitHub is written with the app's token (see the top)
 
 jobs:
-  release:
+  # Waits for nothing: the pull request can be open before the commit's CI is done.
+  version-pr:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    outputs:
-      published: ${{ steps.changesets.outputs.published }}
+    concurrency: version-pr # one at a time; a newer push replaces the one that waits
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v6 # reads the pnpm version from package.json's packageManager
-      - uses: actions/setup-node@v7
+      - id: changesets
+        run: |
+          files=$(find .changeset -name '*.md' ! -name README.md)
+          echo "pending=$([ -n "$files" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - if: steps.changesets.outputs.pending == 'true'
+        uses: pnpm/action-setup@v6 # reads the pnpm version from package.json's packageManager
+      - if: steps.changesets.outputs.pending == 'true'
+        uses: actions/setup-node@v7
         with:
           node-version-file: package.json # devEngines.runtime
           cache: pnpm
-          registry-url: https://registry.npmjs.org
-      - run: pnpm install --frozen-lockfile
-      # The app's token, so the pull request, its commit, the tags and the releases are cir-ci[bot]'s (see the top).
-      - id: token
+      - if: steps.changesets.outputs.pending == 'true'
+        run: pnpm install --frozen-lockfile
+      # The app's token, so the pull request and its commit are cir-ci[bot]'s (see the top).
+      - if: steps.changesets.outputs.pending == 'true'
+        id: token
         uses: actions/create-github-app-token@v3
         with:
           client-id: ${{ vars.CIRCI_APP_CLIENT_ID }}
           private-key: ${{ secrets.CIRCI_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-      # v2: v1 read what was published from the CLI's output, which Changesets v3 changed, so it skipped the
-      # tags and GitHub releases. v2 reads the file CHANGESETS_OUTPUT names, which `pnpm release` passes down.
       # It commits through the GitHub API (not git), so the commit's author is the token's: cir-ci[bot].
-      - id: changesets
+      - if: steps.changesets.outputs.pending == 'true'
         uses: changesets/action@v2
         with:
           github-token: ${{ steps.token.outputs.token }}
           version-script: pnpm version-packages
+          # Never publishes from here: `false` fails. Only its presence counts, for the pull request's text
+          # ("the packages will be published automatically").
+          publish-script: 'false'
+
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: plan
+        run: |
+          plan=$(node scripts/release-plan.mjs "$BEFORE")
+          echo "$plan" | tee -a "$GITHUB_OUTPUT"
+        env:
+          BEFORE: ${{ github.event.before }} # empty when started by hand
+
+  # Holds everything below back until CircleCI is green for this commit.
+  ci:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 130 # the script gives up first, with a message
+    permissions:
+      contents: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@v7
+      - run: node scripts/wait-for-ci.mjs "$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_TIMEOUT_MINUTES: '120' # the end-to-end job alone takes about 15, more when CircleCI queues it
+
+  npm:
+    needs: ci
+    runs-on: ubuntu-latest
+    concurrency: npm-publish # one release at a time
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+    outputs:
+      published: ${{ steps.changesets.outputs.published }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: newer
+        run: |
+          git fetch --quiet origin main
+          newer=$(node scripts/release-plan.mjs --superseded)
+          echo "$newer" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.newer.outputs.superseded == 'true'
+        run: echo "::notice::main has a newer release than this commit, which publishes what this one hasn't. Not publishing to npm."
+      - if: steps.newer.outputs.superseded == 'false'
+        uses: pnpm/action-setup@v6
+      - if: steps.newer.outputs.superseded == 'false'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: package.json # devEngines.runtime
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - if: steps.newer.outputs.superseded == 'false'
+        run: pnpm install --frozen-lockfile
+      # The app's token, so the tags and the releases are cir-ci[bot]'s (see the top).
+      - if: steps.newer.outputs.superseded == 'false'
+        id: token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.CIRCI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CIRCI_APP_PRIVATE_KEY }}
+          permission-contents: write
+      # v2: v1 read what was published from the CLI's output, which Changesets v3 changed, so it skipped the
+      # tags and GitHub releases. v2 reads the file CHANGESETS_OUTPUT names, which `pnpm release` passes down.
+      # The tags go on this run's commit.
+      - if: steps.newer.outputs.superseded == 'false'
+        id: changesets
+        uses: changesets/action@v2
+        with:
+          github-token: ${{ steps.token.outputs.token }}
           publish-script: pnpm release
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }} # what setup-node's registry-url .npmrc reads
@@ -82,7 +177,7 @@ jobs:
   # by digest; `image` tags: the Caddy version, the app version, then :<major>.<minor> and :latest. A failed build's
   # digests are kept 7 days; after that, rerun with "Re-run all jobs".
   image-version:
-    needs: release
+    needs: npm
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -335,8 +430,8 @@ jobs:
   # GitHub App, installed on cir-ci/documentation with Contents: write: its client ID is the CIRCI_APP_CLIENT_ID
   # variable, its private key the CIRCI_APP_PRIVATE_KEY secret.
   docs:
-    needs: [release, image]
-    if: ${{ !cancelled() && (needs.release.outputs.published == 'true' || (needs.image.result == 'success' && needs.image.outputs.mode != 'none')) }}
+    needs: [npm, image]
+    if: ${{ !cancelled() && (needs.npm.outputs.published == 'true' || (needs.image.result == 'success' && needs.image.outputs.mode != 'none')) }}
     runs-on: ubuntu-latest
     permissions: {}
     steps:
