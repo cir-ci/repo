@@ -1,17 +1,23 @@
 # CirCI's CI. Two workflows:
 #
 #   gate  every push and pull request: `pnpm gate` (format check, lint, typecheck, the Node, UI and web
-#         browser tests, build). No Docker. Required status check: `gate`.
+#         browser tests, build). No Docker.
 #         The `changeset` job (branches other than main) fails when a published package changed without a
 #         changeset. The `terraform` job checks and tests deploy/terraform (`terraform test`, a mocked
 #         Docker provider: no Docker); the `helm` job lints deploy/helm/circi and checks its renders
 #         with kubeconform (`pnpm test:helm`, no cluster).
-#   e2e   pushes to main and the nightly pipeline: the end-to-end tests against the real Docker stack
-#         (`e2e`) and the shipped Compose files (`compose-smoke`). Machine executor, so Docker works.
+#   e2e   the end-to-end tests against the real Docker stack (`e2e`) and the shipped Compose files
+#         (`compose-smoke`). Machine executor, so Docker works. Both jobs start on every pull request, so
+#         they can be required checks, and stop at once, green, when the branch changes nothing they
+#         cover (scripts/e2e-needed.sh). main, the nightly pipeline and the release pull request always
+#         run them.
 #   renovate  the scheduled pipeline with `renovate` = true: Renovate opens and updates the dependency
 #         pull requests (.github/renovate.json). Self-hosted here, not the hosted app, because its
 #         post-upgrade task (scripts/renovate-changeset.mjs, the changeset) must be allowed by
 #         Renovate's own configuration. It signs in as the organization's `cir-ci` GitHub App.
+#
+# Every job of the `gate` and `e2e` workflows but `changeset` must be green on a release's commit before anything is
+# published (scripts/wait-for-ci.mjs lists them: add a new job there too).
 #
 # The nightly run is a scheduled pipeline that sets the `nightly` parameter to true. Scheduled pipelines
 # are created in the CircleCI UI (Project Settings > Triggers > Add Trigger), not in this file: pick the
@@ -98,6 +104,13 @@ commands:
           version: '12.22.0'
       - node/install-packages:
           pkg-manager: pnpm
+
+  # Ends the job, green, when this branch changes nothing the end-to-end tests cover.
+  stop-unless-e2e-needed:
+    steps:
+      - run:
+          name: Does this branch need the end-to-end tests?
+          command: scripts/e2e-needed.sh "$CIRCLE_BRANCH" || circleci-agent step halt
 
   # Turborepo's cache (.turbo/cache) makes an unchanged task instant. The key is per revision, so every
   # run saves; the restore falls back to the branch's latest, then to any run.
@@ -206,10 +219,14 @@ jobs:
       - save-turbo
 
   # A change to a published package (@circi/cli, @circi/vitest) needs a changeset (`pnpm changeset`).
-  # Not run on main or on the release workflow's "Version Packages" branch, which consumes the changesets.
+  # Not run on main. The release pull request consumes the changesets, so there the job only succeeds: it has to
+  # report something, or a required `changeset` check would block every release.
   changeset:
     executor: node
     steps:
+      - run:
+          name: Is this the release pull request?
+          command: if [ "$CIRCLE_BRANCH" = changeset-release/main ]; then circleci-agent step halt; fi
       - checkout
       - run:
           name: Fetch main for the comparison
@@ -228,6 +245,7 @@ jobs:
       E2E_WORKERS: '2'
     steps:
       - checkout
+      - stop-unless-e2e-needed
       - setup
       - install-chromium
       - restore-turbo
@@ -255,6 +273,7 @@ jobs:
     executor: docker-vm
     steps:
       - checkout
+      - stop-unless-e2e-needed
       - setup
       - run:
           name: Compose smoke test
@@ -335,22 +354,21 @@ workflows:
             branches:
               ignore:
                 - main
-                # The release PR's branch, and the temporary branch changesets/action pushes its commit to
-                # first (changesets-ghcommit-temp/changeset-release/main) before moving the PR's branch there.
-                - /^(changesets-ghcommit-temp\/)?changeset-release\/main$/
+                # The temporary branch changesets/action pushes the release PR's commit to before moving
+                # the PR's branch there.
+                - /^changesets-ghcommit-temp\/.*/
 
   e2e:
-    when:
-      and:
-        - not: << pipeline.parameters.renovate >>
-        - or:
-            - << pipeline.parameters.nightly >>
-            - equal: [main, << pipeline.git.branch >>]
+    unless: << pipeline.parameters.renovate >>
     jobs:
       - e2e:
           context: Flakiness
+          filters: &not-the-temporary-branch
+            branches:
+              ignore: /^changesets-ghcommit-temp\/.*/
       - compose-smoke:
           context: Flakiness
+          filters: *not-the-temporary-branch
 
   renovate:
     when: << pipeline.parameters.renovate >>
