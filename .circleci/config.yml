@@ -12,7 +12,8 @@
 #         cover (scripts/e2e-needed.sh). main, the nightly pipeline and the release pull request always
 #         run them.
 #   renovate  the scheduled pipeline with `renovate` = true: Renovate opens and updates the dependency
-#         pull requests (.github/renovate.json). Self-hosted here, not the hosted app, because its
+#         pull requests, here and in cir-ci/action and cir-ci/documentation (each repository's own
+#         .github/renovate.json). Self-hosted here, not the hosted app, because its
 #         post-upgrade task (scripts/renovate-changeset.mjs, the changeset) must be allowed by
 #         Renovate's own configuration. It signs in as the organization's `cir-ci` GitHub App.
 #
@@ -355,10 +356,12 @@ jobs:
     resource_class: medium
     environment:
       RENOVATE_PLATFORM: github
-      RENOVATE_REPOSITORIES: '["cir-ci/repo"]'
+      # A repository without a Renovate config of its own (.github/renovate.json) is skipped, see
+      # RENOVATE_REQUIRE_CONFIG: action and documentation are updated once they have one.
+      RENOVATE_REPOSITORIES: '["cir-ci/repo", "cir-ci/action", "cir-ci/documentation"]'
       # The one command the post-upgrade task may run.
       RENOVATE_ALLOWED_COMMANDS: '["^node scripts/renovate-changeset\\.mjs$"]'
-      # The repository has its config already; commits go through GitHub's API, as the app.
+      # No onboarding pull requests; commits go through GitHub's API, as the app.
       RENOVATE_ONBOARDING: 'false'
       RENOVATE_REQUIRE_CONFIG: required
       RENOVATE_PLATFORM_COMMIT: enabled
@@ -367,7 +370,7 @@ jobs:
       - run:
           name: Renovate
           command: |
-            RENOVATE_TOKEN=$(node scripts/github-app-token.mjs cir-ci/repo)
+            RENOVATE_TOKEN=$(node scripts/github-app-token.mjs cir-ci/repo cir-ci/action cir-ci/documentation)
             export RENOVATE_TOKEN
             renovate
 

@@ -1,7 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "Dependency updates, run by the CircleCI `renovate` job (.circleci/config.yml), not the hosted app: the post-upgrade task needs a Renovate we configure. Every npm version lives in pnpm-workspace.yaml's catalog (catalogMode: strict), which Renovate updates in place; it also keeps Docker images, GitHub Actions, CircleCI orbs and images, Terraform providers, the Helm chart's images and the Rust crate's dependencies current.",
-  "extends": ["config:recommended"],
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigestsToSemver"],
   "schedule": ["before 6am on monday"],
   "minimumReleaseAge": "3 days",
   "internalChecksFilter": "strict",
@@ -14,6 +14,11 @@
     "executionMode": "branch"
   },
   "packageRules": [
+    {
+      "description": "Our own images: `pnpm version-packages` writes their versions, with the release.",
+      "matchPackageNames": ["ghcr.io/cir-ci/**"],
+      "enabled": false
+    },
     {
       "description": "One pull request a week for everything that isn't a major update.",
       "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
