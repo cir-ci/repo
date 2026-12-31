@@ -3,7 +3,7 @@
 # instead of running this (any S3-compatible service works, MinIO included).
 #
 #   docker compose -f docker-compose.yml -f docker-compose.s3.yml up -d --build
-#   CIRCI_TEST_S3_ENDPOINT=http://localhost:9000 pnpm test   # from the repo root
+#   CIRCI_TEST_S3_ENDPOINT=http://localhost:9000 pnpm --filter @circi/storage test   # from the repo root
 
 services:
   seaweedfs:
