@@ -1,0 +1,16 @@
+name: Fork approval
+# Does nothing itself. GitHub holds the `pull_request` workflows of a fork until a maintainer
+# presses "Approve workflows", so this one's end is that approval, and starts `fork-ci.yml`.
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  approved:
+    if: github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Approved
+        run: echo "A maintainer approved this commit, Fork CI starts."

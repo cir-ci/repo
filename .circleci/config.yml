@@ -11,21 +11,13 @@
 #         they can be required checks, and stop at once, green, when the branch changes nothing they
 #         cover (scripts/e2e-needed.sh). main, the nightly pipeline and the release pull request always
 #         run them.
-#   renovate  the scheduled pipeline with `renovate` = true: Renovate opens and updates the dependency
-#         pull requests, here and in cir-ci/action and cir-ci/documentation (each repository's own
-#         .github/renovate.json). Self-hosted here, not the hosted app, because its
-#         post-upgrade task (scripts/renovate-changeset.mjs, the changeset) must be allowed by
-#         Renovate's own configuration. It signs in as the organization's `cir-ci` GitHub App.
 #
 # Every job of the `gate` and `e2e` workflows but `changeset` must be green on a release's commit before anything is
 # published (scripts/wait-for-ci.mjs lists them: add a new job there too).
 #
 # The nightly run is a scheduled pipeline that sets the `nightly` parameter to true. Scheduled pipelines
-# are created in the CircleCI UI (Project Settings > Triggers > Add Trigger), not in this file: pick the
+# are created in the CircleCI UI (Project Settings > Project Setup > Schedule +), not in this file: pick the
 # branch (main), a time, and add the pipeline parameter `nightly` = true. See CONTRIBUTING.md.
-# Renovate's is another such trigger, hourly on main, with `renovate` = true (the schedule in
-# .github/renovate.json decides when it opens pull requests; the other runs rebase and answer the
-# dependency dashboard).
 version: 2.1
 
 orbs:
@@ -34,9 +26,6 @@ orbs:
 
 parameters:
   nightly:
-    type: boolean
-    default: false
-  renovate:
     type: boolean
     default: false
 
@@ -355,38 +344,9 @@ jobs:
           name: helm lint, template and kubeconform
           command: deploy/helm/test.sh
 
-  # Renovate, run on its own schedule (see the top of this file). Its image has Node, which mints
-  # the app's token (scripts/github-app-token.mjs); the token lives an hour and stays in this job.
-  renovate:
-    docker:
-      - image: renovate/renovate:44.222.5
-    resource_class: medium
-    environment:
-      RENOVATE_PLATFORM: github
-      # A repository without a Renovate config of its own (.github/renovate.json) is skipped, see
-      # RENOVATE_REQUIRE_CONFIG: action and documentation are updated once they have one.
-      RENOVATE_REPOSITORIES: '["cir-ci/repo", "cir-ci/action", "cir-ci/documentation"]'
-      # The one command the post-upgrade task may run.
-      RENOVATE_ALLOWED_COMMANDS: '["^node scripts/renovate-changeset\\.mjs$"]'
-      # No onboarding pull requests; commits go through GitHub's API, as the app.
-      RENOVATE_ONBOARDING: 'false'
-      RENOVATE_REQUIRE_CONFIG: required
-      RENOVATE_PLATFORM_COMMIT: enabled
-    steps:
-      - checkout
-      - run:
-          name: Renovate
-          command: |
-            RENOVATE_TOKEN=$(node scripts/github-app-token.mjs cir-ci/repo cir-ci/action cir-ci/documentation)
-            export RENOVATE_TOKEN
-            renovate
-
 workflows:
   gate:
-    unless:
-      or:
-        - << pipeline.parameters.nightly >>
-        - << pipeline.parameters.renovate >>
+    unless: << pipeline.parameters.nightly >>
     jobs:
       # The Flakiness context holds FLAKINESS_ACCESS_TOKEN, with which the test runs upload their
       # reports to Flakiness.io (packages/vitest-config/shared.ts).
@@ -406,7 +366,6 @@ workflows:
                 - /^changesets-ghcommit-temp\/.*/
 
   e2e:
-    unless: << pipeline.parameters.renovate >>
     jobs:
       - e2e:
           context: Flakiness
@@ -416,10 +375,3 @@ workflows:
       - compose-smoke:
           context: Flakiness
           filters: *not-the-temporary-branch
-
-  renovate:
-    when: << pipeline.parameters.renovate >>
-    jobs:
-      # The renovate context holds CIRCI_APP_CLIENT_ID and CIRCI_APP_PRIVATE_KEY (the `cir-ci` app's).
-      - renovate:
-          context: renovate
