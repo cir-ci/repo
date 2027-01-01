@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto'
+
 import { pngBytes } from '@circi/testing'
 import sharp from 'sharp'
 
@@ -20,6 +22,10 @@ export function screenshot(spec: ScreenshotSpec = {}): Promise<Buffer> {
       : {}),
   })
 }
+
+/** A light background no other run has; never close to the dot's blue, or moving the dot would change nothing visible. */
+export const randomBackground = (): string =>
+  `#${Buffer.from(randomBytes(3).map((channel) => channel | 0xc0)).toString('hex')}`
 
 export async function imageSize(png: Buffer): Promise<{ width: number; height: number }> {
   const meta = await sharp(png).metadata()

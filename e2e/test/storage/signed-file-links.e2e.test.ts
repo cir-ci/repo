@@ -11,7 +11,7 @@ import { makeSiteDir, uploadSiteCli } from '#clients/sites.ts'
 import { fileRows } from '#clients/storage.ts'
 import { uploadOrThrow } from '#clients/upload.ts'
 import { Repo } from '#github/git-repo.ts'
-import { screenshot } from '#stack/images.ts'
+import { randomBackground, screenshot } from '#stack/images.ts'
 import { useStack } from '#stack/vitest.ts'
 
 /** `BETTER_AUTH_SECRET` of the stack (e2e/compose.yml): what signed links are made with. */
@@ -54,7 +54,7 @@ describe('signed file links', () => {
     const { stack, setup } = ctx
     repo = await Repo.create()
     project = await createProject(setup.session, workspace(), 'Signed')
-    const tint = `#${randomBytes(3).toString('hex')}`
+    const tint = randomBackground()
     await repo.writeShots({ home: await screenshot({ background: tint, dot: { x: 10, y: 10 } }) })
     await repo.commit('baseline')
     const first = await uploadOrThrow({ stack, token: project.token, repo, wait: true })
