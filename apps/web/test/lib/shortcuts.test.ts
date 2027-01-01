@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { GROUP_ORDER, keyCaps, keyToken, SHORTCUTS, shortcutGroups } from '#lib/shortcuts.ts'
 import { stepIndex } from '#lib/use-list-navigation.ts'
 
+const actions = (next: boolean) =>
+  shortcutGroups(false, false, next).flatMap((g) => g.shortcuts.map((s) => s.action.type))
+
 describe('the shortcut registry', () => {
   it('has no key twice in the same scope', () => {
     const seen = new Set<string>()
@@ -29,15 +32,20 @@ describe('the shortcut registry', () => {
     // The Design mode key is listed only once the integration is on.
     // The tab keys only in the installed app, and ⌥2 to ⌥9 stand under the one row for ⌥1.
     const listed = shortcutGroups(true, true).flatMap((g) => g.shortcuts)
-    expect(listed).toHaveLength(SHORTCUTS.filter((s) => s.listed !== false).length)
-    const plain = SHORTCUTS.filter((s) => !s.installed && s.listed !== false).length
+    expect(listed).toHaveLength(SHORTCUTS.filter((s) => s.listed !== false && !s.next).length)
+    const plain = SHORTCUTS.filter((s) => !s.installed && !s.next && s.listed !== false).length
     expect(shortcutGroups(false, false).flatMap((g) => g.shortcuts)).toHaveLength(plain - 1)
+  })
+
+  it("lists the drawer's key only in the next design", () => {
+    expect(actions(false)).not.toContain('toggleDrawer')
+    expect(actions(true)).toContain('toggleDrawer')
   })
 
   it('puts every shortcut in exactly one group, in the page order', () => {
     const groups = shortcutGroups(true, true)
     const keys = groups.flatMap((g) => g.shortcuts.map((s) => `${s.scope}:${s.key}`))
-    const expected = SHORTCUTS.filter((s) => s.listed !== false)
+    const expected = SHORTCUTS.filter((s) => s.listed !== false && !s.next)
     expect(keys.toSorted()).toEqual(expected.map((s) => `${s.scope}:${s.key}`).toSorted())
     expect(new Set(keys).size).toBe(keys.length)
     expect(new Set(groups.map((g) => g.group)).size).toBe(groups.length)
@@ -138,7 +146,7 @@ describe('the help and the command menu', () => {
     const listed = shortcutGroups(true, true).flatMap((g) =>
       g.shortcuts.map((s) => `${s.scope}:${s.key}`),
     )
-    const expected = SHORTCUTS.filter((s) => s.listed !== false)
+    const expected = SHORTCUTS.filter((s) => s.listed !== false && !s.next)
     expect(listed.toSorted()).toEqual(expected.map((s) => `${s.scope}:${s.key}`).toSorted())
   })
 

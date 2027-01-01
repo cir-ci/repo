@@ -96,3 +96,30 @@
   color: var(--circi-text-primary);
   font-weight: 500;
 }
+
+/* The next design, behind its switch (next-design.ts): a path with slashes, its last part bold. */
+:where(:root[data-circi-design='next']) {
+  .slash {
+    flex: none;
+    margin-inline: 7px;
+    color: var(--circi-text-tertiary);
+  }
+
+  .link {
+    font-weight: 500;
+  }
+
+  .link:hover {
+    text-decoration: none;
+  }
+
+  .current {
+    font-weight: 650;
+  }
+
+  /* An ancestor without a page of its own. */
+  .current:not([aria-current]) {
+    color: var(--circi-text-secondary);
+    font-weight: 500;
+  }
+}

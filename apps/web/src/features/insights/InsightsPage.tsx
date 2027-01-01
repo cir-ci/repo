@@ -1,6 +1,7 @@
 import { ChartNoAxesColumnIcon, EmptyState, SegmentedControl, Select } from '@circi/ui'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { useEffect } from 'react'
 
 import { useCrumbNames } from '#features/projects/crumb-names.ts'
 import { useSidebarModel } from '#features/sidebar/api.ts'
@@ -11,6 +12,7 @@ import { QueryBoundary } from '#lib/QueryBoundary.tsx'
 import {
   insightsQuery,
   isEmpty,
+  type InsightsReport,
   type InsightsSearch,
   RANGE_OPTIONS,
   parseRange,
@@ -38,12 +40,20 @@ import {
   StorageCard,
   ProjectsCard,
 } from './Lists.tsx'
+import { showReport } from './report-view.ts'
 import { ROUTE } from './routes.ts'
 import { InsightsSort } from './sort.tsx'
 
 import styles from './Insights.module.css'
 
 const ALL = '__all__'
+
+/** `?report=`: its card scrolls into view once there is one, and again when another is asked for. */
+function useReportInView(report: InsightsReport | undefined, ready: boolean) {
+  useEffect(() => {
+    if (ready && report !== undefined) showReport(report)
+  }, [report, ready])
+}
 
 export function InsightsPage() {
   const { workspace } = useParams({ from: ROUTE })
@@ -69,6 +79,8 @@ export function InsightsPage() {
     projectItems.push({ value: search.project, label: search.project })
   }
 
+  useReportInView(search.report, query.isSuccess)
+
   return (
     <>
       <PageHeading
@@ -85,6 +97,7 @@ export function InsightsPage() {
                 go({
                   range: search.range,
                   ...(v === ALL ? {} : { project: v }),
+                  ...(search.report ? { report: search.report } : {}),
                   ...(search.sort ? { sort: search.sort } : {}),
                 })
               }

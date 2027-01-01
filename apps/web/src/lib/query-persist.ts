@@ -6,6 +6,7 @@ import {
 import { defaultShouldDehydrateQuery, type QueryClient } from '@tanstack/react-query'
 import { clear, createStore, entries, promisifyRequest, type UseStore } from 'idb-keyval'
 
+import { forgetLazyStores } from '#lib/forget-private.ts'
 import { forgetPendingChanges } from '#lib/pending-changes.ts'
 import { isPersistable, PERSIST_MAX_AGE } from '#lib/persist-policy.ts'
 import { forgetPrivateFiles } from '#lib/private-files.ts'
@@ -181,6 +182,7 @@ function stopActive(): void {
 function forgetLocalPrivate(keepTabs: boolean): void {
   useRecentStore.getState().forgetAll()
   useRecentSearchesStore.getState().forgetAll()
+  forgetLazyStores()
   if (!keepTabs) useTabStore.getState().clear()
 }
 

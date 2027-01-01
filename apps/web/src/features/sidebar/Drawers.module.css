@@ -1,0 +1,62 @@
+.heading {
+  margin: 0;
+  padding: var(--circi-space-1) var(--circi-space-2) 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+/* Focused from code only, when the drawer opens. */
+.heading:focus {
+  outline: none;
+}
+
+.project {
+  position: relative;
+}
+
+/* Room for the button at the row's end. */
+.project a {
+  padding-right: 34px;
+}
+
+.expand {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--circi-text-tertiary);
+  cursor: pointer;
+}
+
+.expand:hover {
+  color: var(--circi-text-primary);
+}
+
+.expand:focus-visible {
+  outline: 2px solid var(--circi-accent-main);
+  outline-offset: -2px;
+}
+
+.pages {
+  margin-bottom: var(--circi-space-1);
+  margin-left: 15px;
+  padding-left: 6px;
+  border-left: 1px solid var(--circi-line-subtle);
+}
+
+@media (max-width: 760px) {
+  .expand {
+    width: var(--circi-control-large);
+    height: var(--circi-control-large);
+  }
+
+  .project a {
+    padding-right: 48px;
+  }
+}

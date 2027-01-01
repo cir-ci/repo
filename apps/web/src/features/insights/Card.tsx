@@ -5,6 +5,7 @@ import { type ReactNode, useId, useState } from 'react'
 import { isProjectColor } from '#features/projects/appearance.ts'
 import { type Accessors, cellValue } from '#lib/sort.ts'
 
+import type { InsightsReport } from './api.ts'
 import { useSortedTable } from './sort.tsx'
 
 import styles from './Insights.module.css'
@@ -81,9 +82,14 @@ export function Card(props: Card.Props) {
   const [asTable, setAsTable] = useState(false)
   const showTable = asTable && props.table !== undefined && props.empty === undefined
   return (
-    <section className={styles.card} aria-labelledby={id} data-wide={props.wide ? '' : undefined}>
+    <section
+      className={styles.card}
+      aria-labelledby={id}
+      data-wide={props.wide ? '' : undefined}
+      data-report={props.report}
+    >
       <div className={styles.head}>
-        <h3 id={id} className={styles.title}>
+        <h3 id={id} className={styles.title} {...(props.report ? { tabIndex: -1 } : {})}>
           {props.title}
         </h3>
         {props.subtitle === undefined ? null : (
@@ -118,6 +124,8 @@ export function Card(props: Card.Props) {
 export namespace Card {
   export interface Props {
     title: string
+    /** The report it is the main card of: `?report=` brings it into view. */
+    report?: InsightsReport
     subtitle?: string
     children?: ReactNode
     /** Marks a chart card: it gets the legend slot even with no legend. */

@@ -12,6 +12,13 @@ import { key, rules } from './support/css-rules.ts'
 const OUTLINE_ALLOWED: Record<string, string> = {
   'packages/ui/src/AppFrame.module.css .main:focus-visible':
     '<main> is focused by the skip link only (tabindex=-1): a ring around the whole page is noise',
+  'packages/ui/src/PaneFrame.module.css .main:focus-visible': "as AppFrame's main",
+  'packages/ui/src/PaneFrame.module.css .drawerTitle:focus':
+    'the heading is focused from code only (tabindex=-1) when the drawer opens; not a control',
+  'apps/web/src/app/next/DrawerParts.module.css .title:focus':
+    "the drawer's heading is focused from code only (tabindex=-1) when it opens; not a control",
+  'apps/web/src/features/sidebar/Drawers.module.css .heading:focus':
+    "the Settings drawer's heading, as above",
   'apps/web/src/features/auth/AuthPage.module.css .column':
     "<main> is focused by the skip link only (tabindex=-1), as the shell's main",
   'apps/web/src/features/auth/AuthPage.module.css .title:focus':

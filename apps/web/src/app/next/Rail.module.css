@@ -1,0 +1,181 @@
+.rail {
+  position: relative;
+  z-index: 42;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 52px;
+  /* The first icon's center is the line of the drawer's title and the pane's breadcrumb: 31px down. */
+  padding: 13px 0 var(--circi-space-2);
+  overflow: hidden auto;
+  background: var(--circi-surface-chrome);
+  scrollbar-width: none;
+  user-select: none;
+}
+
+.workspace {
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-width: 36px;
+  min-height: 36px;
+  margin-bottom: 6px;
+}
+
+.grow {
+  flex: 1;
+}
+
+.item {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--circi-text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--circi-motion-fast),
+    color var(--circi-motion-fast);
+}
+
+.item:hover,
+.item[data-popup-open] {
+  background: var(--circi-chrome-hover);
+  color: var(--circi-text-primary);
+}
+
+.item[aria-current],
+.item[aria-pressed='true'] {
+  background: var(--circi-chrome-selected);
+  box-shadow: 0 0 0 1px var(--circi-line-strong);
+  color: var(--circi-text-primary);
+}
+
+.item:focus-visible,
+.tab:focus-visible {
+  outline: 2px solid var(--circi-accent-main);
+  outline-offset: -2px;
+}
+
+.badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  background: var(--circi-accent-main);
+  box-shadow: 0 0 0 2px var(--circi-surface-chrome);
+  color: var(--circi-accent-on-accent);
+  font-size: var(--circi-text-detail);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+/* A short window: closer together, so the account at the bottom stays in sight; the scrollbar shows
+   once even that doesn't fit. */
+@media (max-height: 480px) {
+  .rail {
+    gap: 2px;
+  }
+
+  .workspace {
+    margin-bottom: 0;
+  }
+}
+
+@media (max-height: 400px) {
+  .rail {
+    scrollbar-width: thin;
+  }
+}
+
+/* The phone's bar. */
+.bar {
+  position: relative;
+  z-index: 44;
+  display: flex;
+  flex: none;
+  justify-content: space-around;
+  box-sizing: border-box;
+  padding: var(--circi-space-1) var(--circi-space-1)
+    calc(var(--circi-space-1) + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--circi-line-subtle);
+  background: var(--circi-surface-chrome);
+  user-select: none;
+}
+
+.tab {
+  display: grid;
+  flex: 0 1 66px;
+  place-content: center;
+  place-items: center;
+  gap: 3px;
+  box-sizing: border-box;
+  min-width: 44px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--circi-text-secondary);
+  font: inherit;
+  font-size: var(--circi-text-detail);
+  font-weight: 550;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.tab[aria-current],
+.tab[aria-expanded='true'] {
+  background: var(--circi-chrome-selected);
+  color: var(--circi-text-primary);
+}
+
+.tab[aria-current] {
+  box-shadow: 0 0 0 1px var(--circi-line-strong);
+}
+
+.tabIcon {
+  position: relative;
+  display: grid;
+}
+
+/* Beside the icon, not over it. */
+.tabIcon .badge {
+  top: -4px;
+  right: auto;
+  left: 15px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .item {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .item[aria-current],
+  .item[aria-pressed='true'],
+  .tab[aria-current] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .badge {
+    border: 1px solid CanvasText;
+  }
+}

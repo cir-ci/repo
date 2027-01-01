@@ -13,6 +13,7 @@ import {
   Pane,
   StatusIcon,
   Text,
+  useDesign,
   visuallyHidden,
 } from '@circi/ui'
 import { useQuery } from '@tanstack/react-query'
@@ -48,6 +49,7 @@ import { useClientLink } from '#lib/use-client-link.ts'
 import { usePhone } from '#lib/use-phone.ts'
 import { useSelectFromParam } from '#lib/use-select-from-param.ts'
 import { useSelectableList } from '#lib/use-selectable-list.ts'
+import { useOpening, useSelectionInAddress } from '#lib/use-selection-in-address.ts'
 
 import {
   blockingText,
@@ -74,6 +76,7 @@ import {
   waitingFor,
   wakesText,
 } from './api.ts'
+import { NothingHere } from './NothingHere.tsx'
 import { ROUTE } from './routes.ts'
 
 import listStyles from '#lib/ListPage.module.css'
@@ -93,6 +96,7 @@ export const openInBuild = (
 export function TriagePage() {
   const { workspace, project } = useParams({ from: ROUTE })
   const names = useCrumbNames(workspace, project)
+  const next = useDesign() === 'next'
   useDocumentTitle('Triage', project)
   const navigate = useNavigate()
   const router = useRouter()
@@ -131,6 +135,7 @@ export function TriagePage() {
     items,
     getId: itemId,
     peekable: false,
+    startsEmpty: next,
     scope: JSON.stringify([workspace, project, find, snoozedOpen]),
   })
   const { choose, act, leave, listRef, rowProps } = list
@@ -144,6 +149,8 @@ export function TriagePage() {
     setSnoozedOpen(true)
   }
   const selected = list.missing ? undefined : list.selected
+  useSelectionInAddress(selected && itemId(selected))
+  useOpening('triage', selected, itemId, (item) => setSheetFor(itemId(item)))
   // The list from the cache may be older than the link: gone only once the server has said so.
   const linkGone = list.missing && query.isFetchedAfterMount
   const snoozing = useActionTarget(items, itemId)
@@ -305,10 +312,18 @@ export function TriagePage() {
             {() =>
               total.length === 0 && snoozedAll.length === 0 ? (
                 <div className={styles.empty}>
-                  <EmptyState tone="success" title="Triage is clear">
-                    Flaky screenshots, missing baselines and failed builds on the default branch
-                    appear here.
-                  </EmptyState>
+                  {next ? (
+                    <NothingHere
+                      workspace={workspace}
+                      project={project}
+                      name={names.project?.name ?? project}
+                    />
+                  ) : (
+                    <EmptyState tone="success" title="Triage is clear">
+                      Flaky screenshots, missing baselines and failed builds on the default branch
+                      appear here.
+                    </EmptyState>
+                  )}
                 </div>
               ) : awakeRows.length + snoozedRows.length === 0 ? (
                 <div className={styles.empty}>

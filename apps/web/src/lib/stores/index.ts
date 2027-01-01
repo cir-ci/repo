@@ -1,6 +1,8 @@
 import { DISPLAY_KEY } from '#features/builds/list/display-options.ts'
+import { DRAWER_KEY } from '#lib/forget-private.ts'
 
 import { useDisplayStore } from './display-store.ts'
+import { useDrawerStore } from './drawer-store.ts'
 import { useListStore } from './list-store.ts'
 import { useLiveStore } from './live-store.ts'
 import { useOverlayStore } from './overlay-store.ts'
@@ -8,6 +10,7 @@ import { PANES_KEY, usePaneStore } from './pane-store.ts'
 import { PWA_KEY, usePwaStore } from './pwa-store.ts'
 import { RECENT_SEARCHES_KEY, useRecentSearchesStore } from './recent-searches-store.ts'
 import { RECENT_KEY, useRecentStore } from './recent-store.ts'
+import { useSelectionStore } from './selection-store.ts'
 import { SETTINGS_RETURN_KEY, useSettingsReturnStore } from './settings-return-store.ts'
 import { useSetupStore } from './setup-store.ts'
 import { useShortcutStore } from './shortcut-store.ts'
@@ -21,6 +24,7 @@ export function resetStores(): void {
   useShortcutStore.getState().reset()
   useOverlayStore.getState().reset()
   useListStore.getState().reset()
+  useSelectionStore.getState().reset()
   useLiveStore.getState().reset()
   useWorkspaceStore.getState().reset()
   useToastStore.getState().reset()
@@ -55,6 +59,12 @@ export function resetStores(): void {
     // No storage to clear.
   }
   usePaneStore.getState().reset()
+  try {
+    localStorage.removeItem(DRAWER_KEY)
+  } catch {
+    // No storage to clear.
+  }
+  useDrawerStore.getState().reset()
   try {
     localStorage.removeItem(PWA_KEY)
   } catch {

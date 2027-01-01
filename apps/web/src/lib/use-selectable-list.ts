@@ -23,6 +23,7 @@ export function useSelectableList<T>({
   scope,
   onOpen,
   peekable = true,
+  startsEmpty = false,
 }: useSelectableList.Options<T>): useSelectableList.Result<T> {
   const chosen = useListStore((s) => s.cursorId)
   const onChoose = useListStore((s) => s.setCursorId)
@@ -30,13 +31,16 @@ export function useSelectableList<T>({
   const togglePeek = useListStore((s) => s.togglePeek)
   useEffect(() => () => useListStore.getState().reset(), [])
 
-  const { selected, missing, choose, act } = useTrackedSelection({
+  const { selected, missing, awaiting, choose, act } = useTrackedSelection({
     items,
     getId,
     chosen,
     onChoose,
     scope,
-    first: items[0],
+    first:
+      startsEmpty && chosen !== undefined && !items.some((i) => getId(i) === chosen)
+        ? undefined
+        : items[0],
   })
 
   const {
@@ -83,6 +87,7 @@ export function useSelectableList<T>({
   return {
     selected,
     missing,
+    awaiting,
     choose,
     act,
     peek,
@@ -109,12 +114,19 @@ export namespace useSelectableList {
     onOpen?: (item: T) => void
     /** Whether Space toggles the preview pane. Default true. */
     peekable?: boolean
+    /**
+     * With a link to an item that isn't here nothing is selected, so J goes to the first row.
+     * Default false: the first row is selected. The next design's.
+     */
+    startsEmpty?: boolean
   }
   export interface Result<T> {
     /** The row to show as selected. A key that changes something goes through `act` instead. */
     selected: T | undefined
     /** The person's choice (a link) isn't in the list, or not yet. */
     missing: boolean
+    /** The same, also while the list has no rows at all. */
+    awaiting: boolean
     /** The person moved the selection (undefined: back to the first row). */
     choose: (id: string | undefined) => void
     /** Runs a key's action on the selected item, or says why it can't. */

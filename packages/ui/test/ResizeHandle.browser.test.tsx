@@ -15,6 +15,7 @@ beforeEach(async () => {
 function Split(props: {
   edge?: 'start' | 'end'
   onCollapse?: () => void
+  collapseAt?: number
   spy?: (value: number) => void
   start?: number
 }) {
@@ -46,6 +47,7 @@ function Split(props: {
           setWidth(next)
         }}
         {...(props.onCollapse ? { onCollapse: props.onCollapse } : {})}
+        {...(props.collapseAt === undefined ? {} : { collapseAt: props.collapseAt })}
       />
     </div>
   )
@@ -210,6 +212,13 @@ describe('ResizeHandle pointer drag', () => {
     await drag(-120)
     expect(onCollapse).not.toHaveBeenCalled()
     await expect.element(separator()).toHaveAttribute('aria-valuenow', '200')
+  })
+
+  it('collapses at the size it is told to', async () => {
+    const onCollapse = vi.fn<() => void>()
+    await render(<Split start={210} onCollapse={onCollapse} collapseAt={120} />)
+    await drag(-120)
+    expect(onCollapse).toHaveBeenCalledOnce()
   })
 
   it('does not collapse a pane that only resizes', async () => {

@@ -1,4 +1,4 @@
-import { CloseIcon, IconButton, SearchIcon, SlidersIcon } from '@circi/ui'
+import { CloseIcon, IconButton, SearchIcon, SlidersIcon, useDesign } from '@circi/ui'
 import { useRouter, useRouterState } from '@tanstack/react-router'
 
 import { useSidebarModel } from '#features/sidebar/api.ts'
@@ -21,7 +21,9 @@ export function PhoneEnd() {
   const phone = usePhone()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const setCommandMenuOpen = useOverlayStore((s) => s.setCommandMenuOpen)
-  if (!phone) return null
+  // The next design's bar at the bottom has all of it.
+  const next = useDesign() === 'next'
+  if (!phone || next) return null
   if (isSettingsSection(currentSection(pathname)))
     return (
       <>

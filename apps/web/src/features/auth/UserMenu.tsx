@@ -28,7 +28,7 @@ import styles from './UserMenu.module.css'
  * changes at once), keyboard shortcuts, the instance's admin pages when you run it, and
  * sign out. A Base UI menu: Escape closes it and focus returns to the button.
  */
-export function UserMenu({ user }: UserMenu.Props) {
+export function UserMenu({ user, trigger, side }: UserMenu.Props) {
   const navigate = useNavigate()
   const { data: caps } = useQuery(capabilitiesQuery())
   const { canInstall, install } = useInstall()
@@ -38,18 +38,21 @@ export function UserMenu({ user }: UserMenu.Props) {
 
   return (
     <Menu
-      align="start"
+      align={side ? 'end' : 'start'}
+      {...(side ? { side } : {})}
       size="md"
       className={styles.menu}
       trigger={
-        <button
-          type="button"
-          className={styles.trigger}
-          aria-label={`Account menu for ${user.name}`}
-        >
-          <Avatar type="user" id={user.id} name={user.name} image={user.image} size={24} />
-          <span className={styles.name}>{user.name}</span>
-        </button>
+        trigger ?? (
+          <button
+            type="button"
+            className={styles.trigger}
+            aria-label={`Account menu for ${user.name}`}
+          >
+            <Avatar type="user" id={user.id} name={user.name} image={user.image} size={24} />
+            <span className={styles.name}>{user.name}</span>
+          </button>
+        )
       }
       items={[
         {
@@ -138,5 +141,8 @@ export function UserMenu({ user }: UserMenu.Props) {
 export namespace UserMenu {
   export interface Props {
     user: SessionUser
+    /** What opens the menu instead of the sidebar's button (the next design's rail). */
+    trigger?: Menu.Props['trigger']
+    side?: Menu.Props['side']
   }
 }

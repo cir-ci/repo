@@ -32,7 +32,10 @@ const ROLE_LABEL = { owner: 'Owner', admin: 'Admin', member: 'Member' } as const
  * account's without one) and Sign out. Projects live in the Projects tab's menu, and a project's
  * Baselines and Sites in the tabs on its pages. Choosing an item closes the menu.
  */
-export function useMoreMenuItems(): (Menu.Item | Menu.Separator | Menu.Content)[] {
+export function useMoreMenuItems(
+  /** The next design's: its areas in place of Insights, the views and Settings (its drawers hold those). */
+  areas?: readonly Menu.Item[],
+): (Menu.Item | Menu.Separator | Menu.Content)[] {
   const navigate = useNavigate()
   const setNewWorkspaceOpen = useOverlayStore((s) => s.setNewWorkspaceOpen)
   const { workspaces, workspace } = useWorkspaces(useChosenWorkspace())
@@ -74,6 +77,11 @@ export function useMoreMenuItems(): (Menu.Item | Menu.Separator | Menu.Content)[
         onSelect: () => setNewWorkspaceOpen(true),
       })
     items.push({ type: 'separator' })
+  }
+  if (areas) {
+    items.push(...areas, { type: 'separator' })
+    items.push({ label: 'Sign out', icon: <LogOutIcon />, onSelect: () => void signOut() })
+    return items
   }
   if (ws) {
     items.push({

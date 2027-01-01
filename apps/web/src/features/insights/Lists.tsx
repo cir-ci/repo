@@ -139,7 +139,7 @@ export function ProjectsCard({ data, days }: { data: Insights.Report; days: numb
   if (all.length < 2 || all.every((r) => r.builds === 0)) return null
   const bars = new Map(all.map((r, i) => [r, shares(all, (x) => x.builds)[i] ?? 0]))
   return (
-    <Card title="Activity by project" subtitle={rangeLabel(days)} wide>
+    <Card report="projects" title="Activity by project" subtitle={rangeLabel(days)} wide>
       <TableWrap>
         <table className={`${styles.table} ${styles.spread}`}>
           <thead>
@@ -329,6 +329,7 @@ export function ReviewerLoadCard({ data, days }: { data: Insights.Report; days: 
   const bars = new Map(data.reviewers.map((r, i) => [r, barValues[i] ?? 0]))
   return (
     <Card
+      report="reviewers"
       title="Reviewer load"
       subtitle={rangeLabel(days)}
       empty={data.reviewers.length === 0 ? 'No reviewers yet.' : undefined}

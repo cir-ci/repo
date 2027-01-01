@@ -2,6 +2,8 @@
 
 `pages.visual.test.tsx` renders the main pages (builds list, build review, Inbox, Reviews, Triage, Insights, settings) through the app's own router, sidebar included, in light and dark, on a desktop (1280x800) and a phone (390x844), and calls `toMatchScreenshot`. They show what a change of `@circi/ui` does to the real app.
 
+`next.visual.test.tsx` does the same for the next design (its switch on): every area of its shell, with the drawer closed and open, on a desktop (1440x900), a tablet (820x1100) and a phone (390x844). Its answers are `next-data.ts`.
+
 ```sh
 pnpm test:visual:pages                  # exits 1 when a page looks different from where this branch left origin/main
 pnpm test:visual:pages --base <commit>  # the same against another commit

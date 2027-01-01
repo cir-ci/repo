@@ -1,4 +1,11 @@
-import { AnnouncerProvider, AppFrame, PanelNotices, SkipLink } from '@circi/ui'
+import {
+  activeDesign,
+  AnnouncerProvider,
+  AppFrame,
+  PanelNotices,
+  SkipLink,
+  useDesign,
+} from '@circi/ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Outlet, useRouterState } from '@tanstack/react-router'
 import { lazy, type ReactNode, Suspense, useEffect, useState } from 'react'
@@ -44,6 +51,11 @@ import { WindowTitleBar } from './WindowTitleBar.tsx'
 const LoginPage = lazy(() =>
   import('#features/auth/LoginPage.tsx').then((m) => ({ default: m.LoginPage })),
 )
+// The next design's frame, drawers and icons load only while its switch is on, and then at once:
+// they arrive while the session is checked, under the same loading screen.
+const loadNextFrame = () => import('./next/NextFrame.tsx').then((m) => ({ default: m.NextFrame }))
+const NextFrame = lazy(loadNextFrame)
+if (activeDesign() === 'next') loadNextFrame().catch(() => {}) // `lazy` asks again, and reports it.
 // Likewise only the instance admin, once, right after the account is made.
 const SetupContinue = lazy(() =>
   import('#features/setup/SetupContinue.tsx').then((m) => ({ default: m.SetupContinue })),
@@ -173,6 +185,27 @@ const frameOf = (handle: HTMLElement) => handle.parentElement?.parentElement
 function SignedInFrame({ user }: { user: SessionUser }) {
   // Pages update in place when something changes: one event stream for the signed-in app.
   useLive()
+  return useDesign() === 'next' ? <NextApp user={user} /> : <CurrentApp user={user} />
+}
+
+/** The next design's app: the rail, the drawers and the pane. It has no tabs. */
+function NextApp({ user }: { user: SessionUser }) {
+  return (
+    <>
+      <Suspense fallback={<SessionCheck />}>
+        <NextFrame user={user} notices={<Notices email={user.email} />}>
+          <Outlet />
+        </NextFrame>
+      </Suspense>
+      <ProjectDialogs />
+      <WindowTitleBar />
+      <AppContextMenu />
+      <AddToHomeScreenSheet />
+    </>
+  )
+}
+
+function CurrentApp({ user }: { user: SessionUser }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const section = currentSection(pathname)
   // Settings replace the sidebar with their own navigation (Back to app, Account, Workspace, Project, Instance).

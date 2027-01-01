@@ -33,11 +33,12 @@ beforeAll(() => {
   html = readFileSync(join(out, 'index.html'), 'utf8')
 }, 120_000)
 
-/** The script and stylesheet files index.html links, as their contents. */
+/** The script and stylesheet files index.html loads with the switch off, as their contents. */
 function initial(): Buffer[] {
+  const always = html.replace(/<script>if\([^<]*document\.write\(.*?<\/script>/, '')
   return [
     ...new Set(
-      [...html.matchAll(/(?:src|href)="\/assets\/([^"]+\.(?:js|css))"/g)].map((m) => m[1]!),
+      [...always.matchAll(/(?:src|href)="\/assets\/([^"]+\.(?:js|css))"/g)].map((m) => m[1]!),
     ),
   ].map((f) => readFileSync(join(out, 'assets', f)))
 }
@@ -51,7 +52,7 @@ describe('the built dashboard', () => {
       expect(file.toString()).not.toMatch(/Franklin Variable['"]?;[^}]*src/)
     expect(html).not.toMatch(/franklin|anybody/i)
     expect(readFileSync(join(out, 'sw.js'), 'utf8')).not.toMatch(
-      /next-fonts|libre-franklin|anybody/,
+      /next-fonts|next-styles|libre-franklin|anybody/,
     )
     for (const font of ['anybody', 'inter', 'jetbrains-mono', 'libre-franklin'])
       expect(readFileSync(join(out, `licenses/${font}.txt`), 'utf8')).toContain(
@@ -97,16 +98,39 @@ describe('the built dashboard', () => {
 
   // A first page load on a server without HTTP/2 fetches about six files at a time, so the number
   // of files matters as much as their size. Before the chunk groups (vite.config.ts) it was 143
-  // files, 1,086 kB, 371 kB gzip, 90 of them one Lucide icon each; now about 58, 1,064 kB, 349 kB.
+  // files, 1,086 kB, 371 kB gzip, 90 of them one Lucide icon each; then 54, 1,023 kB, 331 kB. With
+  // everything it needs in fixed groups it is 10, whatever lazy code shares with it.
   describe('the files index.html loads', () => {
     it('stays under a file budget', () => {
-      expect(initial().length).toBeLessThanOrEqual(65)
+      expect(initial().length).toBeLessThanOrEqual(12)
     })
 
-    it('is no bigger than before the chunk groups', () => {
+    it('is no bigger than it was before the next design', () => {
       const files = initial()
-      expect(files.reduce((n, b) => n + b.length, 0)).toBeLessThanOrEqual(1086 * 1024)
-      expect(files.reduce((n, b) => n + gzipSync(b).length, 0)).toBeLessThanOrEqual(371 * 1024)
+      expect(files.reduce((n, b) => n + b.length, 0)).toBeLessThanOrEqual(1024 * 1024)
+      expect(files.reduce((n, b) => n + gzipSync(b).length, 0)).toBeLessThanOrEqual(331 * 1024)
+    })
+
+    it("has nothing of the next design's shell, drawers or icons, which load in chunks of their own", () => {
+      for (const name of ['NextFrame', 'next-icons'])
+        expect(readdirSync(join(out, 'assets')).some((f) => f.startsWith(`${name}-`))).toBe(true)
+      expect(html).not.toMatch(/NextFrame|next-icons/)
+      for (const file of initial())
+        // A class of the rail, the drawer's own words, an icon of the rail.
+        expect(file.toString()).not.toMatch(/Resize the drawer|ReviewsAreaIcon|Nothing to review/)
+    })
+
+    it("has none of the next design's styles: only the switch loads them, before the first paint", () => {
+      for (const file of initial())
+        expect(file.toString()).not.toMatch(/\[data-circi-design=|Libre Franklin Fallback/)
+      const [, file = ''] = /document\.write\('<link[^>]*href="\/assets\/([^"]+)"/.exec(html) ?? []
+      // After the stylesheets it goes with: of two rules of the same weight the later wins.
+      expect(
+        html.lastIndexOf('<link rel="stylesheet" crossorigin href="/assets/first-'),
+      ).toBeLessThan(html.indexOf('document.write'))
+      const next = readFileSync(join(out, 'assets', file), 'utf8')
+      expect(next).toContain('[data-circi-design=next]{--circi-')
+      expect(next).toMatch(/\[data-circi-design=next\]\) \._root/)
     })
 
     it('shares the static Lucide icons in one file', () => {

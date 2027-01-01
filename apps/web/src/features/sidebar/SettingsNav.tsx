@@ -55,7 +55,7 @@ import styles from './SettingsNav.module.css'
  * phone it is the body of the settings sections sheet (`SettingsSections`): no Back row (the
  * header's Close is the way out) and no Hide button.
  */
-export function SettingsNav() {
+export function SettingsNav({ back: withBack = true }: SettingsNav.Props = {}) {
   const phone = usePhone()
   const { data: caps } = useQuery(capabilitiesQuery())
   const pathname = useRouterState({ select: (s) => s.location.pathname })
@@ -69,11 +69,6 @@ export function SettingsNav() {
   const instanceWorkspaces = (instanceList?.workspaces ?? [])
     .filter((w) => !w.deletedAt)
     .toSorted(byName)
-  const router = useRouter()
-  const back = returnTarget(
-    useSettingsReturnStore((s) => s.app),
-    model?.projects,
-  )
   // The section of the page being viewed is open and first; the others are folded until opened.
   const current = currentSettingsGroup(pathname)
   const [folds, setFolds] = useState<{
@@ -275,22 +270,9 @@ export function SettingsNav() {
 
   return (
     <>
-      {phone ? null : (
+      {phone || !withBack ? null : (
         <div className={styles.header}>
-          <div className={styles.back}>
-            <NavItem
-              href={back.path}
-              icon={<ChevronLeftIcon />}
-              onClick={(e) => {
-                // A plain click goes through the router (no reload); a new-tab click keeps the link.
-                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-                e.preventDefault()
-                router.history.push(back.path)
-              }}
-            >
-              {`Back to ${back.label}`}
-            </NavItem>
-          </div>
+          <SettingsBack />
         </div>
       )}
       {orderedSettingsGroups(current, present).map((group) => (
@@ -298,6 +280,40 @@ export function SettingsNav() {
       ))}
     </>
   )
+}
+
+/** Settings' way back to the app: the page the person came from ("Back to Web app"). */
+export function SettingsBack() {
+  const router = useRouter()
+  const { workspace } = useWorkspaces(useChosenWorkspace())
+  const { data: model } = useSidebarModel(workspace?.slug)
+  const back = returnTarget(
+    useSettingsReturnStore((s) => s.app),
+    model?.projects,
+  )
+  return (
+    <div className={styles.back}>
+      <NavItem
+        href={back.path}
+        icon={<ChevronLeftIcon />}
+        onClick={(e) => {
+          // A plain click goes through the router (no reload); a new-tab click keeps the link.
+          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+          e.preventDefault()
+          router.history.push(back.path)
+        }}
+      >
+        {`Back to ${back.label}`}
+      </NavItem>
+    </div>
+  )
+}
+
+export namespace SettingsNav {
+  export interface Props {
+    /** False where the way back is drawn apart (the next design's drawer). True. */
+    back?: boolean
+  }
 }
 
 const PROJECT_PAGE_PATHS = {

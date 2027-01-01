@@ -21,10 +21,10 @@ function isPickerIcon(file: BuiltFile): boolean {
 }
 
 /**
- * The next design's fonts and the small script and stylesheet that declare them
- * (`lib/next-fonts.ts`): behind a switch that is off, so only a page that has it on fetches them.
+ * The next design's fonts, the small script and stylesheet that declare them (`lib/next-fonts.ts`)
+ * and the styles of the first load (`scripts/next-styles.ts`): behind a switch that is off, so only a page that has it on fetches them.
  */
-const NEXT_DESIGN = /(^|\/)(next-fonts|anybody|libre-franklin)-/
+const NEXT_DESIGN = /(^|\/)(next-fonts|next-styles|anybody|libre-franklin)-/
 
 const isCode = (name: string) => /\.(js|css)$/.test(name)
 

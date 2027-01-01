@@ -127,6 +127,7 @@ export function ReviewCard({ data }: { data: Insights.Report }) {
   return (
     <Card
       chart
+      report="speed"
       title="Median time to first review"
       subtitle={`${unit}, per ${bucket}`}
       empty={empty ? 'No reviews in this range.' : undefined}
@@ -223,6 +224,7 @@ export function OutcomesCard({ data }: { data: Insights.Report }) {
   return (
     <Card
       chart
+      report="outcomes"
       title={`Outcomes per ${bucket}`}
       subtitle="finished builds"
       legend={
@@ -279,6 +281,7 @@ export function BacklogCard({ data }: { data: Insights.Report }) {
   return (
     <Card
       chart
+      report="waiting"
       title="Waiting for review"
       subtitle="builds, end of each day"
       legend={<Legend items={[{ label: 'Needs review', status: 'needs-review' }]} />}
@@ -316,6 +319,7 @@ export function FlakyCard({ data }: { data: Insights.Report }) {
   return (
     <Card
       chart
+      report="flaky"
       title="Flaky screenshots"
       subtitle={`end of ${bucket}`}
       footerSlot

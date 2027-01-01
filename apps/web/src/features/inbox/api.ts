@@ -74,7 +74,7 @@ export const inboxQuery = (tab: Inbox.Tab) =>
     queryFn: () => getJson<Inbox.List>(`/api/inbox?tab=${seg(tab)}`),
   })
 
-const text = (value: unknown): string | undefined =>
+export const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() ? value.trim() : undefined
 
 /** "Checkout and 2 more" / "Build #12": what a triage assignment notice is about. */

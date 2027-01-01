@@ -4,6 +4,7 @@ import {
   ImageIcon,
   ListChecksIcon,
   TabList,
+  useDesign,
   visuallyHidden,
 } from '@circi/ui'
 import { useNavigate, useParams, useRouterState } from '@tanstack/react-router'
@@ -35,7 +36,9 @@ const PAGE_LABEL: Record<ProjectPage, string> = {
 export function usePhoneProjectTabs(): boolean {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const phone = usePhone()
-  return phone && projectPageOf(pathname) !== undefined
+  // The next design's Home drawer lists a project's pages.
+  const next = useDesign() === 'next'
+  return phone && !next && projectPageOf(pathname) !== undefined
 }
 
 /**

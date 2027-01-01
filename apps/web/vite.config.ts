@@ -8,6 +8,7 @@ import react from '@vitejs/plugin-react'
 import { build, defineConfig, type Plugin } from 'vite'
 
 import { fontPreloadTags } from './scripts/font-preload.ts'
+import { nextStyles } from './scripts/next-styles.ts'
 import { type BuiltFile, precacheEntries } from './src/sw/precache.ts'
 
 // The dev server proxies everything that isn't the dashboard to a CirCI server: :3000 (pnpm circi
@@ -84,12 +85,12 @@ function fontPreload(): Plugin {
  * lists every alias). The project icon picker's ~1,700 icons load one by one through
  * `lucide-react/dynamic`; some of them are the same files, which is fine (they join the group).
  */
-function staticLucideIconFiles(): Set<string> {
+function staticLucideIconFiles(list: string): Set<string> {
   const ui = new URL('../../packages/ui/', import.meta.url)
-  const source = readFileSync(new URL('src/icons.ts', ui), 'utf8')
+  const source = readFileSync(new URL(`src/${list}`, ui), 'utf8')
   const names = new Set<string>()
-  for (const [, list] of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*'lucide-react'/g)) {
-    for (const part of list!.split(',')) {
+  for (const [, imported] of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*'lucide-react'/g)) {
+    for (const part of imported!.split(',')) {
       const name = part.trim().split(/\s+as\s+/)[0]
       if (name && !name.startsWith('type ')) names.add(name)
     }
@@ -115,12 +116,13 @@ function staticLucideIconFiles(): Set<string> {
   return files
 }
 
-const staticIcons = staticLucideIconFiles()
+const staticIcons = staticLucideIconFiles('icons.ts')
+const nextIcons = staticLucideIconFiles('next-icons.ts')
 const lucideIcon = /lucide-react[\\/]dist[\\/]esm[\\/]icons[\\/]([^\\/]+)$/
 
 export default defineConfig({
   define: { CIRCI_BUILD_ID: JSON.stringify(buildId) },
-  plugins: [circiTokensCss(), react(), fontPreload(), serviceWorker()],
+  plugins: [circiTokensCss(), react(), fontPreload(), nextStyles(), serviceWorker()],
   resolve: {
     // `vite build` picks the `production` condition and would resolve @circi/ui to its dist (JS
     // without the compiled styles: the web CSS shrinks from 55 kB to 21 kB). Pin the source so dev
@@ -167,11 +169,32 @@ export default defineConfig({
                 return file !== undefined && staticIcons.has(file)
               },
             },
+            // The next design's own: only its shell and pages load them.
+            {
+              name: 'next-icons',
+              test: (id) => {
+                const file = lucideIcon.exec(id)?.[1]
+                return file !== undefined && nextIcons.has(file)
+              },
+            },
             // The small design-system parts the shell and nearly every page draw: each would be
             // its own script and stylesheet pair, shared between the shell and the pages.
             {
               name: 'ui-common',
               test: /packages[\\/]ui[\\/]src[\\/](Badge|Banner|ConfirmDialog|Dialog|Kbd|Link|Menu|SegmentedControl|StatusIcon|TabList|Text|TextField|Toast)\.(tsx|module\.css)$/,
+            },
+            // What index.html loads, whatever lazy code shares with it. Without these two, each new
+            // lazy chunk (the next design's shell was one) splits the first load into more files and
+            // pulls Base UI parts into it that only the lazy chunk needs.
+            {
+              name: 'base-ui-first',
+              test: /node_modules[\\/]@base-ui[\\/]/,
+              tags: ['$initial'],
+            },
+            {
+              name: 'first',
+              test: /(apps[\\/]web|packages[\\/]ui)[\\/]src[\\/]/,
+              tags: ['$initial'],
             },
             {
               name: 'base-ui',

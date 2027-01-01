@@ -47,6 +47,7 @@ export function ResizeHandle({
   defaultValue,
   onValueChange,
   onCollapse,
+  collapseAt = min - COLLAPSE_SLACK,
   edge = 'end',
   cssVar,
   label,
@@ -116,7 +117,7 @@ export function ResizeHandle({
     const d = drag.current
     if (!d) return
     const raw = d.from + sign * (event.clientX - d.x)
-    if (onCollapse && raw < min - COLLAPSE_SLACK) {
+    if (onCollapse && raw < collapseAt) {
       drag.current = null
       setActive(false)
       restore(d.inline)
@@ -188,6 +189,8 @@ export namespace ResizeHandle {
     onValueChange: (value: number) => void
     /** Called when a drag goes well past `min`; omit for a pane that only resizes. */
     onCollapse?: () => void
+    /** The width (px) a drag has to go under to collapse the pane; well under `min` by default. */
+    collapseAt?: number
     /** Which side of the pane the line is on; `end` (the default) means the pane is to its left. */
     edge?: 'start' | 'end'
     /** A custom property (`--circi-sidebar-width`) set on the parent during a drag. */

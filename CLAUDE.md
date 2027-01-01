@@ -187,8 +187,9 @@ A namespace must contain only types. Never put a value in one.
   of the dashboard. A settings page that needs another page (a project's Sites, a baseline's ignore
   regions) shows it inside settings, in its tab and frame; an app page never links into a settings
   page. The only ways in and out are the settings entry points (the workspace and account menus,
-  ⌘K, the project page's Settings button, the Inbox's reconnect notice, and right-click context menus, e.g. a project's "Project
-  settings") and settings' own way back to the app. A context menu shows its settings item only to
+  ⌘K, the project page's Settings button, the Inbox's reconnect notice, right-click context menus, e.g. a project's "Project
+  settings", and in the next design (behind its switch) the rail's Settings item, More → Settings on a phone, and Home's drawer: Members
+  and Integrations of the workspace, and a project's Settings) and settings' own way back to the app. A context menu shows its settings item only to
   those who can open those settings; the file is a named entry point in
   `apps/web/test/app/closed-settings.test.ts`.
 - **Saving settings:** a change that doesn't affect anyone's workflow saves as soon as it is made,

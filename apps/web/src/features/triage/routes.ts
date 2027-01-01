@@ -10,4 +10,10 @@ const triageRoute = createRoute({
   component: lazyRouteComponent(() => import('./TriagePage.tsx'), 'TriagePage'),
 })
 
-export const triageRoutes = [triageRoute]
+const workspaceTriageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'workspaces/$workspace/triage',
+  component: lazyRouteComponent(() => import('./WorkspaceTriagePage.tsx'), 'WorkspaceTriagePage'),
+})
+
+export const triageRoutes = [triageRoute, workspaceTriageRoute]

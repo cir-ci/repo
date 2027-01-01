@@ -65,6 +65,7 @@ export function useTrackedSelection<T>({
     selected,
     lost: next.lost,
     missing,
+    awaiting: next.awaited !== undefined,
     handovers: next.handovers,
     choose: (id) => {
       setState((s) => choosing(s, id, ids))
@@ -110,6 +111,8 @@ export namespace useTrackedSelection {
     lost: boolean
     /** The person's choice (a link) hasn't been in the list; it is selected if it comes. */
     missing: boolean
+    /** The same, also while the list has no rows at all. */
+    awaiting: boolean
     /** Changes each time another row is shown without the person asking. */
     handovers: number
     /** The person moved the selection. */

@@ -10,9 +10,22 @@ export type RangeDays = (typeof RANGES)[number]
 
 export const RANGE_OPTIONS = RANGES.map((d) => ({ value: String(d), label: `${d} days` }))
 
+/** The parts of the page the next design's drawer lists as reports. */
+export const REPORT_IDS = [
+  'speed',
+  'outcomes',
+  'waiting',
+  'flaky',
+  'projects',
+  'reviewers',
+] as const
+export type InsightsReport = (typeof REPORT_IDS)[number]
+
 export interface InsightsSearch {
   range: RangeDays
   project?: string
+  /** The report to bring into view; the whole page without one. */
+  report?: InsightsReport
   /** Each sorted table's sort: `projects:-builds,reviewers:name` (see `lib/sort.ts`). */
   sort?: string
 }
@@ -20,14 +33,16 @@ export interface InsightsSearch {
 export const parseRange = (value: unknown): RangeDays =>
   RANGES.find((d) => String(d) === String(value)) ?? 30
 
-/** `?range=7|30|90` (default 30), `?project=slug` and `?sort=`; anything else is dropped. */
+/** `?range=7|30|90` (default 30), `?project=slug`, `?report=` and `?sort=`; anything else is dropped. */
 export function validateInsightsSearch(search: Record<string, unknown>): InsightsSearch {
   const range = parseRange(search['range'])
   const project = search['project']
+  const report = REPORT_IDS.find((r) => r === search['report'])
   const sort = search['sort']
   return {
     range,
     ...(typeof project === 'string' && project ? { project } : {}),
+    ...(report ? { report } : {}),
     ...(typeof sort === 'string' && sort ? { sort } : {}),
   }
 }

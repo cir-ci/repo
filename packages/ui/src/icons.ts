@@ -1,4 +1,3 @@
-import type { LucideIcon, LucideProps } from 'lucide-react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -38,25 +37,13 @@ import {
   User,
   Users,
 } from 'lucide-react'
-import { createElement } from 'react'
+
+import { icon } from './icon.js'
 
 /** Icon props: Lucide's, so `size`, `strokeWidth`, `className` and `aria-label` all work. */
-export type IconProps = LucideProps
+export type { IconProps } from './icon.js'
 
 /** The defaults: 16px, stroke 1.75, colour inherited, hidden from assistive tech. */
-function icon(Glyph: LucideIcon, name: string) {
-  function Icon(props: IconProps) {
-    return createElement(Glyph, {
-      size: 16,
-      strokeWidth: 1.75,
-      'aria-hidden': props['aria-label'] ? undefined : true,
-      ...props,
-    })
-  }
-  Icon.displayName = name
-  return Icon
-}
-
 /*
  * The icons the web app uses today (Material icon -> Lucide icon). Add one here when a page needs
  * it; apps never import `lucide-react` themselves. Status is never one of these: use `StatusIcon`.

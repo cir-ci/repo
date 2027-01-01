@@ -1,4 +1,12 @@
-import { Avatar, ChevronsUpDownIcon, Menu, PlusIcon, SlidersIcon } from '@circi/ui'
+import {
+  Avatar,
+  BlocksIcon,
+  ChevronsUpDownIcon,
+  Menu,
+  PlusIcon,
+  SlidersIcon,
+  UsersIcon,
+} from '@circi/ui'
 import { useNavigate } from '@tanstack/react-router'
 
 import { workspaceSettingsPath, type WorkspaceRef } from '#app/shell-model.ts'
@@ -20,6 +28,9 @@ export function WorkspaceSwitcher({
   onCreate,
   canManage,
   instanceAdmin,
+  trigger,
+  side,
+  pages = false,
 }: WorkspaceSwitcher.Props) {
   const navigate = useNavigate()
   if (!current)
@@ -33,19 +44,26 @@ export function WorkspaceSwitcher({
     <Menu
       size="md"
       className={styles.menu}
+      {...(side ? { side } : {})}
       trigger={
-        <button type="button" className={styles.trigger} aria-label={`Workspace: ${current.name}`}>
-          <Avatar
-            type="workspace"
-            aria-hidden
-            slug={current.slug}
-            name={current.name}
-            picture={current.picture ?? null}
-            size={24}
-          />
-          <span className={styles.name}>{current.name}</span>
-          <ChevronsUpDownIcon size={12} />
-        </button>
+        trigger ?? (
+          <button
+            type="button"
+            className={styles.trigger}
+            aria-label={`Workspace: ${current.name}`}
+          >
+            <Avatar
+              type="workspace"
+              aria-hidden
+              slug={current.slug}
+              name={current.name}
+              picture={current.picture ?? null}
+              size={24}
+            />
+            <span className={styles.name}>{current.name}</span>
+            <ChevronsUpDownIcon size={12} />
+          </button>
+        )
       }
       items={[
         {
@@ -70,11 +88,37 @@ export function WorkspaceSwitcher({
         })),
         { type: 'separator' },
         {
-          label: 'Settings',
+          label: pages ? 'Workspace settings' : 'Settings',
           icon: <SlidersIcon />,
           onSelect: () =>
             void navigate({ href: workspaceSettingsPath(current.slug, canManage, instanceAdmin) }),
         },
+        ...(pages
+          ? [
+              {
+                label: 'Members',
+                icon: <UsersIcon />,
+                onSelect: () =>
+                  void navigate({
+                    to: '/workspaces/$workspace/settings/members',
+                    params: { workspace: current.slug },
+                  }),
+              } satisfies Menu.Item,
+            ]
+          : []),
+        ...(pages && canManage
+          ? [
+              {
+                label: 'Integrations',
+                icon: <BlocksIcon />,
+                onSelect: () =>
+                  void navigate({
+                    to: '/workspaces/$workspace/settings/integrations',
+                    params: { workspace: current.slug },
+                  }),
+              } satisfies Menu.Item,
+            ]
+          : []),
         ...(onCreate
           ? [
               {
@@ -100,5 +144,10 @@ export namespace WorkspaceSwitcher {
     canManage?: boolean | undefined
     /** Instance admins open the workspace's settings hub, not General. */
     instanceAdmin?: boolean | undefined
+    /** What opens the menu instead of the sidebar's button (the next design's rail). */
+    trigger?: Menu.Props['trigger']
+    side?: Menu.Props['side']
+    /** Lists Members and Integrations too. */
+    pages?: boolean
   }
 }

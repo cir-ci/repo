@@ -1,11 +1,12 @@
 import { Breadcrumbs, PanelHeader, visuallyHidden } from '@circi/ui'
-import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, type RefObject, use, useLayoutEffect, useRef, useState } from 'react'
 
 import { NavToggleButton } from '#app/NavToggle.tsx'
 import { PhoneEnd } from '#app/PhoneHeader.tsx'
 import { PhoneProjectTabs, usePhoneProjectTabs } from '#app/PhoneProjectTabs.tsx'
 
-import type { Crumb as CrumbType } from './crumbs.ts'
+import { type Crumb as CrumbType, withoutWorkspace } from './crumbs.ts'
+import { HeaderEndsContext } from './header-ends.ts'
 import { useClientLink } from './use-client-link.ts'
 import { usePhone } from './use-phone.ts'
 
@@ -47,6 +48,13 @@ export function PageHeading({
 }: PageHeading.Props) {
   const clientLink = useClientLink()
   const phone = usePhone()
+  const ends = use(HeaderEndsContext)
+  const shownCrumbs = ends ? withoutWorkspace(crumbs) : crumbs
+  const crumbItem = (crumb: PageHeading.Crumb) => ({
+    label: crumb.label,
+    ...(crumb.link ? clientLink(crumb.link) : {}),
+    ...(crumb.link && crumb.tooltip ? { tooltip: crumb.tooltip } : {}),
+  })
   const statusRef = useRef<HTMLDivElement>(null)
   const statusRow = useStatusRow(statusRef, Boolean(status))
   return (
@@ -56,22 +64,15 @@ export function PageHeading({
         <>
           {phone ? null : find}
           {actions}
-          <PhoneEnd />
+          {ends ? ends.end : <PhoneEnd />}
         </>
       }
     >
-      <NavToggleButton />
+      {ends ? ends.start : <NavToggleButton />}
       <Breadcrumbs
         {...(status ? { className: styles.shrinkCrumbs, currentMayTruncate: true } : {})}
         currentIsHeading={!headingInPage}
-        items={[
-          ...crumbs.map((crumb) => ({
-            label: crumb.label,
-            ...(crumb.link ? clientLink(crumb.link) : {}),
-            ...(crumb.link && crumb.tooltip ? { tooltip: crumb.tooltip } : {}),
-          })),
-          { label: title },
-        ]}
+        items={[...shownCrumbs.map(crumbItem), { label: title }]}
       />
       {after ? (
         // Beside the title; with `afterOwnRow`, on a phone a row of its own under it.

@@ -29,6 +29,11 @@ export const keys = {
   rules: (workspace: string, project: string) => ['rules', workspace, project] as const,
   triage: (workspace?: string, project?: string) =>
     (workspace === undefined ? ['triage'] : ['triage', workspace, project]) as Key,
+  /** The triage of every project of a workspace (or of all of them); `rest` is the filters of one list. */
+  workspaceTriage: (workspace?: string, ...rest: unknown[]) =>
+    (workspace === undefined
+      ? ['workspace-triage']
+      : ['workspace-triage', workspace, ...rest]) as Key,
   snapshotHistory: (workspace: string, project: string, name: string, build: unknown) =>
     ['snapshot-history', workspace, project, name, build] as const,
 
@@ -66,6 +71,9 @@ export const keys = {
   branches: (workspace: string, project: string | null, text: string) =>
     ['branches', workspace, project, text] as const,
   views: (workspace: string) => ['views', workspace] as const,
+  /** How many builds each saved view lists, in one workspace or (no argument) all of them. */
+  viewCounts: (workspace?: string) =>
+    (workspace === undefined ? ['view-counts'] : ['view-counts', workspace]) as Key,
   /** The sidebar of one workspace, or (no argument) of all of them. */
   sidebar: (workspace?: string) =>
     (workspace === undefined ? ['sidebar'] : ['sidebar', workspace]) as Key,

@@ -111,3 +111,89 @@
     height: 44px;
   }
 }
+
+/* The next design, behind its switch (next-design.ts): 30px rows on the chrome of a drawer, a count
+   as plain figures, the current page filled. On that fill the quiet text takes the secondary color. */
+:where(:root[data-circi-design='next']) {
+  .figure {
+    flex: none;
+    color: var(--circi-text-tertiary);
+    font-size: var(--circi-text-body);
+    font-weight: 450;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .root,
+  .root[data-tall],
+  .root[data-sub],
+  .root[data-more] {
+    gap: 9px;
+    width: 100%;
+    height: 30px;
+    padding: 0 var(--circi-space-2);
+    font-size: var(--circi-text-body);
+    font-weight: 500;
+  }
+
+  .root[data-sub] {
+    padding-left: 33px;
+  }
+
+  .root[data-more] {
+    color: var(--circi-text-secondary);
+  }
+
+  .root:hover {
+    background: var(--circi-chrome-hover);
+  }
+
+  .root[data-selected],
+  .root[data-selected]:hover {
+    background: var(--circi-chrome-selected);
+    box-shadow: none;
+  }
+
+  .root[data-within] {
+    background: transparent;
+  }
+
+  .root[data-selected] .figure {
+    color: var(--circi-text-secondary);
+  }
+
+  .root:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .icon {
+    color: var(--circi-text-secondary);
+  }
+
+  .icon > svg,
+  .root[data-sub] .icon > svg {
+    width: 16px;
+    height: 16px;
+    stroke-width: 1.5;
+  }
+
+  @media (pointer: coarse) {
+    .root {
+      min-height: 30px;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .root,
+    .root[data-sub],
+    .root[data-more] {
+      height: var(--circi-control-large);
+    }
+  }
+
+  @media (forced-colors: active) {
+    .root[data-selected] {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
+}

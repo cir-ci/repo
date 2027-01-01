@@ -120,3 +120,24 @@
     flex: 1 0 100%;
   }
 }
+
+/* The next design, behind its switch (next-design.ts): its icon, title and buttons share the line of
+   the rail's first icon and the drawer's title. */
+:where(:root[data-circi-design='next']) {
+  .root {
+    gap: var(--circi-space-1);
+    min-height: 45px;
+    padding: 6px var(--circi-space-2);
+  }
+
+  /* The button at the start keeps its size where a status row stretches what is beside it. */
+  .root:has(> :is([data-header-row], [data-header-status])) > [data-header-fixed] {
+    flex: none;
+  }
+
+  @media (max-width: 760px) {
+    .root {
+      padding-left: var(--circi-space-3);
+    }
+  }
+}

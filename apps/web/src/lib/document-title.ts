@@ -1,3 +1,4 @@
+import { activeDesign } from '@circi/ui'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 
 /** The installed app: its window already says it's CirCI, so the title leaves the name out. */
@@ -73,6 +74,9 @@ function subscribeDisplayMode(onChange: () => void): () => void {
     for (const list of lists) list.removeEventListener('change', onChange)
   }
 }
+
+/** Whether the app keeps its own row of tabs: installed, and not in the next design, which has none. */
+export const hasAppTabs = (): boolean => isInstalled() && activeDesign() !== 'next'
 
 /** `isInstalled()`, followed as the display mode changes: components that show or hide on it use this. */
 export const useInstalled = () =>
