@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash } from 'node:crypto'
 
 import type { Build } from '@circi/api'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createProject } from '#clients/admin.ts'
 import { uploadOrThrow } from '#clients/upload.ts'
 import { Repo } from '#github/git-repo.ts'
-import { screenshot } from '#stack/images.ts'
+import { randomBackground, screenshot } from '#stack/images.ts'
 import { useBrowser, useStack } from '#stack/vitest.ts'
 
 /** The same upload against LocalStack: the bytes land in the bucket and the dashboard serves them back. */
@@ -30,7 +30,7 @@ describe('S3 storage on LocalStack', () => {
 
     // A colour of its own: the bucket and the file index are shared with other files.
     const home = await screenshot({
-      background: `#${randomBytes(3).toString('hex')}`,
+      background: randomBackground(),
       dot: { x: 10, y: 10 },
     })
     await repo.writeShots({ home })
