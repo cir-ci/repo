@@ -151,7 +151,13 @@ export function useRuleActions(workspace: string, project: string) {
       meta: { what: 'save the rotation' },
       mutationFn: (body: ReturnType<typeof rotationBody>) =>
         send<Triage.Rotation>('PUT', base('triage-rotation'), body),
-      onSuccess: refresh,
+      onSuccess: (rotation) => {
+        queryClient.setQueryData<ReviewRule.Settings>(
+          keys.rules(workspace, project),
+          (page) => page && { ...page, rotation: { ...page.rotation, ...rotation } },
+        )
+        return refresh()
+      },
     }),
   }
 }

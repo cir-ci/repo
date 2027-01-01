@@ -1,7 +1,6 @@
-import type { PersistedClient } from '@tanstack/query-persist-client-core'
 import type { DehydratedState } from '@tanstack/react-query'
 
-type DehydratedQuery = DehydratedState['queries'][number]
+export type DehydratedQuery = DehydratedState['queries'][number]
 
 /**
  * What of the query cache is kept on this device between visits (see `query-persist.ts`). The
@@ -91,36 +90,41 @@ export function isExcluded(queryKey: readonly unknown[]): boolean {
   return name !== undefined && (EXCLUDED.has(name) || name.startsWith('instance-'))
 }
 
-export interface PruneOptions {
+export interface PickOptions {
   now: number
+  /** How many characters of JSON a query takes; asked once for each that isn't too old. */
+  sizeOf: (query: DehydratedQuery) => number
   maxAge?: number
   maxChars?: number
 }
 
 /**
  * What goes to storage (and what comes back from it): only allowlisted queries not older than
- * `maxAge`, newest first until `maxChars` of JSON is used, and no mutations (an unfinished
- * change is never replayed on another day). Run on both sides, so an older build's wider list
- * can't smuggle anything back in.
+ * `maxAge`, newest first until `maxChars` of JSON is used. Run on both sides, so an older build's
+ * wider list can't smuggle anything back in.
  */
-export function pruneForStorage(client: PersistedClient, options: PruneOptions): PersistedClient {
-  const { now, maxAge = PERSIST_MAX_AGE, maxChars = PERSIST_MAX_CHARS } = options
-  const candidates = client.clientState.queries
-    .filter((q) => isPersistable(q.queryKey) && now - q.state.dataUpdatedAt <= maxAge)
-    .toSorted((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)
+export function pickForStorage(
+  queries: readonly DehydratedQuery[],
+  { now, sizeOf, maxAge = PERSIST_MAX_AGE, maxChars = PERSIST_MAX_CHARS }: PickOptions,
+): DehydratedQuery[] {
   const kept: DehydratedQuery[] = []
   let used = 0
+  const candidates = queries
+    .filter((q) => isPersistable(q.queryKey) && now - q.state.dataUpdatedAt <= maxAge)
+    .toSorted((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)
   for (const query of candidates) {
-    const size = JSON.stringify(query).length
+    const size = sizeOf(query)
     if (used + size > maxChars) continue
     used += size
     kept.push(query)
   }
-  return { ...client, clientState: { mutations: [], queries: kept } }
+  return kept
 }
 
-/** A stored cache read back from text, or undefined when it isn't one (corrupt, or from another format). */
-export function parsePersisted(text: string): PersistedClient | undefined {
+/** One stored query read back from text, or undefined when it isn't one (corrupt, or from another format). */
+export function parseStoredQuery(
+  text: string,
+): { buster: string; query: DehydratedQuery } | undefined {
   let value: unknown
   try {
     value = JSON.parse(text)
@@ -128,25 +132,16 @@ export function parsePersisted(text: string): PersistedClient | undefined {
     return undefined
   }
   if (typeof value !== 'object' || value === null) return undefined
-  if (!('timestamp' in value) || typeof value.timestamp !== 'number') return undefined
   if (!('buster' in value) || typeof value.buster !== 'string') return undefined
-  if (!('clientState' in value) || typeof value.clientState !== 'object') return undefined
-  const state = value.clientState
-  if (state === null || !('queries' in state) || !Array.isArray(state.queries)) return undefined
-  // Each query is the library's own shape, written by `dehydrate`; one that doesn't look like it
-  // (a hand-edited store, another format) is dropped, and the buster and `pruneForStorage` (the
-  // allowlist) stand between an older build's data and the cache.
-  const queries: DehydratedQuery[] = state.queries.filter(isDehydratedQuery)
-  return {
-    timestamp: value.timestamp,
-    buster: value.buster,
-    clientState: { mutations: [], queries },
-  }
+  if (!('query' in value) || !isDehydratedQuery(value.query)) return undefined
+  return { buster: value.buster, query: value.query }
 }
 
+/** The library's own shape, written by `dehydrate`. */
 function isDehydratedQuery(value: unknown): value is DehydratedQuery {
   if (typeof value !== 'object' || value === null) return false
   if (!('queryKey' in value) || !Array.isArray(value.queryKey)) return false
+  if (!('queryHash' in value) || typeof value.queryHash !== 'string') return false
   if (!('state' in value) || typeof value.state !== 'object' || value.state === null) return false
   return 'dataUpdatedAt' in value.state && typeof value.state.dataUpdatedAt === 'number'
 }

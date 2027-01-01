@@ -58,7 +58,7 @@ export function NotificationsPage() {
   return (
     <Frame
       crumbs={['Account', 'Notifications']}
-      loading={!data && !error}
+      loading={!data}
       error={error}
       onRetry={() => void refetch()}
     >

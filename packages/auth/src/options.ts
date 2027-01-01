@@ -30,6 +30,16 @@ export interface AuthOptions {
    */
   refresh?: () => Promise<void>
   /**
+   * A workspace's identity provider may be at a private or plain http address
+   * (`WEBHOOK_ALLOW_PRIVATE_ADDRESSES`). Default off.
+   */
+  allowPrivateIssuers?: boolean
+  /**
+   * Calls a workspace's identity provider: a `fetch` that holds the address to the rules for
+   * addresses people type in. Without it, no such provider can be called.
+   */
+  issuerFetch?: typeof fetch
+  /**
    * Rate limiting of the sign-in endpoints, per client address. Default: on in production, off
    * otherwise (better-auth's own default). Tests that exercise the limiter switch it on.
    */

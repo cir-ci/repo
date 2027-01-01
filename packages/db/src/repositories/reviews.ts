@@ -16,6 +16,14 @@ import type { Database } from '#src/client.ts'
 import { ConflictError } from '#src/errors.ts'
 import type { Build } from '#src/types.ts'
 
+import {
+  decidingReview,
+  inheritDecision,
+  lockDecisions,
+  reviewStands,
+  standingDecisions,
+  withdrawInherited,
+} from './inherited-decisions.ts'
 import { refreshTriageProblems } from './triage-problems.ts'
 
 /**
@@ -47,20 +55,60 @@ export async function recordSnapshotReviews(
   addedFlaky?: string[],
 ): Promise<recordSnapshotReviews.Result> {
   return db.transaction(async (tx) => {
+    await lockDecisions(tx, [input.buildId])
     const result = await decideSnapshots(tx, input)
     // The queue's no-baseline problems depend on what is approved.
     const added = await refreshTriageProblems(tx, result.build.projectId, {
       branch: result.build.branch,
     })
     addedFlaky?.push(...added)
-    return result
+    // What this replaced, or what that was taken over from: a person now says otherwise. Confirming
+    // a decision that was taken over takes nothing back.
+    const { replacedRefs, ...rest } = result
+    const whole =
+      result.changed && result.build.conclusion === 'no_changes'
+        ? await reviewRefs(tx, result.build.id)
+        : []
+    return {
+      ...rest,
+      ...(await withdrawFromHeirs(tx, result.build, { decisions: replacedRefs, whole })),
+    }
   })
 }
 
-async function decideSnapshots(
+/** Reopens the builds that rely on these decisions, and what hangs on their status. */
+async function withdrawFromHeirs(
   tx: Database,
-  input: recordSnapshotReviews.Input,
-): Promise<recordSnapshotReviews.Result> {
+  build: Pick<Build, 'projectId'>,
+  refs: { decisions: string[]; whole: string[] },
+): Promise<withdrawInherited.Result> {
+  const result = await withdrawInherited(tx, build, refs)
+  for (const branch of new Set(result.withdrawn.map((b) => b.branch))) {
+    // eslint-disable-next-line no-await-in-loop -- one transaction; nearly always one branch
+    await refreshTriageProblems(tx, build.projectId, { branch })
+  }
+  return result
+}
+
+/** The reviews a person made that a build with no changes had its status from, its own or not. */
+async function reviewRefs(tx: Database, buildId: string): Promise<string[]> {
+  const rows = await tx
+    .select({ id: reviews.id, inheritedFrom: reviews.inheritedFrom })
+    .from(reviews)
+    .where(eq(reviews.buildId, buildId))
+  return rows.map((row) => row.inheritedFrom ?? row.id)
+}
+
+type Decided = Omit<recordSnapshotReviews.Result, keyof withdrawInherited.Result> & {
+  /** The person's decisions this one contradicts: what it replaced, or what that was taken over from. */
+  replacedRefs: string[]
+}
+type Restored = Omit<restoreSnapshotReviews.Result, keyof withdrawInherited.Result | 'restored'> & {
+  /** For a build decided as a whole: the review that was undone. */
+  undoneReview?: string
+}
+
+async function decideSnapshots(tx: Database, input: recordSnapshotReviews.Input): Promise<Decided> {
   const [build] = await tx.select().from(builds).where(eq(builds.id, input.buildId)).for('update')
   assertFound(build, 'Build not found')
   if (build.status !== 'complete') {
@@ -99,7 +147,16 @@ async function decideSnapshots(
   const insertedIds: string[] = []
   const supersededIds: string[] = []
   const now = new Date()
-  const toDecide = names.filter((name) => current.get(name)?.decision !== input.decision)
+  // Agreeing with a decision that was taken over makes it this person's own: it then stands
+  // whatever happens to the first one.
+  const toDecide = names.filter((name) => {
+    const live = current.get(name)
+    return live?.decision !== input.decision || (live.source === 'rerun' && input.userId !== null)
+  })
+  const replacedRefs = toDecide.flatMap((name) => {
+    const live = current.get(name)
+    return live && live.decision !== input.decision ? [live.inheritedFrom ?? live.id] : []
+  })
   // Set-based: one UPDATE for everything superseded, then multi-row INSERTs (chunked under
   // Postgres's bind-parameter limit), so the statement count doesn't grow with the snapshots.
   for (const chunk of chunks(toDecide, SNAPSHOT_REVIEW_CHUNK)) {
@@ -130,10 +187,10 @@ async function decideSnapshots(
           createdAt: now,
         })),
       )
-      .returning({ id: snapshotReviews.id })
+      .returning()
     insertedIds.push(...rows.map((r) => r.id))
+    for (const row of rows) current.set(row.snapshotName, row)
   }
-  for (const name of toDecide) current.set(name, { decision: input.decision, reason })
   decided.push(...toDecide)
 
   const status = deriveReviewStatus({
@@ -151,6 +208,7 @@ async function decideSnapshots(
       reasons: [],
       insertedIds,
       supersededIds,
+      replacedRefs,
       reviewId: null,
     }
   }
@@ -194,6 +252,7 @@ async function decideSnapshots(
     reasons,
     insertedIds,
     supersededIds,
+    replacedRefs,
     reviewId,
   }
 }
@@ -226,6 +285,12 @@ export namespace recordSnapshotReviews {
     supersededIds: string[]
     /** The `reviews` row written when the build's status became approved or rejected. */
     reviewId: string | null
+    /** Builds that had taken over the decision and wait for a person again. */
+    withdrawn: Build[]
+    /** The status each of those had (for `restoreSnapshotReviews`). */
+    lost: withdrawInherited.Lost[]
+    /** Builds of the default branch that had, and keep it: the change is already merged. */
+    kept: Build[]
   }
 }
 
@@ -275,7 +340,7 @@ async function currentDecisions(db: Database, buildId: string) {
     .select()
     .from(snapshotReviews)
     .where(and(eq(snapshotReviews.buildId, buildId), isNull(snapshotReviews.supersededAt)))
-  return new Map(rows.map((r) => [r.snapshotName, { decision: r.decision, reason: r.reason }]))
+  return new Map(rows.map((r) => [r.snapshotName, r]))
 }
 
 /** A person's approval or rejection of a build with no changes (see `recordSnapshotReviews`). */
@@ -283,9 +348,11 @@ async function decideBuildWithoutChanges(
   db: Database,
   build: Build,
   input: recordSnapshotReviews.Input,
-): Promise<recordSnapshotReviews.Result> {
+): Promise<Decided> {
   const previousStatus = build.reviewStatus
-  if (input.decision === previousStatus) {
+  // Agreeing with a review that was taken over makes it this person's own.
+  const confirms = input.userId !== null && (await decidingReview(db, build))?.source === 'rerun'
+  if (input.decision === previousStatus && !confirms) {
     return {
       build,
       changed: false,
@@ -295,6 +362,7 @@ async function decideBuildWithoutChanges(
       reasons: [],
       insertedIds: [],
       supersededIds: [],
+      replacedRefs: [],
       reviewId: null,
     }
   }
@@ -320,91 +388,128 @@ async function decideBuildWithoutChanges(
     : []
   return {
     build: updated,
-    changed: true,
+    changed: input.decision !== previousStatus,
     previousStatus,
     decided: [],
     reviewerName: reviewer?.name ?? null,
     reasons: reason ? [reason] : [],
     insertedIds: [],
     supersededIds: [],
+    replacedRefs: [],
     reviewId: written?.id ?? null,
   }
 }
 
-/**
- * Approves every changed snapshot of a build with an automatic source and no reviewer, as part
- * of finishing it (default-branch auto-approve, an approved re-run).
- */
-export async function approveChangedSnapshots(
+/** Approves every changed snapshot of a build the default branch approves on its own. */
+export async function approveChangedSnapshots(db: Database, buildId: string): Promise<void> {
+  const names = await listChangedSnapshotNames(db, buildId)
+  await insertAutomatic(
+    db,
+    names.map((snapshotName) => ({ buildId, snapshotName, decision: 'approved', source: 'auto' })),
+  )
+}
+
+/** Writes the decision a build took over (`inheritDecision`), with no person behind it. */
+export async function insertInherited(
   db: Database,
   buildId: string,
-  source: 'auto' | 'rerun',
+  inherited: inheritDecision.Result,
 ): Promise<void> {
-  const names = await listChangedSnapshotNames(db, buildId)
-  if (names.length === 0) return
-  for (const chunk of chunks(names, SNAPSHOT_REVIEW_CHUNK)) {
-    // eslint-disable-next-line no-await-in-loop -- sequential chunks of one logical insert
-    await db.insert(snapshotReviews).values(
-      chunk.map((snapshotName) => ({
-        buildId,
-        snapshotName,
-        decision: 'approved' as const,
-        userId: null,
-        source,
-      })),
+  await db.insert(reviews).values({
+    buildId,
+    state: inherited.status,
+    source: 'rerun',
+    reason: inherited.reasons.join('\n') || null,
+    inheritedFrom: inherited.review,
+  })
+  await insertAutomatic(
+    db,
+    inherited.decisions.map((d) => ({ ...d, buildId, source: 'rerun' })),
+  )
+}
+
+/**
+ * Gives builds back the decision they lost to an action that is now undone, by the same rule as for
+ * a new build: only if a person's decision still stands and says the same. One that was run again
+ * since, or that a person began to decide, is theirs to decide. Resolves to the builds that got it
+ * back.
+ */
+async function giveBack(tx: Database, lost: withdrawInherited.Lost[]): Promise<Build[]> {
+  if (lost.length === 0) return []
+  const before = new Map(lost.map((l) => [l.buildId, l]))
+  const waiting = await tx
+    .select()
+    .from(builds)
+    .where(
+      and(
+        inArray(builds.id, [...before.keys()]),
+        eq(builds.status, 'complete'),
+        eq(builds.reviewStatus, 'pending'),
+      ),
     )
+    .orderBy(builds.number)
+    .for('update')
+  const restored: Build[] = []
+  for (const build of waiting) {
+    const had = before.get(build.id)
+    if (!had || had.completedAt !== (build.completedAt?.toISOString() ?? null)) continue
+    // oxlint-disable-next-line no-await-in-loop -- one transaction, one connection; rarely more than a few
+    const own = await currentDecisions(tx, build.id)
+    if ([...own.values()].some((d) => d.source !== 'rerun')) continue
+    // oxlint-disable-next-line no-await-in-loop
+    const inherited = await inheritDecision(tx, build, { again: true })
+    if (inherited?.status !== had.status) continue
+    // oxlint-disable-next-line no-await-in-loop
+    await tx
+      .update(snapshotReviews)
+      .set({ supersededAt: new Date() })
+      .where(and(eq(snapshotReviews.buildId, build.id), isNull(snapshotReviews.supersededAt)))
+    // oxlint-disable-next-line no-await-in-loop
+    await insertInherited(tx, build.id, inherited)
+    // oxlint-disable-next-line no-await-in-loop
+    const [updated] = await tx
+      .update(builds)
+      .set({ reviewStatus: inherited.status })
+      .where(eq(builds.id, build.id))
+      .returning()
+    if (updated) restored.push(updated)
+  }
+  for (const [branch, build] of new Map(restored.map((b) => [b.branch, b]))) {
+    // oxlint-disable-next-line no-await-in-loop -- nearly always one branch
+    await refreshTriageProblems(tx, build.projectId, { branch })
+  }
+  return restored
+}
+
+async function insertAutomatic(
+  db: Database,
+  rows: (typeof snapshotReviews.$inferInsert)[],
+): Promise<void> {
+  for (const chunk of chunks(rows, SNAPSHOT_REVIEW_CHUNK)) {
+    // eslint-disable-next-line no-await-in-loop -- sequential chunks of one logical insert
+    await db.insert(snapshotReviews).values(chunk)
   }
 }
 
 /**
- * Carries the current decisions of an earlier build (a rejected one the new build is a re-run of)
- * onto the new build's changed snapshots, as `rerun` decisions with no person behind them, and
- * says what the build's status becomes. Nothing is written unless it comes out `rejected`: a
- * rejection that no longer applies (the baseline moved, so the rejected snapshot is unchanged)
- * is not carried.
+ * Puts every current decision of a build into history (it is being compared again). Resolves to the
+ * other builds that relied on a decision a person made on it, which wait for a person again.
  */
-export async function carryRejection(
-  db: Database,
-  input: { fromBuildId: string; toBuildId: string },
-): Promise<{ status: ReviewStatus; reasons: string[] }> {
-  const changed = await listChangedSnapshotNames(db, input.toBuildId)
-  const earlier = await currentDecisions(db, input.fromBuildId)
-  const carried = changed.filter((n) => earlier.has(n))
-  const status = deriveReviewStatus({
-    changed,
-    decisions: new Map(carried.map((n) => [n, earlier.get(n)?.decision ?? 'approved'])),
-  })
-  if (status !== 'rejected') return { status: 'pending', reasons: [] }
-  await db.insert(snapshotReviews).values(
-    carried.map((snapshotName) => {
-      const d = earlier.get(snapshotName)
-      return {
-        buildId: input.toBuildId,
-        snapshotName,
-        decision: d?.decision ?? 'approved',
-        userId: null,
-        source: 'rerun' as const,
-        reason: d?.decision === 'rejected' ? d.reason : null,
-      }
-    }),
-  )
-  const reasons = [
-    ...new Set(
-      carried
-        .map((n) => earlier.get(n))
-        .filter((d) => d?.decision === 'rejected' && d.reason)
-        .map((d) => d?.reason ?? ''),
-    ),
-  ]
-  return { status: 'rejected', reasons }
-}
-
-/** Puts every current snapshot decision of a build into history (the build is being re-diffed). */
-export async function supersedeSnapshotReviews(db: Database, buildId: string): Promise<void> {
-  await db
+export async function supersedeSnapshotReviews(db: Database, build: Build): Promise<Build[]> {
+  const rows = await db
     .update(snapshotReviews)
     .set({ supersededAt: new Date() })
-    .where(and(eq(snapshotReviews.buildId, buildId), isNull(snapshotReviews.supersededAt)))
+    .where(and(eq(snapshotReviews.buildId, build.id), isNull(snapshotReviews.supersededAt)))
+    .returning({ id: snapshotReviews.id, inheritedFrom: snapshotReviews.inheritedFrom })
+  const whole = await db
+    .select({ id: reviews.id })
+    .from(reviews)
+    .where(and(eq(reviews.buildId, build.id), isNull(reviews.inheritedFrom)))
+  const { withdrawn } = await withdrawFromHeirs(db, build, {
+    decisions: rows.filter((row) => row.inheritedFrom === null).map((row) => row.id),
+    whole: whole.map((row) => row.id),
+  })
+  return withdrawn
 }
 
 export namespace getBuildReviewSummary {
@@ -454,7 +559,8 @@ export async function getBuildReviewSummary(
  * Takes back what one `recordSnapshotReviews` call did: the decision rows it wrote go into
  * history and the ones it had put there come back as current, with their reasons as they were.
  * Then the build's review status is derived again (`deriveReviewStatus`), or, for a build decided
- * as a whole (no changed snapshots), set back to `previousStatus`. `stale` is true, and nothing
+ * as a whole (no changed snapshots), set back to `previousStatus`. Builds that lost a decision they
+ * had taken over (`lost`) get it back if a person's still stands. `stale` is true, and nothing
  * is changed, when something newer decided the same snapshots (or the build) in between.
  */
 export async function restoreSnapshotReviews(
@@ -463,36 +569,77 @@ export async function restoreSnapshotReviews(
   addedFlaky?: string[],
 ): Promise<restoreSnapshotReviews.Result> {
   return db.transaction(async (tx) => {
-    const result = await restoreDecisions(tx, input)
+    await lockDecisions(tx, [input.buildId])
+    const { undoneReview, ...result } = await restoreDecisions(tx, input)
     if (!result.stale) {
       const added = await refreshTriageProblems(tx, result.build.projectId, {
         branch: result.build.branch,
       })
       addedFlaky?.push(...added)
     }
-    return result
+    if (result.stale) return { ...result, withdrawn: [], lost: [], kept: [], restored: [] }
+    const heirs = await withdrawFromHeirs(tx, result.build, {
+      decisions: input.insertedIds,
+      whole: undoneReview ? [undoneReview] : [],
+    })
+    const restored = await giveBack(tx, input.lost ?? [])
+    const again = new Set(restored.map((b) => b.id))
+    return {
+      ...result,
+      ...heirs,
+      withdrawn: heirs.withdrawn.filter((b) => !again.has(b.id)),
+      restored,
+    }
   })
 }
 
 async function restoreDecisions(
   tx: Database,
   input: restoreSnapshotReviews.Input,
-): Promise<restoreSnapshotReviews.Result> {
+): Promise<Restored> {
   const [build] = await tx.select().from(builds).where(eq(builds.id, input.buildId)).for('update')
   assertFound(build, 'Build not found')
   const previousStatus = build.reviewStatus
   if (input.insertedIds.length === 0) {
     // A build decided as a whole: its status is the decision.
     if (build.reviewStatus !== input.resultStatus) return { stale: true, build, changed: false }
+    const undone = await decidingReview(tx, build)
+    // It was run and decided again in between: the same status, but by another review.
+    if (input.reviewId && undone?.id !== input.reviewId) {
+      return { stale: true, build, changed: false }
+    }
+    // One that was taken over comes back only while the person's own still stands.
+    const all = await tx
+      .select()
+      .from(reviews)
+      .where(eq(reviews.buildId, build.id))
+      .orderBy(desc(reviews.createdAt))
+    const before = all
+      .slice(all.findIndex((r) => r.id === undone?.id) + 1)
+      .find((r) => r.state === input.previousStatus)
+    let reviewStatus = input.previousStatus
+    if (reviewStatus !== 'pending' && before?.source === 'rerun') {
+      const from = before.inheritedFrom
+      if (from && (await reviewStands(tx, from, reviewStatus))) {
+        await tx.insert(reviews).values({
+          buildId: build.id,
+          state: reviewStatus,
+          source: 'rerun',
+          reason: before.reason,
+          inheritedFrom: from,
+        })
+      } else reviewStatus = 'pending'
+    }
     const [updated] = await tx
       .update(builds)
-      .set({ reviewStatus: input.previousStatus })
+      .set({ reviewStatus })
       .where(eq(builds.id, build.id))
       .returning()
     return {
       stale: false,
       build: updated ?? build,
-      changed: input.previousStatus !== previousStatus,
+      changed: reviewStatus !== previousStatus,
+      ...(undone ? { undoneReview: undone.id } : {}),
     }
   }
   const live = await tx
@@ -507,22 +654,38 @@ async function restoreDecisions(
     .set({ supersededAt: new Date() })
     .where(inArray(snapshotReviews.id, input.insertedIds))
   if (input.supersededIds.length > 0) {
-    await tx
-      .update(snapshotReviews)
-      .set({ supersededAt: null })
+    // One that was taken over comes back only while the person's own still stands.
+    const before = await tx
+      .select()
+      .from(snapshotReviews)
       .where(inArray(snapshotReviews.id, input.supersededIds))
+    const standing = await standingDecisions(
+      tx,
+      before.flatMap((d) => (d.inheritedFrom ? [d.inheritedFrom] : [])),
+    )
+    const back = before.filter(
+      (d) => d.source !== 'rerun' || (d.inheritedFrom && standing.has(d.inheritedFrom)),
+    )
+    if (back.length > 0) {
+      await tx
+        .update(snapshotReviews)
+        .set({ supersededAt: null })
+        .where(
+          inArray(
+            snapshotReviews.id,
+            back.map((d) => d.id),
+          ),
+        )
+    }
   }
-  // The status the action left is exactly what undoing it puts back; if others moved it on
-  // (they decided other snapshots), it follows the decisions as they now are.
-  let status: ReviewStatus = input.previousStatus
-  if (build.reviewStatus !== input.resultStatus) {
-    status = deriveReviewStatus({
-      changed: await listChangedSnapshotNames(tx, build.id),
-      decisions: new Map(
-        [...(await currentDecisions(tx, build.id))].map(([n, c]) => [n, c.decision]),
-      ),
-    })
-  }
+  // Always from the decisions as they now are, never the status from before the action: someone may
+  // have decided other snapshots since without the build's status moving.
+  const status = deriveReviewStatus({
+    changed: await listChangedSnapshotNames(tx, build.id),
+    decisions: new Map(
+      [...(await currentDecisions(tx, build.id))].map(([n, c]) => [n, c.decision]),
+    ),
+  })
   if (status === previousStatus) return { stale: false, build, changed: false }
   const [updated] = await tx
     .update(builds)
@@ -536,14 +699,27 @@ export namespace restoreSnapshotReviews {
     buildId: string
     insertedIds: string[]
     supersededIds: string[]
-    /** The build's review status before the action, and the one the action left. */
+    /**
+     * The build's review status before the action, and the one the action left: used only for a
+     * build decided as a whole (no `insertedIds`).
+     */
     previousStatus: ReviewStatus
     resultStatus: ReviewStatus
+    /** The review the action wrote, and what builds lost by it. Records of older releases have neither. */
+    reviewId?: string | null
+    lost?: withdrawInherited.Lost[]
   }
   export interface Result {
     stale: boolean
     build: Build
     /** True when the build's review status moved. */
     changed: boolean
+    /** Builds that had taken over the decision and wait for a person again. */
+    withdrawn: Build[]
+    lost: withdrawInherited.Lost[]
+    /** Builds of the default branch that had, and keep it: the change is already merged. */
+    kept: Build[]
+    /** Builds that have the decision back that they lost to the action. */
+    restored: Build[]
   }
 }

@@ -1,6 +1,7 @@
 import { ForbiddenError, NotFoundError, ValidationError, canManage } from '@circi/core'
 import { verifyState } from '@circi/core/node'
 import { getMemberRole } from '@circi/db/queries'
+import { AdminCheckIncompleteError } from '@circi/integrations'
 import type { FastifyPluginAsync } from 'fastify'
 
 import { INSTALL_FLOW } from '#composition/install-state.ts'
@@ -11,6 +12,12 @@ import { parse } from '#http/lib/validation.ts'
 
 import { createGeneric } from './context.ts'
 import { callbackParams, callbackPath, callbackQuery, setupQuery } from './schemas.ts'
+
+/** Why the person may not connect the account, as the integrations page's `reason`. */
+function refusalOf(err: unknown): 'not-administrator' | 'needs-instance-admin' | undefined {
+  if (err instanceof ForbiddenError) return 'not-administrator'
+  return err instanceof AdminCheckIncompleteError ? 'needs-instance-admin' : undefined
+}
 
 /**
  *   GET /integrations/:kind/callback   where the provider sends the browser back
@@ -63,7 +70,7 @@ export const dashboardIntegrationOauthRoutes: FastifyPluginAsync<Deps.Dashboard>
         code: query.code,
         redirectUri: `${deps.publicOrigin}/api${callbackPath(kind)}`,
       })
-      const id = await store(workspaceId, user.id, definition, connected, ctx, { replace: true })
+      const id = await store(workspaceId, user, definition, connected, ctx, { replace: true })
       return reply.redirect(`${list}/${encodeURIComponent(kind)}/${id}?connect=connected`)
     } catch (err) {
       req.log.warn({ err }, `could not finish the ${definition.name} install`)
@@ -119,8 +126,19 @@ export const dashboardIntegrationOauthRoutes: FastifyPluginAsync<Deps.Dashboard>
     if (definition.available && !definition.available(ctx)) {
       throw new ValidationError(`This instance has no ${definition.name} set up`)
     }
-    const connected = await definition.connect(parse(definition.credentials, values), ctx)
-    const id = await store(workspaceId, user.id, definition, connected, ctx, { replace: false })
+    let id: string
+    try {
+      const connected = await definition.connect(parse(definition.credentials, values), ctx)
+      id = await store(workspaceId, user, definition, connected, ctx, { replace: false })
+    } catch (err) {
+      const reason = refusalOf(err)
+      if (!reason) throw err
+      // The provider sent a browser here, so the answer is a page: the list, with why.
+      req.log.info({ err }, `refused the ${definition.name} setup`)
+      return reply.redirect(
+        `${list}?connect=denied&kind=${encodeURIComponent(kind)}&reason=${reason}`,
+      )
+    }
     return reply.redirect(`${list}/${encodeURIComponent(kind)}/${id}?connect=connected`)
   })
 }

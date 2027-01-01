@@ -16,6 +16,8 @@ export namespace seedBuild {
     conclusion?: Build['conclusion']
     reviewStatus?: Build['reviewStatus']
     completedAt?: Date
+    /** When the upload finished. A failed build has one unless this is null (its upload never finished). */
+    finalizedAt?: Date | null
     createdAt?: Date
     /**
      * Names of changed snapshots (diff rows) a build gets, so it has something
@@ -37,7 +39,8 @@ export async function seedBuild(
     conclusion,
     reviewStatus,
     completedAt,
-    createdAt,
+    finalizedAt,
+    createdAt = nextCreatedAt(),
     commitSha,
     changedSnapshots,
     ...rest
@@ -52,7 +55,8 @@ export async function seedBuild(
     ...(conclusion ? { conclusion } : {}),
     ...(reviewStatus ? { reviewStatus } : {}),
     ...(completedAt ? { completedAt } : {}),
-    createdAt: createdAt ?? nextCreatedAt(),
+    finalizedAt: finalizedAt === undefined && status === 'error' ? createdAt : finalizedAt,
+    createdAt,
   }
   if (conclusion === 'changes_detected') {
     await seedChangedSnapshots(db, build.id, changedSnapshots ?? [])

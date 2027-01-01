@@ -1,5 +1,5 @@
 import { SHA256_RE } from '@circi/core'
-import { and, eq, gt, inArray, isNull } from 'drizzle-orm'
+import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
 
 import { getFile } from '#queries/files.ts'
 import { type FileKind, files, uploadClaims } from '#schema/index.ts'
@@ -130,6 +130,25 @@ export async function markFileVerified(
       ...(details.contentType ? { contentType: details.contentType } : {}),
     })
     .where(and(eq(files.sha256, sha256), eq(files.status, 'pending')))
+}
+
+/**
+ * Sets a verified file back to `pending` when its stored bytes turn out to be gone or damaged, so
+ * the next build that has it uploads it again. `verifiedAt` is what the reader saw: a file that was
+ * uploaded again since then is left alone.
+ */
+export async function markFileLost(db: Database, sha256: string, verifiedAt: Date): Promise<void> {
+  await db
+    .update(files)
+    .set({ status: 'pending', verifiedAt: null })
+    .where(
+      and(
+        eq(files.sha256, sha256),
+        eq(files.status, 'verified'),
+        // A Date has milliseconds, the column microseconds.
+        sql`date_trunc('milliseconds', ${files.verifiedAt}) = ${verifiedAt.toISOString()}::timestamptz`,
+      ),
+    )
 }
 
 /** Records image dimensions once the worker has read the bytes. Never taken from clients. */

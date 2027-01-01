@@ -5,10 +5,11 @@ import {
   WORKSPACE_PICTURE_MAX_BYTES,
   WORKSPACE_PICTURE_MIN_SIDE,
   WORKSPACE_PICTURE_SIZE,
+  WORKSPACE_PICTURE_TYPE,
   workspacePictureKey,
 } from '@circi/core'
 import { type Database } from '@circi/db'
-import { upsertServerFile } from '@circi/db/repositories'
+import { setFileDimensions, upsertServerFile } from '@circi/db/repositories'
 import { InvalidImageError, makeWorkspacePicture } from '@circi/diff'
 import { contentKey, type StorageDriver } from '@circi/storage'
 
@@ -39,19 +40,25 @@ export async function storeWorkspacePicture(
     throw err
   }
   const sha256 = createHash('sha256').update(png).digest('hex')
-  const stored = await db.transaction((tx) =>
-    upsertServerFile(tx, {
+  const side = { width: WORKSPACE_PICTURE_SIZE, height: WORKSPACE_PICTURE_SIZE }
+  const stored = await db.transaction(async (tx) => {
+    const file = await upsertServerFile(tx, {
       sha256,
       storageKey: contentKey(sha256),
       kind: 'asset',
       size: png.length,
-      contentType: 'image/png',
-      width: WORKSPACE_PICTURE_SIZE,
-      height: WORKSPACE_PICTURE_SIZE,
-    }),
-  )
+      contentType: WORKSPACE_PICTURE_TYPE,
+      ...side,
+    })
+    // A hosted site may already hold the same bytes, without the size that marks a picture.
+    if (!file.created) await setFileDimensions(tx, sha256, side)
+    return file
+  })
   // The row may be new, or left by an attempt that died before storing: put the bytes either way.
-  await storage.put(stored.storageKey, png, { contentType: 'image/png', expectedSha256: sha256 })
+  await storage.put(stored.storageKey, png, {
+    contentType: WORKSPACE_PICTURE_TYPE,
+    expectedSha256: sha256,
+  })
   return { logo: workspacePictureKey(sha256), sha256, size: png.length }
 }
 

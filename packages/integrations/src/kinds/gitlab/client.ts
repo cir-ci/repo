@@ -17,12 +17,12 @@ import { apiMessage, createHttpClient } from '#src/http.ts'
  * - `integrations.external_id` is `<host>#<user id>` of the token's principal (a project
  *   access token's bot user has its own id), from `GET /user`, so the same token principal on the
  *   same instance cannot be connected to two workspaces.
- * - Webhooks: GitLab sends the secret token it was configured with in `X-Gitlab-Token`; the
- *   instance has one, derived from the instance secret and shown to admins on the GitLab page.
+ * - Webhooks: GitLab sends the secret token it was configured with in `X-Gitlab-Token`. Each
+ *   integration has its own, shown to owners and admins on its page (`integrations.encrypted_webhook_secret`).
  */
 
 export interface GitlabOptions {
-  /** The instance's webhook secret, for `verifyWebhook`. Without it every delivery is refused. */
+  /** The secret of the shared webhook address, for `verifyWebhook`. Without it every delivery is refused. */
   webhookSecret?: string
   /** Replaceable in tests. */
   fetch?: typeof fetch
@@ -36,7 +36,7 @@ export interface GitlabCredentials {
 }
 
 export class GitlabApiError extends ProviderApiError {
-  constructor(status: number, message: string, options: { revoked?: boolean } = {}) {
+  constructor(status: number, message: string, options: ProviderApiError.Options = {}) {
     super(status, message, options)
     this.name = 'GitlabApiError'
   }
@@ -128,11 +128,11 @@ export class GitlabProvider implements GitProvider {
       headers: { 'private-token': creds.token },
       // 401: the token is revoked or expired. Anything else (403 scope, 404, 5xx) may be fixed
       // or transient, so it is not "the connection is gone".
-      fail: ({ status, data }) =>
+      fail: ({ status, data, retryAfter }) =>
         new GitlabApiError(
           status,
           `GitLab ${method} ${path}: ${apiMessage(data, status, 'message', 'error')}`,
-          { revoked: status === 401 },
+          { revoked: status === 401, retryAfter },
         ),
     })
       .request(method, path, body === undefined ? {} : { body })
@@ -276,6 +276,24 @@ export class GitlabProvider implements GitProvider {
       if (data.length < 100) return undefined
     }
     return undefined
+  }
+
+  /** A note of a merge request as GitLab has it. */
+  readNote(repo: string, prNumber: number, noteId: string, credentials?: string): Promise<unknown> {
+    return this.#call(
+      parseGitlabCredentials(credentials),
+      'GET',
+      `/projects/${encodeURIComponent(repo)}/merge_requests/${prNumber}/notes/${encodeURIComponent(noteId)}`,
+    )
+  }
+
+  /** A merge request as GitLab has it. */
+  readMergeRequest(repo: string, prNumber: number, credentials?: string): Promise<unknown> {
+    return this.#call(
+      parseGitlabCredentials(credentials),
+      'GET',
+      `/projects/${encodeURIComponent(repo)}/merge_requests/${prNumber}`,
+    )
   }
 
   /**

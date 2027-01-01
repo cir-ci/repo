@@ -41,7 +41,7 @@ export function SessionsSection({ currentToken }: SessionsSection.Props) {
     },
     onError: () => setConfirmingOthers(false),
   })
-  const others = data?.filter((s) => s.token !== currentToken) ?? []
+  const others = data?.sessions.filter((s) => s.token !== currentToken) ?? []
   const failure = revoke.error ?? revokeOthers.error
 
   return (
@@ -59,7 +59,7 @@ export function SessionsSection({ currentToken }: SessionsSection.Props) {
       >
         <QueryBoundary query={query} rows={3}>
           {(loaded) =>
-            loaded.map((s) => {
+            loaded.sessions.map((s) => {
               const isCurrent = s.token === currentToken
               return (
                 <SettingsRow

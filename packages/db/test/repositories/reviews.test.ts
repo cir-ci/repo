@@ -1,5 +1,11 @@
 import { resolveBaseline } from '@circi/core'
-import { createTestDb, seedChangedSnapshots, seedProject, seedUser } from '@circi/db/testing'
+import {
+  createTestDb,
+  seedBuild,
+  seedChangedSnapshots,
+  seedProject,
+  seedUser,
+} from '@circi/db/testing'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -208,5 +214,28 @@ describe('what a decision changes for later builds', () => {
     expect(await pick()).toMatchObject({ via: 'ancestry', build: { id: buildId } })
     await reviewBuild(t.db, { buildId, userId: owner.id, state: 'rejected' })
     expect(await pick()).toEqual({ via: 'none' })
+  })
+
+  it('finds the last approved default-branch build however many undecided ones follow it', async () => {
+    const { project } = await seedProject(t.db)
+    const on = { branch: 'main', status: 'complete' as const }
+    const approved = await seedBuild(t.db, project.id, {
+      ...on,
+      conclusion: 'changes_detected',
+      reviewStatus: 'approved',
+    })
+    for (let i = 0; i < 51; i += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- numbered and dated in order
+      await seedBuild(t.db, project.id, { ...on, conclusion: 'changes_detected' })
+    }
+    const candidates = await listBaselineCandidates(t.db, {
+      projectId: project.id,
+      name: 'default',
+      ancestorShas: [],
+    })
+    expect(resolveBaseline({ ancestorShas: [], defaultBranch: 'main' }, candidates)).toMatchObject({
+      via: 'fallback',
+      build: { id: approved.id },
+    })
   })
 })

@@ -80,6 +80,11 @@ export function RepositoryRows(props: RepositoryRows.Props) {
                         </Badge>
                       </span>
                     ) : null}
+                    {row.oldWebhook ? (
+                      <span>
+                        <Badge shape="tag">Webhook to change</Badge>
+                      </span>
+                    ) : null}
                   </span>
                   <ChevronRightIcon size={14} aria-hidden="true" className={styles.arrow} />
                   {props.canManage ? (

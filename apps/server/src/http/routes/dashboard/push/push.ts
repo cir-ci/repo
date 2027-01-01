@@ -1,5 +1,6 @@
 import type { Push } from '@circi/api'
-import { listPushDevices } from '@circi/db/queries'
+import { ForbiddenError } from '@circi/core'
+import { isWorkspaceScoped, listPushDevices } from '@circi/db/queries'
 import { getVapidKeys, removePushDevice, subscribePush, unsubscribePush } from '@circi/services'
 import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
@@ -17,7 +18,8 @@ const unsubscribeBody = z.object({ endpoint: z.url().max(2048) })
 
 /**
  * Web push for the signed-in user: the server's public key, their devices, and turning the
- * browser they are on on or off. Every route is about the caller's own devices only.
+ * browser they are on on or off. Every route is about the caller's own devices only. A session that
+ * opens one workspace has none: a device is the account's.
  */
 export const dashboardPushRoutes: FastifyPluginAsync<Deps.Dashboard> = async (app, deps) => {
   const devices = async (userId: string): Promise<Push.Devices> => ({
@@ -37,11 +39,20 @@ export const dashboardPushRoutes: FastifyPluginAsync<Deps.Dashboard> = async (ap
     return payload
   })
 
-  app.get('/push/devices', async (req) => devices(currentUser(req).id))
+  app.get('/push/devices', async (req): Promise<Push.Devices> => {
+    const { id, method } = currentUser(req)
+    return isWorkspaceScoped(method) ? { devices: [] } : devices(id)
+  })
 
   app.post('/push/subscribe', async (req) => {
     const body = parse(subscribeBody, req.body)
-    const userId = currentUser(req).id
+    const { id: userId, method } = currentUser(req)
+    // A device gets the notifications of every workspace the person is in.
+    if (isWorkspaceScoped(method)) {
+      throw new ForbiddenError(
+        "You're signed in through a workspace's single sign-on. To get notifications on this device, sign in another way.",
+      )
+    }
     await subscribePush(deps.db, {
       userId,
       endpoint: body.endpoint,
@@ -61,7 +72,8 @@ export const dashboardPushRoutes: FastifyPluginAsync<Deps.Dashboard> = async (ap
 
   app.delete('/push/devices/:id', async (req) => {
     const { id } = parse(idParams, req.params)
-    const userId = currentUser(req).id
+    const { id: userId, method } = currentUser(req)
+    if (isWorkspaceScoped(method)) return { devices: [] }
     await removePushDevice(deps.db, { userId, id })
     return devices(userId)
   })

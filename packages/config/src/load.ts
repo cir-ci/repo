@@ -131,6 +131,17 @@ export function loadConfig(
       }
     }
   }
+  const allowedPrivateHosts = (e.WEBHOOK_ALLOWED_PRIVATE_HOSTS ?? '')
+    .split(',')
+    .map((host) => host.trim().toLowerCase())
+    .filter(Boolean)
+  if (
+    allowedPrivateHosts.some((host) => /[/@\s*]/.test(host) || /^([^[\]:]+|\[.*\]):\d+$/.test(host))
+  ) {
+    issues.push(
+      'WEBHOOK_ALLOWED_PRIVATE_HOSTS: list host names or addresses separated by commas, without https:// or a port',
+    )
+  }
   const githubApiUrl = e.GITHUB_API_URL?.replace(/\/$/, '')
   if (githubApiUrl && !/^https?:\/\//.test(githubApiUrl)) {
     if (githubState === 'none') issues.push('GITHUB_API_URL: must be an http(s) address')
@@ -243,6 +254,7 @@ export function loadConfig(
     liveMaxStreams: e.LIVE_MAX_STREAMS,
     webhookTimeoutMs: Math.round(e.WEBHOOK_TIMEOUT_SECONDS * 1000),
     webhookAllowPrivate: e.WEBHOOK_ALLOW_PRIVATE_ADDRESSES === true,
+    allowedPrivateHosts,
     uploadTimeoutMinutes: e.UPLOAD_TIMEOUT_MINUTES,
     diffEngine: e.CIRCI_DIFF_ENGINE,
     ...(e.CIRCI_DIFF_THREADS ? { diffThreads: e.CIRCI_DIFF_THREADS } : {}),

@@ -35,7 +35,7 @@ function runVisualSuite(options: {
 }): Promise<{ exitCode: number; output: string }> {
   return new Promise((resolve, reject) => {
     const env: Record<string, string> = {}
-    for (const key of ['PATH', 'HOME', 'TMPDIR', 'LANG']) {
+    for (const key of ['PATH', 'HOME', 'TMPDIR', 'LANG', 'PLAYWRIGHT_BROWSERS_PATH']) {
       const value = process.env[key]
       if (value) env[key] = value
     }

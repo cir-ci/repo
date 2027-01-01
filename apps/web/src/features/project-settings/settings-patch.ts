@@ -54,24 +54,39 @@ export function settingsProblems(fields: {
   return problems
 }
 
-/** The Comparison section's PATCH body: the threshold as a share, retention in days. */
-export function comparisonPatch(fields: { diffThresholdPercent: string; retentionDays: string }) {
+/** The Comparison section's fields, as typed. */
+export interface ComparisonFields {
+  diffThresholdPercent: string
+  retentionDays: string
+}
+
+/** The Comparison section's PATCH body, only what changed: the threshold as a share, retention in days. */
+export function comparisonPatch(fields: ComparisonFields, saved: ComparisonFields) {
   return {
-    diffThreshold: Number(fields.diffThresholdPercent) / 100,
-    retentionDays: Number(fields.retentionDays),
+    ...(fields.diffThresholdPercent !== saved.diffThresholdPercent
+      ? { diffThreshold: Number(fields.diffThresholdPercent) / 100 }
+      : {}),
+    ...(fields.retentionDays !== saved.retentionDays
+      ? { retentionDays: Number(fields.retentionDays) }
+      : {}),
   }
 }
 
-/** The Merge gate section's PATCH body; the flaky choice "inherit" is null. */
-export function mergeGatePatch(fields: {
+/** The Merge gate section's fields. */
+export interface MergeGateFields {
   autoApprove: boolean
   blockMerge: boolean
   flaky: FlakyChoice
-}) {
+}
+
+/** The Merge gate section's PATCH body, only what changed; the flaky choice "inherit" is null. */
+export function mergeGatePatch(fields: MergeGateFields, saved: MergeGateFields) {
   return {
-    autoApproveDefaultBranch: fields.autoApprove,
-    blockMergeOnChanges: fields.blockMerge,
-    flakyBlocksMerge: valueOf(fields.flaky),
+    ...(fields.autoApprove !== saved.autoApprove
+      ? { autoApproveDefaultBranch: fields.autoApprove }
+      : {}),
+    ...(fields.blockMerge !== saved.blockMerge ? { blockMergeOnChanges: fields.blockMerge } : {}),
+    ...(fields.flaky !== saved.flaky ? { flakyBlocksMerge: valueOf(fields.flaky) } : {}),
   }
 }
 

@@ -180,11 +180,14 @@ describe('GitLab mapping page and project mapping', () => {
       integration: { kind: 'gitlab', name: 'gitlab.example.com#7', needsAttention: false },
       definition: { mapping: { targetKind: 'repository' } },
       webhook: {
-        url: `${ORIGIN}/webhooks/gitlab`,
-        secret: derivedWebhookSecret(AUTH_SECRET, 'gitlab'),
+        url: `${ORIGIN}/webhooks/gitlab/${first?.id}`,
+        secret: expect.stringMatching(/^[0-9a-f]{64}$/),
       },
       projects: [{ slug: 'web', mapping: null }],
     })
+    // The integration's own secret, the same one each time.
+    expect(manager.webhook.secret).not.toBe(derivedWebhookSecret(AUTH_SECRET, 'gitlab'))
+    expect((await call('GET', url, ownerCookie)).json().webhook).toEqual(manager.webhook)
     const member = (await call('GET', url, louCookie)).json()
     expect(member).toMatchObject({ canManage: false, webhook: { secret: null } })
     expect(JSON.stringify(member)).not.toContain('good')
@@ -222,6 +225,28 @@ describe('GitLab mapping page and project mapping', () => {
     expect(page.projects).toMatchObject([
       { slug: 'web', mapping: { ref: 'acme/tools/oss', name: 'acme/tools/oss' } },
     ])
+    // The host reported through the shared webhook address: managers see that it has to change.
+    const mapping = async (cookie: string) =>
+      (await call('GET', `${base}/${first?.id}/projects`, cookie)).json().projects[0].mapping
+    expect(await mapping(ownerCookie)).not.toHaveProperty('usesSharedWebhook')
+    const ofFirst = eq(schema.integrationProjects.integrationId, first?.id ?? '')
+    await t.db
+      .update(schema.integrationProjects)
+      .set({ sharedWebhookAt: new Date() })
+      .where(ofFirst)
+    expect(await mapping(ownerCookie)).toMatchObject({ usesSharedWebhook: true })
+    const toChange = async (cookie: string) =>
+      (await call('GET', base, cookie))
+        .json()
+        .integrations.map((i: { webhooksToChange?: number }) => i.webhooksToChange ?? 0)
+    expect(await toChange(ownerCookie)).toContain(1)
+    expect(await toChange(louCookie)).not.toContain(1)
+    expect(await mapping(louCookie)).not.toHaveProperty('usesSharedWebhook')
+    // Saved again it still has to; pointed at another repository it starts over.
+    expect((await call('PUT', url, ownerCookie, body)).statusCode).toBe(204)
+    expect(await mapping(ownerCookie)).toMatchObject({ usesSharedWebhook: true })
+    expect((await call('PUT', url, ownerCookie, { ref: 'acme/tools/new' })).statusCode).toBe(204)
+    expect(await mapping(ownerCookie)).not.toHaveProperty('usesSharedWebhook')
     expect((await call('DELETE', url, louCookie)).statusCode).toBe(403)
     expect((await call('DELETE', url, ownerCookie)).statusCode).toBe(204)
     expect(

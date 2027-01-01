@@ -16,15 +16,20 @@ export function LinkedAccounts() {
   const accounts = useQuery(accountsQuery())
   const methods = useQuery(authMethodsQuery())
   const [unlinking, setUnlinking] = useState<{
-    providerId: string
-    accountId: string
+    id: string
     name: string
   }>()
 
   const unlink = useMutation({
     meta: { what: 'remove the account' },
-    mutationFn: async (input: { providerId: string; accountId: string }) => {
-      const { error } = await authClient.unlinkAccount(input)
+    mutationFn: async (id: string) => {
+      // The account's own ID, not the provider's `accountId`.
+      const { error } = await authClient.unlinkAccount({ accountId: id })
+      if (error?.code === 'SESSION_NOT_FRESH') {
+        throw new Error(
+          'You signed in a while ago. Sign out and in again, then remove the account.',
+        )
+      }
       if (error) throw new Error(error.message ?? "Couldn't remove that account")
     },
     onSuccess: () => {
@@ -73,8 +78,7 @@ export function LinkedAccounts() {
                     aria-label={`Remove ${r.name}`}
                     onClick={() =>
                       setUnlinking({
-                        providerId: r.account.providerId,
-                        accountId: r.account.accountId,
+                        id: r.account.id,
                         name: r.name,
                       })
                     }
@@ -107,9 +111,7 @@ export function LinkedAccounts() {
         confirmLabel="Remove"
         loading={unlink.isPending}
         onConfirm={() => {
-          if (unlinking) {
-            unlink.mutate({ providerId: unlinking.providerId, accountId: unlinking.accountId })
-          }
+          if (unlinking) unlink.mutate(unlinking.id)
         }}
       />
     </>

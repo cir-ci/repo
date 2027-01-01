@@ -70,6 +70,19 @@ describe('WorkspaceSso', () => {
     expect(page.getByRole('textbox').elements()).toHaveLength(0)
   })
 
+  it('says why the server cannot reach the provider, and what to change', async () => {
+    await page.viewport(1000, 800)
+    const needsAttention =
+      'login.acme.test is on a private network. To allow it, add it to WEBHOOK_ALLOWED_PRIVATE_HOSTS and restart.'
+    fakeFetch({ [`GET ${BASE}`]: { providers: [{ ...provider, needsAttention }] } })
+    await show()
+    await expect.element(page.getByText('Needs attention')).toBeVisible()
+    expect(page.getByText('Connected').elements()).toHaveLength(0)
+    await expect
+      .element(page.getByRole('alert').getByText(/add it to WEBHOOK_ALLOWED_PRIVATE_HOSTS/))
+      .toBeVisible()
+  })
+
   it('says it could not load, and tries again', async () => {
     await page.viewport(1000, 800)
     let ok = false

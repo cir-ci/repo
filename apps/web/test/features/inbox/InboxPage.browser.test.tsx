@@ -13,7 +13,8 @@ import { expectNoSidewaysScroll } from '#test/support/overflow.ts'
 import { expectOnePrimaryPerArea } from '#test/support/primary-buttons.ts'
 import { renderPage } from '#test/support/render.tsx'
 import { expectLimitedToSpace, expectResize, parentOf } from '#test/support/resize.ts'
-import { openDialogs, toastNamed } from '#test/support/toast.ts'
+import { settled } from '#test/support/settled.ts'
+import { openDialogs, toastNamed, toasts } from '#test/support/toast.ts'
 
 const item = (id: string, over: Record<string, unknown> = {}) => ({
   id,
@@ -234,6 +235,24 @@ describe('InboxPage', () => {
       .not.toBeInTheDocument()
     await page.getByRole('menuitem', { name: 'Next week' }).click()
     await expect.poll(() => api.of('POST')[0]?.body).toEqual({ choice: 'next_week' })
+  })
+
+  it('does not open the neighbor of a notification that went away by itself on Enter', async () => {
+    let ids = ['n1', 'n2', 'n3']
+    const api = fakeApi({
+      'GET /api/inbox': () => list(ids.map((id) => item(id, { payload: { snippet: id } }))),
+    })
+    const { queryClient, router } = await show()
+    await expect.element(page.getByRole('button', { name: 'Snooze' })).toBeVisible()
+    await userEvent.keyboard('j')
+    ids = ['n1', 'n3']
+    await queryClient.invalidateQueries()
+    await settled(queryClient)
+    await userEvent.keyboard('{Enter}')
+    await expect.element(toastNamed(/handled by someone else/)).toBeVisible()
+    // Neither opened nor marked read.
+    expect(router.state.location.pathname).toBe('/inbox')
+    expect(api.of('POST')).toEqual([])
   })
 
   it('deletes with backspace and selects the next row', async () => {
@@ -669,4 +688,79 @@ describe('right-click menu on an inbox item', () => {
     await page.getByRole('menuitem', { name: 'Approve all' }).click()
     await expect.poll(() => api.of('POST')[0]?.body).toEqual({ state: 'approved' })
   })
+})
+
+const row = (n: number) => page.getByRole('button', { name: new RegExp(`approved build #${n}\\b`) })
+
+describe('deleting before the server answers', () => {
+  const ids = ['n1', 'n2', 'n3', 'n4', 'n5']
+  /** Five notifications of builds #1 to #5; every delete waits until `answer`. */
+  function slowInbox() {
+    let left = ids
+    const waiting = new Map<string, () => void>()
+    const api = fakeApi({
+      'GET /api/inbox': () =>
+        list(
+          left.map((id) =>
+            item(id, {
+              kind: 'build_approved',
+              build: { ...item(id).build, number: Number(id.slice(1)) },
+            }),
+          ),
+        ),
+      ...Object.fromEntries(
+        ids.map((id) => [
+          `DELETE /api/inbox/${id}`,
+          () =>
+            new Promise<{ body: unknown }>((resolve) =>
+              waiting.set(id, () => {
+                left = left.filter((other) => other !== id)
+                resolve({
+                  body: { undo: { id: `u-${id}`, expiresAt: '2099-01-01T00:00:00.000Z' } },
+                })
+              }),
+            ),
+        ]),
+      ),
+    })
+    return {
+      sent: () => api.of('DELETE').map((c) => c.path.split('/').at(-1)),
+      answer: (id: string) => waiting.get(id)?.(),
+    }
+  }
+
+  it('deletes the next one with the second key press, once per press, with an Undo for each', async () => {
+    const inbox = slowInbox()
+    await show()
+    await expect.element(row(1)).toBeVisible()
+    await userEvent.keyboard('j')
+    await userEvent.keyboard('j')
+    await expect.element(row(3)).toHaveFocus()
+    await userEvent.keyboard('{Backspace>3/}')
+    await expect.element(row(4)).toHaveFocus()
+    await userEvent.keyboard('{Backspace}')
+    await expect.poll(inbox.sent).toEqual(['n3', 'n4'])
+    inbox.answer('n4')
+    inbox.answer('n3')
+    await expect.poll(() => toastNamed('Removed').elements().length).toBe(2)
+    expect(toasts().getByRole('button', { name: 'Undo' }).elements()).toHaveLength(2)
+    await expect.element(row(5)).toHaveFocus()
+  })
+})
+
+const rowOf = (id: string) => document.querySelector(`[data-row-id="${id}"]`)
+
+it('moves the focus from a button to the neighbor when its notification goes', async () => {
+  let items = [item('n1'), item('n2'), item('n3')]
+  const api = fakeApi({ 'GET /api/inbox': () => list(items) })
+  const { queryClient } = await show()
+  await expect.poll(() => rowOf('n1')).toBeTruthy()
+  await userEvent.keyboard('j')
+  await expect.poll(() => rowOf('n2')?.contains(document.activeElement)).toBe(true)
+  const button = page.getByRole('button', { name: 'Delete' }).element()
+  if (button instanceof HTMLElement) button.focus()
+  items = [item('n1'), item('n3')]
+  await queryClient.invalidateQueries({ queryKey: ['inbox'] })
+  await expect.poll(() => rowOf('n3')?.contains(document.activeElement)).toBe(true)
+  expect(api.of('DELETE')).toHaveLength(0)
 })

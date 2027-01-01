@@ -13,6 +13,8 @@ import { useBrowser, useStack } from '#stack/vitest.ts'
 /** Everything the dashboard stored in this browser's query cache, as one text (empty while there is none). */
 const STORED_QUERIES = `new Promise((resolve) => {
   const open = indexedDB.open('circi-cache')
+  // Before the dashboard has made its database: leave it to the dashboard, which adds the store.
+  open.addEventListener('upgradeneeded', () => open.transaction.abort())
   open.addEventListener('error', () => resolve(''))
   open.addEventListener('success', () => {
     const db = open.result

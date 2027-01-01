@@ -78,7 +78,8 @@ export async function seedWorkspaceDomain(
 export async function seedSsoProvider(
   db: Database,
   input: {
-    workspaceId: string
+    /** Null: a provider without a workspace. */
+    workspaceId: string | null
     userId: string
     issuer: string
     domain?: string

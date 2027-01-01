@@ -5,7 +5,7 @@ import type { Auth } from '@circi/auth'
 import { getWorkspaceSettings, getProjectById, listWebhooks } from '@circi/db/queries'
 import { recordWebhookDelivery, markInstallationNeedsAttention } from '@circi/db/queue'
 import * as schema from '@circi/db/schema'
-import { createTestDb } from '@circi/db/testing'
+import { createTestDb, seedAccount } from '@circi/db/testing'
 import { providerRegistry } from '@circi/integrations/git'
 import { GithubApiError, GithubInstallationRevokedError } from '@circi/integrations/github'
 import { FsStorage } from '@circi/storage'
@@ -30,6 +30,8 @@ import {
 /** Installations GitHub knows; `9500` is one it cannot be asked about right now. */
 const githubEdge = providerRegistry<object>({
   github: {
+    /** The person whose linked GitHub account is 77 administers the installations. */
+    isAdministeredBy: async (_id: string, accounts: string[]) => accounts.includes('77'),
     listRepositories: async (installationId: string) => {
       if (installationId === '9500') throw new Error('connect ETIMEDOUT')
       if (!/^(4242|4243|4244)$/.test(installationId)) {
@@ -84,6 +86,7 @@ beforeAll(async () => {
     email: plain.email,
     role: 'member',
   })
+  await seedAccount(t.db, { userId: acme.owner.id, accountId: '77' })
   ownerCookie = await signIn(app, acme.owner.email, acme.owner.password)
   memberCookie = await signIn(app, plain.email, 'plain-password-long-1')
   rivalCookie = await signIn(app, rival.owner.email, rival.owner.password)
@@ -491,6 +494,13 @@ describe('GitHub link', () => {
     expect(after.link).toEqual({ installationId: '4242', repoRef: 'acme/web', attention: null })
   })
 
+  it('links a new installation only for someone who administers it', async () => {
+    await t.db.delete(schema.account).where(eq(schema.account.accountId, '77'))
+    const link = { installationId: '4242', repoRef: 'acme/web' }
+    expect((await put(ownerCookie, link)).statusCode).toBe(403)
+    expect((await call('GET', `${base()}/settings`, ownerCookie)).json().github.link).toBeNull()
+  })
+
   it('verifies the installation with GitHub, and stores nothing when it cannot', async () => {
     const before = (await call('GET', `${base()}/settings`, memberCookie)).json().github.link
     const unknown = await put(ownerCookie, { installationId: '31337', repoRef: 'acme/web' })
@@ -507,6 +517,7 @@ describe('GitHub link', () => {
   })
 
   it('refuses an installation that another workspace already uses (409)', async () => {
+    await seedAccount(t.db, { userId: rival.owner.id, accountId: '77' })
     expect(
       (
         await call('PUT', `/api/projects/${rival.workspaceSlug}/web/github`, rivalCookie, {

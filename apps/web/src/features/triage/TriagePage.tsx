@@ -1,4 +1,4 @@
-import type { Triage, Undo } from '@circi/api'
+import type { Triage } from '@circi/api'
 import { flakyEvidence } from '@circi/core'
 import {
   Avatar,
@@ -15,7 +15,7 @@ import {
   Text,
   visuallyHidden,
 } from '@circi/ui'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { type NavigateOptions, useNavigate, useParams, useRouter } from '@tanstack/react-router'
 import { type MouseEventHandler, type ReactNode, useEffect, useState } from 'react'
 
@@ -27,7 +27,7 @@ import { useDocumentTitle } from '#lib/document-title.ts'
 import { findIn, useFindParam } from '#lib/find.ts'
 import { FindField } from '#lib/FindField.tsx'
 import { FlakyWhy } from '#lib/FlakyWhy.tsx'
-import { focusRow, leavesKeyToFocus, nextAfterRemoval } from '#lib/list-keys.ts'
+import { leavesKeyToFocus } from '#lib/list-keys.ts'
 import { crumbsFor, PageHeading } from '#lib/PageHeading.tsx'
 import { PaneHandle, paneVars } from '#lib/PaneHandle.tsx'
 import { QueryBoundary } from '#lib/QueryBoundary.tsx'
@@ -42,11 +42,8 @@ import {
 import { useShortcutHandlers } from '#lib/shortcuts.ts'
 import type { SnoozeChoice } from '#lib/snooze.ts'
 import { SnoozeMenu } from '#lib/SnoozeMenu.tsx'
-import { useListStore } from '#lib/stores/list-store.ts'
 import { usePaneWidth } from '#lib/stores/pane-store.ts'
-import type { ToastInput } from '#lib/stores/toast-store.ts'
-import { toast } from '#lib/toast.ts'
-import { refreshAll, withUndo } from '#lib/undo.ts'
+import { useActionTarget } from '#lib/use-action-target.ts'
 import { useClientLink } from '#lib/use-client-link.ts'
 import { usePhone } from '#lib/use-phone.ts'
 import { useSelectFromParam } from '#lib/use-select-from-param.ts'
@@ -70,6 +67,7 @@ import {
   useAssignTriage,
   useDismissTriage,
   useItemImage,
+  canRerun,
   useRerunTriage,
   useSnoozeTriage,
   useUnsnoozeTriage,
@@ -96,7 +94,6 @@ export function TriagePage() {
   const { workspace, project } = useParams({ from: ROUTE })
   const names = useCrumbNames(workspace, project)
   useDocumentTitle('Triage', project)
-  const queryClient = useQueryClient()
   const navigate = useNavigate()
   const router = useRouter()
   const clientLink = useClientLink()
@@ -106,7 +103,6 @@ export function TriagePage() {
   const { data: session } = authClient.useSession()
   const me = session?.user
 
-  const [snoozeOpen, setSnoozeOpen] = useState(false)
   // On a phone the selected item opens as a sheet over the list (the one tapped).
   const phone = usePhone()
   const [sheetFor, setSheetFor] = useState<string | undefined>(undefined)
@@ -131,74 +127,50 @@ export function TriagePage() {
   const [snoozedOpen, setSnoozedOpen] = useState(false)
   const [now] = useState(() => Date.now())
   const items = snoozedOpen ? [...awakeRows, ...snoozedRows] : awakeRows
-  const list = useSelectableList({ items, getId: itemId, peekable: false })
-  const { select, setSelectedId, listRef, rowProps } = list
-  const linked = useSelectFromParam(setSelectedId)
-  // A link (`?item=`) to a snoozed item opens the group; one to an item that is gone selects
-  // nothing, rather than whatever comes first, until another row is chosen.
-  const cursor = useListStore((s) => s.cursorId)
+  const list = useSelectableList({
+    items,
+    getId: itemId,
+    peekable: false,
+    scope: JSON.stringify([workspace, project, find, snoozedOpen]),
+  })
+  const { choose, act, leave, listRef, rowProps } = list
+  const linked = useSelectFromParam(choose)
+  // A link (`?item=`) to a snoozed item opens the group; one to an item that isn't here selects
+  // nothing, rather than whatever comes first, until it comes or another row is chosen.
   const linkedSnoozed = linked !== undefined && snoozedAll.some((i) => itemId(i) === linked)
   const [openedFor, setOpenedFor] = useState<string>()
   if (linkedSnoozed && openedFor !== linked) {
     setOpenedFor(linked)
     setSnoozedOpen(true)
   }
-  const linkGone =
-    data !== undefined &&
-    linked !== undefined &&
-    cursor === linked &&
-    !data.items.some((i) => itemId(i) === linked)
-  const selected = linkGone ? undefined : list.selected
+  const selected = list.missing ? undefined : list.selected
+  // The list from the cache may be older than the link: gone only once the server has said so.
+  const linkGone = list.missing && query.isFetchedAfterMount
+  const snoozing = useActionTarget(items, itemId)
   const { image, loading: imageLoading } = useItemImage(workspace, project, selected)
 
-  /** Selects the neighbour of an item that is about to leave the queue, and says what happened. */
-  const leave = (item: Triage.Item, input: ToastInput) => {
-    const next = nextAfterRemoval(items, itemId, itemId(item))
-    toast.show(input)
-    setHandled((n) => n + 1)
-    setSelectedId(next)
-    if (next) queueMicrotask(() => focusRow(document.getElementById('triage-groups'), next))
+  // Each change acts at once and its toast offers Undo (the server takes it back). One that takes
+  // the item out of the queue selects its neighbour in the same step.
+  const handle = (item: Triage.Item, change: () => Promise<boolean>) => {
+    leave(item)
+    void change().then((made) => {
+      if (made) setHandled((n) => n + 1)
+    })
   }
-
-  // Each change acts at once and its toast offers Undo (the server takes it back).
-  const undoable = (message: string, undo: Undo.Token | null) =>
-    withUndo(message, undo, { workspace, project }, refreshAll(queryClient))
-
   const doSnooze = (item: Triage.Item, choice: SnoozeChoice) =>
-    snooze.mutate(
-      { ref: item, choice },
-      { onSuccess: (answer) => leave(item, undoable('Snoozed', answer.undo)) },
-    )
+    handle(item, () => snooze.run({ ref: item, choice }))
   // Waking an item keeps it selected: it moves from the Snoozed group into the queue.
-  const doUnsnooze = (item: Triage.Item) =>
-    unsnooze.mutate(
-      { ref: item },
-      { onSuccess: (answer) => toast.show(undoable('Unsnoozed', answer.undo)) },
-    )
-  const doDismiss = (item: Triage.Item) =>
-    dismiss.mutate(
-      { ref: item },
-      { onSuccess: (answer) => leave(item, undoable('Dismissed', answer.undo)) },
-    )
-  // Comparing again has no Undo: the new comparison can't be taken back.
+  const doUnsnooze = (item: Triage.Item) => void unsnooze.run({ ref: item })
+  const doDismiss = (item: Triage.Item) => handle(item, () => dismiss.run({ ref: item }))
   const doRerun = (item: Triage.Item) =>
-    rerun.mutate(
-      { ref: refOf(item), number: item.build.number },
-      { onSuccess: () => leave(item, { message: 'Comparing again' }) },
-    )
+    handle(item, () => rerun.run({ ref: refOf(item), number: item.build.number }))
   const doAssign = (item: Triage.Item) => {
     if (!me) return
     const mine = item.assignee?.id === me.id
-    assign.mutate(
-      {
-        ref: item,
-        assignee: mine ? null : { id: me.id, name: me.name, image: me.image ?? null, auto: false },
-      },
-      {
-        onSuccess: (answer) =>
-          toast.show(undoable(mine ? 'Unassigned' : 'Assigned to you', answer.undo)),
-      },
-    )
+    void assign.run({
+      ref: item,
+      assignee: mine ? null : { id: me.id, name: me.name, image: me.image ?? null, auto: false },
+    })
   }
   const open = (item: Triage.Item) => void navigate(openInBuild(workspace, project, item))
 
@@ -211,7 +183,7 @@ export function TriagePage() {
       openInNewTabItem(href),
       copyLinkItem(href),
       separator,
-      item.kind === 'failed' && { label: 'Re-run comparison', onSelect: () => doRerun(item) },
+      canRerun(item) && { label: 'Re-run comparison', onSelect: () => doRerun(item) },
       me
         ? {
             label: mine ? 'Unassign me' : 'Assign to me',
@@ -225,25 +197,22 @@ export function TriagePage() {
     ])
   }
 
+  const empty = selected === undefined
   useShortcutHandlers({
     // Enter on a row opens the item in its build; on a button or link elsewhere it keeps its meaning.
     open: (_action, event) => {
       const inRow = event.target instanceof Element && event.target.closest('[data-row-id]')
-      if ((!inRow && leavesKeyToFocus(event)) || !selected) return false
-      open(selected)
+      if ((!inRow && leavesKeyToFocus(event)) || empty) return false
+      act(open)
       return undefined
     },
-    assignMe: () => {
-      if (selected) doAssign(selected)
-    },
-    snooze: () => {
-      if (!selected) return
-      if (selected.snoozed) doUnsnooze(selected)
-      else setSnoozeOpen(true)
-    },
-    dismiss: () => {
-      if (selected) doDismiss(selected)
-    },
+    assignMe: () => act(doAssign),
+    snooze: () =>
+      act((item) => {
+        if (item.snoozed) doUnsnooze(item)
+        else snoozing.openFor(item)
+      }),
+    dismiss: () => act(doDismiss),
   })
 
   const renderRow = (item: Triage.Item) => (
@@ -253,7 +222,7 @@ export function TriagePage() {
           density="two-line"
           selected={itemId(item) === (selected ? itemId(selected) : '')}
           onClick={() => {
-            select(item)
+            choose(itemId(item))
             setSheetFor(itemId(item))
           }}
           // Enter, a double click and the menu open the build; the preview in the pane says so once.
@@ -415,13 +384,15 @@ export function TriagePage() {
                         }
                       >
                         <Pane
+                          // One per item: a focused button goes with it, and so does an open menu.
+                          key={itemId(selected)}
                           label="Details"
                           context={KIND_LABEL[selected.kind]}
                           width="resizable"
                           bare={phone}
                           actions={
                             <>
-                              {selected.kind === 'failed' ? (
+                              {canRerun(selected) ? (
                                 <Button variant="primary" onClick={() => doRerun(selected)}>
                                   Re-run comparison
                                 </Button>
@@ -441,8 +412,10 @@ export function TriagePage() {
                                 </Button>
                               ) : (
                                 <SnoozeMenu
-                                  open={snoozeOpen}
-                                  onOpenChange={setSnoozeOpen}
+                                  open={snoozing.target === selected}
+                                  onOpenChange={(opened) =>
+                                    opened ? snoozing.openFor(selected) : snoozing.close()
+                                  }
                                   onSnooze={(choice) => doSnooze(selected, choice)}
                                   trigger={
                                     <Button variant="ghost" aria-keyshortcuts="h">

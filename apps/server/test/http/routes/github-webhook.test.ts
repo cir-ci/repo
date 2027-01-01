@@ -234,6 +234,15 @@ describe('GitHub webhook', () => {
     expect(queued.some((j) => j.payload.buildId === build.id)).toBe(true)
   })
 
+  it('says that re-running a decided build needs a new decision', async () => {
+    await changedBuild(24)
+    await deliver('issue_comment', comment(24, '/circi approve'))
+    sent.length = 0
+    await deliver('issue_comment', comment(24, '/circi rerun'))
+    expect(sent).toContain('react 555 +1')
+    expect(sent.find((m) => m.startsWith('reply 24:'))).toMatch(/need a new one.*queue again/)
+  })
+
   it("ignores other people's comments, bots, plain text and unlinked users", async () => {
     const build = await changedBuild(23)
     sent.length = 0

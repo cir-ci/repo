@@ -47,6 +47,7 @@ export {
 export { failureGroup, type FailureTally, tallyFailures } from './failure.ts'
 export { buildOutcome } from './outcome.ts'
 export { reviewability } from './approvable.ts'
+export { canRerun } from './rerun.ts'
 export {
   bucketsBetween,
   DAY_MS,
@@ -57,3 +58,4 @@ export {
   weekStart,
   weeksBetween,
 } from './insights.ts'
+export * from './merge-queue.ts'

@@ -13,7 +13,7 @@ import { applySlack, integrationConfig } from './integration-config.ts'
 import { createRuntime } from './runtime.ts'
 import { serverOptionsFor } from './server-options.ts'
 import { createShutdown } from './shutdown.ts'
-import { announceStartup } from './startup.ts'
+import { announcePrivateConnections, announceStartup } from './startup.ts'
 
 export namespace runServices {
   export interface Options {
@@ -94,6 +94,7 @@ export async function runServices(options: runServices.Options): Promise<void> {
       syncTimer.unref()
     }
     await announceStartup(rt, options)
+    void announcePrivateConnections(rt)
     if (options.worker) {
       worker = await startWorker({
         db: rt.db.db,

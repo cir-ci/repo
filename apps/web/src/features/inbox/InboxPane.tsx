@@ -39,7 +39,6 @@ export function InboxPane({
   onUnsnooze,
   onOpen,
   onApprove,
-  approving,
   bare,
 }: InboxPane.Props) {
   const clientLink = useClientLink()
@@ -124,12 +123,7 @@ export function InboxPane({
             </Button>
           ) : null}
           {canApprove ? (
-            <Button
-              size="sm"
-              loading={approving}
-              aria-keyshortcuts="shift+a"
-              onClick={() => onApprove(item)}
-            >
+            <Button size="sm" aria-keyshortcuts="shift+a" onClick={() => onApprove(item)}>
               Approve all <Kbd>⇧A</Kbd>
             </Button>
           ) : null}
@@ -280,7 +274,6 @@ export namespace InboxPane {
     /** The Open button was used: the page marks the notification read. */
     onOpen: (item: Inbox.Item) => void
     onApprove: (item: Inbox.Item) => void
-    approving: boolean
     /** In a phone's sheet: no border or rounding of its own. */
     bare?: boolean
   }

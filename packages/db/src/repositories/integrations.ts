@@ -1,8 +1,10 @@
-import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm'
+import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 
 import { type WorkspaceIntegration } from '#queries/workspace-integrations.ts'
 import { integrationProjects, integrations, projects } from '#schema/index.ts'
 import { type FlaggedConnection, flaggedConnectionColumns } from '#shared/flagged-connection.ts'
+import { workspaceIsLive } from '#shared/session-method.ts'
 import type { Database } from '#src/client.ts'
 import { ConflictError, isUniqueViolation } from '#src/errors.ts'
 
@@ -96,6 +98,11 @@ export async function setIntegrationAttention(
     .where(eq(integrations.id, integrationId))
   return undefined
 }
+
+/** SQL: the column's value while the mapping keeps its target, else null. */
+const keptForSameTarget = (column: AnyPgColumn) =>
+  sql`case when ${integrationProjects.externalRef} = excluded.external_ref then ${column} end`
+
 /** Points a project at something in the integration (a channel, project, file); replaces any earlier mapping. */
 export async function setIntegrationProject(
   db: Database,
@@ -116,7 +123,13 @@ export async function setIntegrationProject(
     })
     .onConflictDoUpdate({
       target: [integrationProjects.integrationId, integrationProjects.projectId],
-      set: { externalRef: input.externalRef, extra: input.extra ?? {} },
+      set: {
+        externalRef: input.externalRef,
+        extra: input.extra ?? {},
+        // Another repository has a webhook of its own.
+        ownWebhookAt: keptForSameTarget(integrationProjects.ownWebhookAt),
+        sharedWebhookAt: keptForSameTarget(integrationProjects.sharedWebhookAt),
+      },
     })
     .returning()
   if (!row) throw new Error('upsert returned no row')
@@ -163,6 +176,89 @@ export async function listIntegrationProjects(
     .innerJoin(projects, eq(projects.id, integrationProjects.projectId))
     .where(eq(integrationProjects.integrationId, integrationId))
     .orderBy(asc(projects.name), asc(projects.slug))
+}
+
+/** Every integration of these kinds in a live workspace, oldest first. */
+export async function listIntegrationsOfKinds(db: Database, kinds: readonly string[]) {
+  if (kinds.length === 0) return []
+  return db
+    .select({
+      id: integrations.id,
+      workspaceId: integrations.workspaceId,
+      kind: integrations.kind,
+      displayName: integrations.displayName,
+      encryptedCredentials: integrations.encryptedCredentials,
+      needsAttention: integrations.needsAttention,
+      needsAttentionReason: integrations.needsAttentionReason,
+    })
+    .from(integrations)
+    .where(and(inArray(integrations.kind, [...kinds]), workspaceIsLive(integrations.workspaceId)))
+    .orderBy(asc(integrations.createdAt))
+}
+
+/** An integration's sealed webhook secret, by its ID and kind; undefined when its workspace is deleted. */
+export async function getSealedWebhookSecret(
+  db: Database,
+  input: { integrationId: string; kind: string },
+): Promise<{ encryptedWebhookSecret: string | null } | undefined> {
+  const [row] = await db
+    .select({ encryptedWebhookSecret: integrations.encryptedWebhookSecret })
+    .from(integrations)
+    .where(
+      and(
+        eq(integrations.id, input.integrationId),
+        eq(integrations.kind, input.kind),
+        workspaceIsLive(integrations.workspaceId),
+      ),
+    )
+  return row
+}
+
+/** Stores a webhook secret unless `replacing` is no longer the stored one; returns the stored one. */
+export async function setSealedWebhookSecret(
+  db: Database,
+  input: { integrationId: string; sealed: string; replacing: string | null },
+): Promise<string | null> {
+  await db
+    .update(integrations)
+    .set({ encryptedWebhookSecret: input.sealed })
+    .where(
+      and(
+        eq(integrations.id, input.integrationId),
+        sql`${integrations.encryptedWebhookSecret} is not distinct from ${input.replacing}`,
+      ),
+    )
+  const [row] = await db
+    .select({ encryptedWebhookSecret: integrations.encryptedWebhookSecret })
+    .from(integrations)
+    .where(eq(integrations.id, input.integrationId))
+  return row?.encryptedWebhookSecret ?? null
+}
+
+/** How precisely the last use of the shared webhook address is kept: a busy repository writes once an hour. */
+const SHARED_WEBHOOK_PRECISION = sql`interval '1 hour'`
+
+/** Notes that the host reported about a repository, and through which webhook address. */
+export async function noteWebhookUse(
+  db: Database,
+  input: { integrationId: string; repoRef: string; address: 'own' | 'shared' },
+): Promise<void> {
+  const { ownWebhookAt, sharedWebhookAt } = integrationProjects
+  await db
+    .update(integrationProjects)
+    .set(input.address === 'own' ? { ownWebhookAt: sql`now()` } : { sharedWebhookAt: sql`now()` })
+    .where(
+      and(
+        eq(integrationProjects.integrationId, input.integrationId),
+        sql`lower(${integrationProjects.externalRef}) = ${input.repoRef.toLowerCase()}`,
+        input.address === 'own'
+          ? isNull(ownWebhookAt)
+          : or(
+              isNull(sharedWebhookAt),
+              lt(sharedWebhookAt, sql`now() - ${SHARED_WEBHOOK_PRECISION}`),
+            ),
+      ),
+    )
 }
 
 /** The workspace's integration of a kind for an external account, if it connected that one already. */

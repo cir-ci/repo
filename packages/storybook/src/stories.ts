@@ -1,3 +1,5 @@
+import { hasOtherScript, shortenPart, shortHash } from '@circi/cli/names'
+
 import { record } from './viewports.ts'
 
 export interface Story {
@@ -28,12 +30,25 @@ export function parseIndex(json: unknown): Story[] {
   return stories.toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }
 
-/** Words kept, everything else a dash: `Primary Button!` is `primary-button`. */
+/** `slug` before the dashes at its ends go. */
+export function dashed(text: string): string {
+  return hasOtherScript(text)
+    ? shortenPart(
+        text
+          .normalize('NFC')
+          .toLowerCase()
+          .replace(/[^\p{L}\p{N}\p{M}]+/gu, '-'),
+      )
+    : text.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+}
+
+/**
+ * Words kept, everything else a dash: `Primary Button!` is `primary-button`. A text in another script
+ * than Latin keeps its letters (`ボタン`); in Latin ones only a to z and digits stay, as always, so
+ * their screenshots keep their names.
+ */
 export function slug(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
+  return dashed(text).replace(/^-|-$/g, '')
 }
 
 /** `Components/Button` and `Primary` → `components/button/primary`, the name a screenshot has in CirCI. */
@@ -44,7 +59,8 @@ export function storyPath(story: Story): string {
 
 /**
  * A name for each story. Two stories whose names come out the same (`Primary` and `primary`) would
- * overwrite each other: the second, in ID order, gets its ID appended.
+ * overwrite each other: the later one, in ID order, gets its ID appended, and when that is taken too
+ * a hash of it.
  */
 export function storyNames(stories: readonly Story[]): Map<Story, string> {
   const taken = new Set<string>()
@@ -52,6 +68,8 @@ export function storyNames(stories: readonly Story[]): Map<Story, string> {
   for (const story of stories) {
     let name = storyPath(story)
     if (taken.has(name)) name = `${name}-${slug(story.id)}`
+    // IDs are unique, so this ends: every round adds to a name that was already the ID's own.
+    while (taken.has(name)) name = `${name}-${shortHash(story.id)}`
     taken.add(name)
     names.set(story, name)
   }

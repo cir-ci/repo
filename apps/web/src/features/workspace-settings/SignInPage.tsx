@@ -23,7 +23,7 @@ export function SignInPage() {
     <Frame
       workspace={{ slug: workspace, name: general.data?.name ?? workspace }}
       page="Sign-in and domains"
-      loading={!auth.data && !error}
+      loading={!auth.data}
       error={error}
       onRetry={() => void (general.error ? general.refetch() : auth.refetch())}
       notFound="This workspace doesn't exist"

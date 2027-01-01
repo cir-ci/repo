@@ -81,6 +81,8 @@ export namespace startWorker {
     leaseSweepIntervalMs?: number
     /** How often overdue review requests are looked for (default 5 minutes); 0 turns it off. */
     reviewSweepIntervalMs?: number
+    /** How often merge checks that don't show their build's state are looked for (default 5 minutes); 0 turns it off. */
+    staleCheckIntervalMs?: number
     /** How often triage items nobody has go to the person on triage, for projects that want it (default 5 minutes); 0 turns it off. */
     triageAssignIntervalMs?: number
     /** Days a done or failed job is kept before the pruning sweep deletes it (default 14); 0 keeps them. */

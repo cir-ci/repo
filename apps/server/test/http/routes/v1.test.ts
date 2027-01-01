@@ -88,6 +88,20 @@ describe('build author', () => {
   })
 })
 
+describe('a build from a fork', () => {
+  it("keeps the fork's main apart from the project's default branch, and other names as they are", async () => {
+    const tenant = await seedTenant(betterAuth, t.db)
+    const branchOf = async (extra: object) => {
+      const res = await createBuild(tenant.token, [png('fork')], { prNumber: 3, ...extra })
+      expect(res.statusCode).toBe(201)
+      return (await getBuild(t.db, res.json().build.id))?.branch
+    }
+    expect(await branchOf({ branch: 'main', fromFork: true })).toBe('fork:main')
+    expect(await branchOf({ branch: 'patch-1', fromFork: true })).toBe('patch-1')
+    expect(await branchOf({ branch: 'main' })).toBe('main')
+  })
+})
+
 describe('authentication', () => {
   it('requires a valid project token', async () => {
     const none = await app.inject({ method: 'GET', url: '/v1/project' })

@@ -17,6 +17,14 @@ export const useListStore = create<ListStore.State & ListStore.Actions>()((set, 
     set({ checked: next })
     return on
   },
+  setChecked: (ids, on) => {
+    const next = new Set(get().checked)
+    for (const id of ids) {
+      if (on) next.add(id)
+      else next.delete(id)
+    }
+    set({ checked: next })
+  },
   clearChecked: () => set({ checked: new Set() }),
   reset: () => set(initialListState()),
 }))
@@ -36,6 +44,8 @@ export namespace ListStore {
     togglePeek: () => void
     /** Ticks or unticks a row; returns whether it is ticked now. */
     toggleChecked: (id: string) => boolean
+    /** Ticks or unticks these rows and leaves the others as they are. */
+    setChecked: (ids: readonly string[], on: boolean) => void
     clearChecked: () => void
     reset: () => void
   }

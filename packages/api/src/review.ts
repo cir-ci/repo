@@ -13,6 +13,11 @@ export namespace Review {
       conclusion: BuildConclusion | null
       reviewStatus: ReviewStatus
     }
+    /**
+     * Numbers of default-branch builds that had taken over the decision this one changes. They keep
+     * it, and stay the baseline: the change is already merged. Left out when there are none.
+     */
+    keptOnDefaultBranch?: number[]
   }
 
   /** `POST …/review-requests/:id/snooze`. */

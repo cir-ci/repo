@@ -478,3 +478,30 @@ describe('ReviewsSettingsPage opened at a setting', () => {
       .toBe(true)
   })
 })
+
+describe('a change someone else saves while the page is open', () => {
+  it('shows in the fields left alone, and is not sent back with an edit', async () => {
+    const fake = api()
+    const { queryClient } = await show()
+    const hours = page.getByRole('textbox', { name: /Overdue after/ })
+    const reason = page.getByRole('checkbox', { name: /Ask for a reason/ })
+    const close = page.getByRole('checkbox', { name: /Close review requests/ })
+    await expect.element(hours).toHaveValue('24')
+    await reason.click()
+    fake.set(`GET ${API}/settings`, {
+      body: {
+        canManage: true,
+        settings: { ...settings, reviewTargetHours: 48, closeReviewsOnNewerBuild: false },
+        workspace: { flakyBlocksMerge: true, assignTriageToOnCall: false, retentionDays: 30 },
+      },
+    })
+    await queryClient.invalidateQueries()
+    await expect.element(hours).toHaveValue('48')
+    await expect.element(close).not.toBeChecked()
+    await expect.element(reason).toBeChecked()
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect
+      .poll(() => fake.of('PATCH').map((c) => c.body))
+      .toEqual([{ requireRejectReason: true }])
+  })
+})

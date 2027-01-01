@@ -211,7 +211,7 @@ describe('the recorded decision', () => {
     expect(await gateInputs(t.db, stored)).toMatchObject({ flakyOnly: false })
 
     // A rerun diffs the build again and decides again.
-    const again = await resetBuild(t.db, done.id)
+    const { build: again } = await resetBuild(t.db, done.id)
     expect(again.flakyDecision).toBeNull()
   })
 

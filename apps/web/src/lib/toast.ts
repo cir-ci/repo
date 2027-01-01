@@ -1,15 +1,16 @@
-import { HttpError } from '#lib/http.ts'
+import { HttpError, isOffline, OFFLINE } from '#lib/http.ts'
 import { type ToastInput, useToastStore } from '#lib/stores/toast-store.ts'
 
 /**
  * The reason to show after "Couldn't save": the server's own words for a refusal (`HttpError`
  * below 500: "That name is taken"), or the message of a plain `Error` the app threw with a reason
  * to give (the sign-in client's "Mail is down"). Nothing for a failure of ours or of the network
- * (a 500, a `TypeError: Failed to fetch`).
+ * (a 500, a `TypeError: Failed to fetch`), unless the browser is offline.
  */
 export function failureReason(error: unknown): string | undefined {
   if (error instanceof HttpError)
     return error.status < 500 && error.message ? error.message : undefined
+  if (isOffline(error)) return OFFLINE
   if (error instanceof Error && error.constructor === Error && error.message) return error.message
   return undefined
 }

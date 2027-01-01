@@ -252,9 +252,24 @@ describe('circi() when a test fails', () => {
 
   beforeAll(async () => {
     await fake.start()
-    outcome = await fixture.cypress('cypress/e2e/failing.cy.js', ciEnv(fake))
+    outcome = await fixture.cypress('cypress/e2e/failing.cy.js', {
+      ...ciEnv(fake),
+      FIXTURE_UPLOAD_ON_FAILURE: '1',
+    })
   }, RUN_TIMEOUT)
   afterAll(() => fake.stop())
+
+  it('uploads nothing unless uploadOnFailure is set', { timeout: RUN_TIMEOUT }, async () => {
+    const strict = await new FakeCirci().start()
+    try {
+      const failed = await fixture.cypress('cypress/e2e/failing.cy.js', ciEnv(strict))
+      expect(failed.code).not.toBe(0)
+      expect(failed.output).toContain('[circi] nothing uploaded: tests failed')
+      expect(strict.requests).toHaveLength(0)
+    } finally {
+      await strict.stop()
+    }
+  })
 
   it(
     "uploads the test's named screenshot but not Cypress's automatic failure screenshot",

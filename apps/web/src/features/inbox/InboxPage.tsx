@@ -1,4 +1,4 @@
-import type { Inbox, Undo } from '@circi/api'
+import type { Inbox } from '@circi/api'
 import {
   AlarmClockIcon,
   Avatar,
@@ -14,7 +14,7 @@ import {
   TabList,
   BellIcon,
 } from '@circi/ui'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useRouter, useSearch } from '@tanstack/react-router'
 import { type ReactNode, useState } from 'react'
 
@@ -37,8 +37,7 @@ import {
 import { useShortcutHandlers } from '#lib/shortcuts.ts'
 import type { SnoozeChoice } from '#lib/snooze.ts'
 import { usePaneWidth } from '#lib/stores/pane-store.ts'
-import { toast } from '#lib/toast.ts'
-import { refreshAll, type UndoScope, withUndo } from '#lib/undo.ts'
+import { useActionTarget } from '#lib/use-action-target.ts'
 import { usePhone } from '#lib/use-phone.ts'
 import { useSelectFromParam } from '#lib/use-select-from-param.ts'
 import { useSelectableList } from '#lib/use-selectable-list.ts'
@@ -69,14 +68,12 @@ export function InboxPage() {
   const { tab } = useSearch({ from: '/inbox' })
   const navigate = useNavigate()
   const router = useRouter()
-  const queryClient = useQueryClient()
   const query = useQuery(inboxQuery(tab))
   // The Snoozed tab's count shows beside its name on every tab.
   const snoozedQuery = useQuery({ ...inboxQuery('snoozed'), enabled: tab !== 'snoozed' })
   const { data } = query
   const snoozedCount = (tab === 'snoozed' ? data : snoozedQuery.data)?.items.length ?? 0
 
-  const [snoozeOpen, setSnoozeOpen] = useState(false)
   // On a phone the selected notification opens as a sheet over the list: the one tapped (it closes
   // itself when that row leaves the list and another is selected).
   const phone = usePhone()
@@ -95,7 +92,7 @@ export function InboxPage() {
   const snoozedTab = tab === 'snoozed'
 
   const markRead = (item: Inbox.Item) => {
-    if (!item.readAt) setRead.mutate({ id: item.id, read: true })
+    if (!item.readAt) void setRead.run({ id: item.id, read: true, quiet: true })
   }
   const open = (item: Inbox.Item) => {
     markRead(item)
@@ -103,57 +100,34 @@ export function InboxPage() {
     if (target) void navigate(target)
   }
 
-  const { selected, setSelectedId, listRef, rowProps, settle } = useSelectableList({
+  const { selected, choose, act, listRef, rowProps, leave } = useSelectableList({
     items,
     getId: (i) => i.id,
     onOpen: open,
     peekable: false,
+    scope: JSON.stringify([tab, find]),
   })
+  const snoozing = useActionTarget(items, (i) => i.id)
 
-  // Each change acts at once and its toast offers Undo (the server takes it back).
-  const undoable = (message: string, undo: Undo.Token | null, scope: UndoScope = null) =>
-    withUndo(message, undo, scope, refreshAll(queryClient))
-
-  const toggleRead = (item: Inbox.Item) =>
-    setRead.mutate(
-      { id: item.id, read: !item.readAt },
-      {
-        onSuccess: (answer) =>
-          toast.show(undoable(item.readAt ? 'Marked as unread' : 'Marked as read', answer.undo)),
-      },
-    )
-  const doSnooze = (item: Inbox.Item, choice: SnoozeChoice) =>
-    settle(item, (done) =>
-      snooze.mutate(
-        { id: item.id, choice },
-        { onSuccess: (answer) => done(undoable('Snoozed', answer.undo)) },
-      ),
-    )
-  const doUnsnooze = (item: Inbox.Item) =>
-    settle(item, (done) =>
-      unsnooze.mutate(item.id, {
-        onSuccess: (answer) => done(undoable('Unsnoozed', answer.undo)),
-      }),
-    )
-  const doRemove = (item: Inbox.Item) =>
-    settle(item, (done) =>
-      remove.mutate(item.id, { onSuccess: (answer) => done(undoable('Removed', answer.undo)) }),
-    )
-  const doApprove = (item: Inbox.Item) =>
-    settle(item, (done) =>
-      approve.mutate(item, {
-        onSuccess: (answer) =>
-          done(
-            undoable(
-              `Approved build #${item.build?.number ?? ''}`.trim(),
-              answer.undo,
-              item.workspace && item.project
-                ? { workspace: item.workspace.slug, project: item.project.slug }
-                : null,
-            ),
-          ),
-      }),
-    )
+  // Each change acts at once and its toast offers Undo (the server takes it back). One that deals
+  // with the notification selects the next in the same step.
+  const toggleRead = (item: Inbox.Item) => void setRead.run({ id: item.id, read: !item.readAt })
+  const doSnooze = (item: Inbox.Item, choice: SnoozeChoice) => {
+    leave(item)
+    void snooze.run({ id: item.id, choice })
+  }
+  const doUnsnooze = (item: Inbox.Item) => {
+    leave(item)
+    void unsnooze.run(item.id)
+  }
+  const doRemove = (item: Inbox.Item) => {
+    leave(item)
+    void remove.run(item.id)
+  }
+  const doApprove = (item: Inbox.Item) => {
+    leave(item)
+    void approve.run(item)
+  }
 
   /** A row's right-click menu: what the pane's buttons and keys do, for that notification. */
   const rowMenu = (item: Inbox.Item) => {
@@ -174,38 +148,36 @@ export function InboxPage() {
     ])
   }
 
+  const canApprove = selected !== undefined && awaitsYourReview(selected)
   useShortcutHandlers({
-    toggleRead: () => {
-      if (selected) toggleRead(selected)
-    },
+    toggleRead: () => act(toggleRead),
     snooze: () => {
-      if (selected && !snoozedTab) setSnoozeOpen(true)
+      if (!snoozedTab) act(snoozing.openFor)
     },
-    remove: () => {
-      if (selected) doRemove(selected)
-    },
-    approveAll: (_, event) => {
-      if (event.repeat || !selected || !awaitsYourReview(selected)) return false
-      doApprove(selected)
+    remove: () => act(doRemove),
+    approveAll: () => {
+      if (!canApprove) return false
+      act(doApprove)
       return undefined
     },
   })
 
-  useSelectFromParam(setSelectedId)
+  useSelectFromParam(choose)
   const pane = (bare: boolean) =>
     selected ? (
       <InboxPane
+        // One per notification: a focused button, an open menu and a reply being typed go with it.
+        key={selected.id}
         item={selected}
         snoozedTab={snoozedTab}
-        snoozeOpen={snoozeOpen}
-        onSnoozeOpenChange={setSnoozeOpen}
+        snoozeOpen={snoozing.target === selected}
+        onSnoozeOpenChange={(opened) => (opened ? snoozing.openFor(selected) : snoozing.close())}
         onToggleRead={toggleRead}
         onRemove={doRemove}
         onSnooze={doSnooze}
         onUnsnooze={doUnsnooze}
         onOpen={markRead}
         onApprove={doApprove}
-        approving={approve.isPending}
         bare={bare}
       />
     ) : null
@@ -229,16 +201,8 @@ export function InboxPage() {
             <Button
               size="sm"
               disabled={unread === 0}
-              loading={markAll.isPending}
-              onClick={() =>
-                // No Undo: the server doesn't keep which ones were unread.
-                markAll.mutate(undefined, {
-                  onSuccess: ({ marked }) =>
-                    toast(
-                      `Marked ${marked} ${marked === 1 ? 'notification' : 'notifications'} read`,
-                    ),
-                })
-              }
+              loading={markAll.pending}
+              onClick={() => void markAll.run(undefined)}
             >
               Mark all read
             </Button>
@@ -252,7 +216,7 @@ export function InboxPage() {
           tabs={inboxTabs(snoozedCount)}
           value={tab}
           onChange={(next) => {
-            setSelectedId(undefined)
+            choose(undefined)
             void navigate({
               to: '/inbox',
               search: { tab: next, ...(find.trim() ? { q: find.trim() } : {}) },
@@ -300,11 +264,13 @@ export function InboxPage() {
                           <li
                             key={item.id}
                             {...rowProps(item.id)}
-                            // Enter on a row opens it (a click only selects).
+                            // Enter on a row opens it (a click only selects). The focus may have
+                            // been handed to the selected one, so that goes through `act`.
                             onKeyDown={(event) => {
                               if (event.key !== 'Enter' || event.repeat) return
                               event.preventDefault()
-                              open(item)
+                              if (item.id === selected?.id) act(open)
+                              else open(item)
                             }}
                           >
                             <ContextMenu items={rowMenu(item)}>
@@ -312,7 +278,7 @@ export function InboxPage() {
                                 item={item}
                                 selected={item.id === selected?.id}
                                 onSelect={() => {
-                                  setSelectedId(item.id)
+                                  choose(item.id)
                                   setSheetFor(item.id)
                                   markRead(item)
                                 }}

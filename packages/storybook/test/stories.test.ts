@@ -77,6 +77,37 @@ describe('names', () => {
   })
 })
 
+const story = (id: string, title: string) => ({ id, title, name: 'Primary' })
+
+describe('names in other scripts than Latin', () => {
+  it('keep their letters, so three titles in Japanese or Hebrew are three screenshots', () => {
+    const stories = [
+      story('ボタン--primary', 'ボタン'),
+      story('カード--primary', 'カード'),
+      story('כפתור--primary', 'רכיבים/כפתור'),
+    ]
+    expect([...storyNames(stories).values()]).toEqual([
+      'ボタン/primary',
+      'カード/primary',
+      'רכיבים/כפתור/primary',
+    ])
+  })
+
+  it('never share a name, however many stories come out the same', () => {
+    const stories = [
+      story('a--x', '✅'),
+      story('b--x', '❌'),
+      // IDs that come out the same too.
+      story('b---x', '⭐'),
+      story('b----x', '⛔'),
+    ]
+    const names = [...storyNames(stories).values()]
+    expect(new Set(names).size).toBe(4)
+    // As before: the first keeps its name, the second gets its ID.
+    expect(names.slice(0, 2)).toEqual(['primary', 'primary-b-x'])
+  })
+})
+
 describe('filters', () => {
   const stories = parseIndex(index)
 

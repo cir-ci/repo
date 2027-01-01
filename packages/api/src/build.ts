@@ -109,6 +109,11 @@ export namespace Build {
       ancestryStatus: 'ok' | 'missing' | 'truncated'
       baselineSource: 'cli' | 'provider' | 'fallback' | 'none' | null
       errorMessage: string | null
+      /**
+       * Whether it can be compared again: false while it isn't finished, and for a failed build
+       * whose upload never finished (it has to be uploaded again). Absent from older servers.
+       */
+      canRerun?: boolean
       completedAt: string | null
     }
     baseline: { number: number; commitSha: string; branch: string | null } | null

@@ -78,7 +78,7 @@ export function BaselineBody({ workspace, project, name, inSettings = false }: B
   const baseline = baselines.data ? baselineOf(baselines.data.baselines, name) : undefined
   const flakyEntry = flaky.data?.flaky.find((f) => f.name === name)
 
-  return error ? (
+  return error && !(baselines.data && settings.data) ? (
     <ErrorState
       error={error}
       onRetry={() => {
@@ -200,7 +200,7 @@ function History({ workspace, project, name, defaultBranch, inSettings }: Histor
   const { data, error, refetch } = useQuery(
     snapshotHistoryQuery(workspace, project, name, undefined, HISTORY_LENGTH),
   )
-  if (error) return <ErrorState error={error} onRetry={() => void refetch()} />
+  if (error && !data) return <ErrorState error={error} onRetry={() => void refetch()} />
   if (!data) return <QuerySkeleton rows={2} />
   const changes = changesOf(data.default)
   if (changes.length === 0) {

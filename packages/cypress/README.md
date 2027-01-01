@@ -25,7 +25,7 @@ cy.screenshot('home')
 cy.get('header').screenshot('header')
 ```
 
-The screenshots are named `<spec path from the project root>/<name>`, like `@circi/vitest` names its own: `cypress/e2e/home.cy.ts/home`, `cypress/e2e/home.cy.ts/header`. The whole path is in the name, so `admin/home.cy.ts` and `public/home.cy.ts` never share a screenshot. Always pass a name: one with nothing usable in it (`'!!'`) is skipped with a `[circi] skipped screenshot` notice, and the test is unaffected. Renaming or moving a spec file starts new baselines.
+The screenshots are named `<spec path from the project root>/<name>`, like `@circi/vitest` names its own: `cypress/e2e/home.cy.ts/home`, `cypress/e2e/home.cy.ts/header`. The whole path is in the name, so `admin/home.cy.ts` and `public/home.cy.ts` never share a screenshot. Always pass a name: one with nothing usable in it (`'!!'`) is skipped with a `[circi] skipped screenshot` notice, and the test is unaffected. Two different names that come out as one file (`price: 5` and `price: $5`) fail the test that takes the second. Renaming or moving a spec file starts new baselines.
 
 If you already have a `setupNodeEvents`, call the plugin inside it:
 
@@ -70,8 +70,9 @@ The same options, names and defaults as the `@circi/vitest` reporter:
 | `dir`     | `.circi/screenshots`    | The folder shared by the tools; this plugin uses `<dir>/cypress`, relative to the project root. |
 | `clean`   | `true`                  | Empty `<dir>/cypress` (only that folder) when the run starts.              |
 | `root`    | Cypress's `projectRoot` | Project root to look in.                                                   |
-| `wait`    | `false`                 | Wait for the result and fail the run while changes need review.            |
+| `wait`    | `false`                 | Wait for the result and fail the run while changes need review, or when there is no result: the upload failed, no screenshot was taken, or CI has no token (a fork's pull request, Dependabot and runs inside a GitHub fork are skipped). |
 | `strict`  | `false`                 | Also fail the run if the upload fails. By default tests pass or fail alone. |
+| `uploadOnFailure` | `false`         | Upload even when tests failed. By default such a run uploads nothing: the screenshots it didn't take would show as removed. |
 | `shard`   | `CIRCI_SHARD` (`2/4`)   | This machine's shard (`{ index, total }`, `index` from 0) of a parallel run. |
 
 With `wait`, the run fails (a non-zero exit code) while changes need review. With machines running one run in parallel, give each its shard (the same `name` on every machine): they become one CirCI build, processed once all of them have uploaded.

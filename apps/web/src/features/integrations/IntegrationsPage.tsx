@@ -21,7 +21,13 @@ import { useClientLink } from '#lib/use-client-link.ts'
 
 import { AddIntegrationDialog } from './AddIntegrationDialog.tsx'
 import { connectNote } from './api/generic.ts'
-import { groupItems, integrationLabel, integrationsQuery, projectCountLabel } from './api/index.ts'
+import {
+  groupItems,
+  integrationLabel,
+  integrationsQuery,
+  projectCountLabel,
+  webhooksToChangeLabel,
+} from './api/index.ts'
 import { IntegrationFrame } from './IntegrationFrame.tsx'
 import { ProviderLogo } from './logos.tsx'
 
@@ -36,7 +42,9 @@ import styles from './Integrations.module.css'
 export function IntegrationsPage() {
   const { workspace } = useParams({ from: '/workspaces/$workspace/settings/integrations' })
   useDocumentTitle('Integrations', workspace)
-  const search: { connect?: unknown; kind?: unknown } = useSearch({ strict: false })
+  const search: { connect?: unknown; kind?: unknown; reason?: unknown } = useSearch({
+    strict: false,
+  })
   const { data, error, refetch } = useQuery(integrationsQuery(workspace))
   const [adding, setAdding] = useState(false)
   const groups = data ? groupItems(data.integrations) : []
@@ -45,6 +53,7 @@ export function IntegrationsPage() {
   const note = connectNote(
     search.connect,
     data?.catalog.find((e) => e.kind === failedKind)?.name ?? failedKind,
+    search.reason,
   )
 
   return (
@@ -62,7 +71,7 @@ export function IntegrationsPage() {
           </Button>
         ) : undefined
       }
-      loading={!data && !error}
+      loading={!data}
       error={error}
       onRetry={() => void refetch()}
       notFound="This workspace doesn't exist"
@@ -130,6 +139,7 @@ function Row(props: { workspace: string; item: Integration.Item; logo: string })
         <Text>{item.kindName}</Text>
         <Text variant="small" tone="tertiary">
           {item.name} · {projectCountLabel(item.projectCount)}
+          {item.webhooksToChange ? ` · ${webhooksToChangeLabel(item.webhooksToChange)}` : null}
         </Text>
       </span>
       <span

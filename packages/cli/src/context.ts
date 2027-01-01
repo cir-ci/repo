@@ -12,12 +12,15 @@ export async function buildContext(
   env: Record<string, string | undefined>,
   git: gitRunner.Runner,
 ): Promise<detectCi.Context & { commitSha: string }> {
-  const ci = detectCi(env, (path) => JSON.parse(readFileSync(path, 'utf8')))
+  const { borrowed, ...ci } = detectCi(env, (path) => JSON.parse(readFileSync(path, 'utf8')))
   if (!ci.commitSha || !ci.branch) {
     const local = await localHead(git)
-    ci.commitSha ??= local.sha
-    // A detached checkout reports no branch, so this only fills in a real one.
-    if (!ci.branch && local.branch) ci.branch = local.branch
+    ci.commitSha ??= local.sha ?? borrowed?.sha
+    // A detached checkout reports no branch, so this only fills in a real one. A job on a borrowed
+    // commit has the default branch checked out without being about it.
+    if (!ci.branch && local.branch && !(borrowed && local.branch === borrowed.branch)) {
+      ci.branch = local.branch
+    }
   }
   const { commitSha } = ci
   if (!commitSha) {

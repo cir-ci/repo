@@ -101,7 +101,7 @@ export function WorkspaceSettingsHubPage({ workspace }: WorkspaceSettingsHubPage
     <PageFrame
       crumbs={[instanceCrumb(), workspacesCrumb()]}
       title={name}
-      loading={!data && !error}
+      loading={!data}
       error={error}
       onRetry={() => void refetch()}
       forbidden={

@@ -288,6 +288,19 @@ describe('BETTER_AUTH_SECRET', () => {
     ).toBe(true)
   })
 
+  it('reads the hosts allowed on private networks', () => {
+    expect(loadConfig(base).allowedPrivateHosts).toEqual([])
+    expect(
+      loadConfig({ ...base, WEBHOOK_ALLOWED_PRIVATE_HOSTS: 'GitLab.corp.example, 10.0.0.5,' })
+        .allowedPrivateHosts,
+    ).toEqual(['gitlab.corp.example', '10.0.0.5'])
+    for (const wrong of ['https://gitlab.corp.example', 'gitlab.corp.example:443', '[::1]:443']) {
+      expect(() => loadConfig({ ...base, WEBHOOK_ALLOWED_PRIVATE_HOSTS: wrong })).toThrow(
+        /WEBHOOK_ALLOWED_PRIVATE_HOSTS/,
+      )
+    }
+  })
+
   describe('single sign-on', () => {
     it('is off unless a provider is configured', () => {
       expect(loadConfig(base).sso).toEqual([])

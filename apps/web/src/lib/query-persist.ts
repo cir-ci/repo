@@ -1,19 +1,15 @@
-import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister'
 import {
   persistQueryClientRestore,
   persistQueryClientSave,
   persistQueryClientSubscribe,
 } from '@tanstack/query-persist-client-core'
 import { defaultShouldDehydrateQuery, type QueryClient } from '@tanstack/react-query'
-import { clear, createStore, del, get, set, type UseStore } from 'idb-keyval'
+import { clear, createStore, entries, promisifyRequest, type UseStore } from 'idb-keyval'
 
-import {
-  isPersistable,
-  PERSIST_MAX_AGE,
-  parsePersisted,
-  pruneForStorage,
-} from '#lib/persist-policy.ts'
+import { forgetPendingChanges } from '#lib/pending-changes.ts'
+import { isPersistable, PERSIST_MAX_AGE } from '#lib/persist-policy.ts'
 import { forgetPrivateFiles } from '#lib/private-files.ts'
+import { createQueryRecords } from '#lib/query-records.ts'
 import { clearSessionHint } from '#lib/session-hint.ts'
 import { useRecentSearchesStore } from '#lib/stores/recent-searches-store.ts'
 import { useRecentStore } from '#lib/stores/recent-store.ts'
@@ -57,6 +53,7 @@ let activeClient: QueryClient | undefined
  */
 export function forgetQueries(queryClient: QueryClient): void {
   queryClient.getMutationCache().clear()
+  forgetPendingChanges(queryClient)
   queryClient.removeQueries({ type: 'inactive' })
   void queryClient.resetQueries({ type: 'active' })
 }
@@ -80,27 +77,21 @@ export interface PersistOptions {
 }
 
 function persisterFor(userId: string, state: Active, throttleMs: number) {
-  return createAsyncStoragePersister({
-    key: `user:${userId}`,
-    throttleTime: throttleMs,
+  return createQueryRecords({
+    owner: `user:${userId}`,
+    buster: BUILD_ID,
+    throttleMs,
     storage: {
-      getItem: (key) => get<string>(key, idb()),
-      setItem: async (key, value) => {
-        if (!state.dead) await set(key, value, idb())
-      },
-      removeItem: (key) => del(key, idb()),
+      entries: () => entries<string, unknown>(idb()),
+      write: (puts, removals) =>
+        idb()('readwrite', (records) => {
+          // Checked here, as the write starts: nothing may be added after a purge.
+          if (state.dead) return undefined
+          for (const [key, value] of puts) records.put(value, key)
+          for (const key of removals) records.delete(key)
+          return promisifyRequest(records.transaction)
+        }),
     },
-    serialize: (client) => JSON.stringify(pruneForStorage(client, { now: Date.now() })),
-    // A text that isn't a cache comes back as nothing (restoring then has nothing to add).
-    deserialize: (text) =>
-      pruneForStorage(
-        parsePersisted(text) ?? {
-          timestamp: 0,
-          buster: '',
-          clientState: { mutations: [], queries: [] },
-        },
-        { now: Date.now() },
-      ),
   })
 }
 

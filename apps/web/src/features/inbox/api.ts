@@ -1,7 +1,8 @@
 import type { Comment, Inbox, NotificationKind, Review } from '@circi/api'
 import type { Status } from '@circi/ui'
-import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
+import { type QueryKey, queryOptions, useMutation } from '@tanstack/react-query'
 
+import { decisionQueue, keptNote } from '#features/builds/api/index.ts'
 import {
   withAllRead,
   withBuildApproved,
@@ -13,9 +14,11 @@ import {
 import { inboxPath, projectPath } from '#lib/api-paths.ts'
 import { findParam } from '#lib/find.ts'
 import { getJson, post, send, seg } from '#lib/http.ts'
-import { applyPatches, patchOf, rollback } from '#lib/optimistic.ts'
-import { invalidateAll, keys } from '#lib/query-keys.ts'
+import { reviewChanged } from '#lib/live-keys.ts'
+import { patchOf } from '#lib/optimistic.ts'
+import { keys } from '#lib/query-keys.ts'
 import type { SnoozeChoice } from '#lib/snooze.ts'
+import { type Change, useChange } from '#lib/use-change.ts'
 
 export const INBOX_TABS: readonly { value: Inbox.Tab; label: string }[] = [
   { value: 'for-you', label: 'For you' },
@@ -220,41 +223,49 @@ export function reconnectTarget(item: Inbox.Item):
 }
 
 /**
- * A change to the inbox: the cached lists show it at once (`patch`, applied to every tab) and go
- * back if the server says no; whatever shows the same facts is refetched when it settles.
+ * A change to the inbox: every cached tab shows it at once (`patch`), and the toast says so
+ * (`said`), with Undo when the server can take it back.
  */
-function useInboxMutation<V, R>(
+function useInboxChange<V, R>(
   what: string,
-  mutationFn: (vars: V) => Promise<R>,
+  sendIt: (vars: V) => Promise<R>,
   patch: (list: Inbox.List, vars: V) => Inbox.List,
-  alsoRefresh: readonly (readonly unknown[])[] = [],
+  said: NonNullable<Change<V, R>['said']>,
+  alsoRefresh: (vars: V) => readonly QueryKey[] = () => [],
+  queue?: (vars: V) => string,
 ) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    meta: { what },
-    mutationFn,
-    onMutate: (vars: V) =>
-      applyPatches(queryClient, [patchOf<Inbox.List>(keys.inbox(), (list) => patch(list, vars))]),
-    onError: (_error, _vars, snapshot) => rollback(queryClient, snapshot),
-    onSettled: () => invalidateAll(queryClient, keys.inbox(), keys.sidebar(), ...alsoRefresh),
+  return useChange<V, R>({
+    what,
+    send: sendIt,
+    patches: (vars) => [patchOf<Inbox.List>(keys.inbox(), (list) => patch(list, vars))],
+    refresh: (vars) => [keys.inbox(), keys.sidebar(), ...alsoRefresh(vars)],
+    said,
+    ...(queue ? { queue } : {}),
   })
 }
 
+/** Marks a notification read or unread; `quiet` when it only follows from opening or selecting it. */
 export function useSetRead() {
-  return useInboxMutation(
+  return useInboxChange(
     'change the notice',
-    ({ id, read }: { id: string; read: boolean }) =>
+    ({ id, read }: { id: string; read: boolean; quiet?: boolean }) =>
       post<Inbox.State>(inboxPath(id, 'read'), { read }),
     (list, { id, read }) => withRead(list, id, read, new Date()),
+    ({ undo }, { read, quiet }) =>
+      quiet ? null : { message: read ? 'Marked as read' : 'Marked as unread', undo },
+    undefined,
+    // Read, then unread: the server must hear them in that order.
+    ({ id }) => `notification:${id}`,
   )
 }
 
 export function useSnoozeNotification() {
-  return useInboxMutation(
+  return useInboxChange(
     'snooze the notice',
     ({ id, choice }: { id: string; choice: SnoozeChoice }) =>
       post<Inbox.State>(inboxPath(id, 'snooze'), snoozeBody(choice)),
     (list, { id }) => withSnoozedNotification(list, id),
+    ({ undo }) => ({ message: 'Snoozed', undo }),
   )
 }
 
@@ -268,26 +279,32 @@ export function snoozeBody(
 }
 
 export function useUnsnoozeNotification() {
-  return useInboxMutation(
+  return useInboxChange(
     'unsnooze the notice',
     (id: string) => post<Inbox.State>(inboxPath(id, 'unsnooze'), {}),
     (list, id) => withUnsnoozedNotification(list, id),
+    ({ undo }) => ({ message: 'Unsnoozed', undo }),
   )
 }
 
 export function useRemoveNotification() {
-  return useInboxMutation(
+  return useInboxChange(
     'remove the notice',
     (id: string) => send<Inbox.Removed>('DELETE', inboxPath(id)),
     (list, id) => withoutNotification(list, id),
+    ({ undo }) => ({ message: 'Removed', undo }),
   )
 }
 
+/** Marks everything read. No Undo: the server doesn't keep which ones were unread. */
 export function useMarkAllRead() {
-  return useInboxMutation(
+  return useInboxChange(
     'mark everything read',
     () => post<{ marked: number }>('/api/inbox/read-all', {}),
     (list) => withAllRead(list, new Date()),
+    ({ marked }) => ({
+      message: `Marked ${marked} ${marked === 1 ? 'notification' : 'notifications'} read`,
+    }),
   )
 }
 
@@ -345,9 +362,9 @@ export function replyTarget(item: Inbox.Item): string | undefined {
 
 /** Approves the build a notification is about; every list that shows the same facts is refetched. */
 export function useApproveBuild() {
-  return useInboxMutation(
+  return useInboxChange(
     'approve the build',
-    (item: Inbox.Item) => {
+    async (item: Inbox.Item) => {
       if (!item.workspace || !item.project || !item.build) throw new Error('Build not found')
       return post<Review.Decided>(
         projectPath(item.workspace.slug, item.project.slug, 'builds', item.build.number, 'review'),
@@ -362,7 +379,22 @@ export function useApproveBuild() {
             number: item.build.number,
           })
         : list,
-    [keys.reviews(), keys.projects()],
+    (answer, item) => ({
+      message: `Approved build #${item.build?.number ?? ''}${keptNote(answer)}`,
+      undo: answer.undo,
+      scope:
+        item.workspace && item.project
+          ? { workspace: item.workspace.slug, project: item.project.slug }
+          : null,
+    }),
+    ({ workspace, project, build }) => [
+      ...(workspace && project && build
+        ? reviewChanged(workspace.slug, project.slug, build.number)
+        : []),
+      keys.projects(),
+    ],
+    ({ workspace, project, id }) =>
+      workspace && project ? decisionQueue(workspace.slug, project.slug) : `notification:${id}`,
   )
 }
 

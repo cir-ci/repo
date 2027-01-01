@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, ne } from 'drizzle-orm'
+import { and, desc, eq, exists, inArray, isNull, ne, or, sql } from 'drizzle-orm'
 
 import { type BaselineSource, builds, projects, snapshotReviews } from '#schema/index.ts'
 import type { Database } from '#src/client.ts'
@@ -34,7 +34,26 @@ export async function listBaselineCandidates(
     .where(eq(projects.id, build.projectId))
   const defaultBranch = project[0]?.defaultBranch ?? 'main'
 
-  // Builds on ancestor commits, plus recent default-branch builds for the fallback.
+  // Builds on ancestor commits, plus recent default-branch builds for the fallback. Only builds that
+  // can be a baseline (`isEligibleBaseline` in `@circi/core`: approved, unchanged and not rejected,
+  // or with a snapshot approved on its own) count towards the limit, so a run of undecided builds
+  // never hides the last approved one.
+  const canBeBaseline = or(
+    eq(builds.reviewStatus, 'approved'),
+    and(eq(builds.conclusion, 'no_changes'), ne(builds.reviewStatus, 'rejected')),
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(snapshotReviews)
+        .where(
+          and(
+            eq(snapshotReviews.buildId, builds.id),
+            eq(snapshotReviews.decision, 'approved'),
+            isNull(snapshotReviews.supersededAt),
+          ),
+        ),
+    ),
+  )
   const byAncestry =
     shas.length > 0
       ? await db
@@ -45,7 +64,7 @@ export async function listBaselineCandidates(
   const recentDefault = await db
     .select()
     .from(builds)
-    .where(and(...conditions, eq(builds.branch, defaultBranch)))
+    .where(and(...conditions, eq(builds.branch, defaultBranch), canBeBaseline))
     .orderBy(desc(builds.createdAt))
     .limit(50)
   const seen = new Map<string, Build>()

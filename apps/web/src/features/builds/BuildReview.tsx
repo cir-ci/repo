@@ -2,26 +2,21 @@ import type { Build } from '@circi/api'
 import {
   Banner,
   Button,
-  ContextMenu,
   CopyIcon,
   IconButton,
-  ListGroup,
   EmptyState,
   ImagesIcon,
   Ref,
   RowMenuIcon,
   Sheet,
-  StatusIcon,
   TaskDoneIcon,
   Text,
-  Tooltip,
   HourglassIcon,
-  ReviewIcon,
   UserPlusIcon,
 } from '@circi/ui'
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useRouter, useSearch } from '@tanstack/react-router'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { ShortcutsDialog } from '#app/ShortcutsDialog.tsx'
 import { baselineLink } from '#features/baselines/links.ts'
@@ -34,9 +29,9 @@ import {
 import { flakyQuery, isActive } from '#features/builds/api/index.ts'
 import { regionThreads } from '#features/regions/geometry.ts'
 import { authClient } from '#lib/auth-client.ts'
+import { handFocusTo } from '#lib/list-keys.ts'
 import { crumbsFor, PageHeading, projectBuildsCrumb } from '#lib/PageHeading.tsx'
 import { PaneHandle, paneVars } from '#lib/PaneHandle.tsx'
-import { RouterLink } from '#lib/router-link.ts'
 import { copyLinkItem, copyText, menuEntries, openInNewTabItem, separator } from '#lib/row-menu.ts'
 import { isAvailable, SHORTCUTS, useShortcutHandlers } from '#lib/shortcuts.ts'
 import { usePaneWidth } from '#lib/stores/pane-store.ts'
@@ -44,11 +39,12 @@ import { toast } from '#lib/toast.ts'
 import { useCopy } from '#lib/use-copy.ts'
 import { useListNavigation } from '#lib/use-list-navigation.ts'
 import { usePhone } from '#lib/use-phone.ts'
+import { useTrackedSelection } from '#lib/use-tracked-selection.ts'
 
 import { buildTitle } from './build-title.ts'
 import { MoreAction, PhoneBuildMore, PhoneReviewBar } from './BuildPhone.tsx'
 import { BuildStateLabel } from './BuildStateLabel.tsx'
-import { screenshotLabel, screenshotStatus, shotDecision, shotReview } from './diff-status.ts'
+import { shotDecision, shotReview } from './diff-status.ts'
 import { Viewer } from './DiffViewer.tsx'
 import { useIgnoreMode } from './ignore-mode.tsx'
 import { IssueAction } from './IssueAction.tsx'
@@ -64,13 +60,14 @@ import {
   nextToReview,
   orderShots,
   reviewProgress,
-  shotBadge,
   unreadableCount,
 } from './review-model.ts'
-import { ReviewActions, useReviewControls } from './ReviewActions.tsx'
+import { ReviewActions, ReviewRejectDialog, useReviewControls } from './ReviewActions.tsx'
 import { ReviewSidebar, type SidebarTab } from './ReviewSidebar.tsx'
 import { ReviewTarget } from './ReviewTarget.tsx'
 import { ROUTE, type ViewMode } from './search.ts'
+import { useShotHref, useShotLinks } from './shot-links.ts'
+import { ShotList } from './ShotList.tsx'
 import { commentCount, threadCounts } from './timeline.ts'
 import { Watchers } from './Watchers.tsx'
 
@@ -85,7 +82,6 @@ export function BuildReview({ data, designEnabled = false }: BuildReview.Props) 
   const railWidth = usePaneWidth('build-rail')
   const sideWidth = usePaneWidth('build-discussion')
   const { build, baseline, project } = data
-  const params = useParams({ from: ROUTE })
   const search = useSearch({ from: ROUTE })
   const navigate = useNavigate({ from: ROUTE })
   const router = useRouter()
@@ -115,8 +111,20 @@ export function BuildReview({ data, designEnabled = false }: BuildReview.Props) 
   const flaky = useMemo(() => new Set(flakyReport?.flaky.map((f) => f.name) ?? []), [flakyReport])
   const groups = useMemo(() => groupShots(data.diffs, flaky), [data.diffs, flaky])
   const ordered = useMemo(() => orderShots(groups), [groups])
-  const fromUrl = search.shot ? ordered.find((d) => d.name === search.shot) : undefined
-  const selected = fromUrl ?? defaultShot(groups)
+  // By name: a re-run gives every comparison a new ID.
+  const { selected, handovers, choose, act } = useTrackedSelection({
+    items: ordered,
+    getId: (d) => d.name,
+    rowId: (d) => d.id,
+    chosen: search.shot,
+    onChoose: (shot) => void navigate({ search: (prev) => ({ ...prev, shot }), replace: true }),
+    scope: 'build',
+    first: defaultShot(groups),
+    refusal: {
+      lost: 'That screenshot is no longer in this build. Choose another to go on.',
+      missing: "The screenshot you opened isn't in this build. Choose another to go on.",
+    },
+  })
   const selectedGroup = groups.find((g) => selected && g.items.includes(selected))?.kind
   const addComment = useAddComment(project.workspaceSlug, project.slug, build.number)
   const setRegion = useSetCommentRegion(project.workspaceSlug, project.slug, build.number)
@@ -138,13 +146,28 @@ export function BuildReview({ data, designEnabled = false }: BuildReview.Props) 
   }
 
   const goToShot = (shot: Build.DiffItem | undefined) => {
-    if (shot) void navigate({ search: (prev) => ({ ...prev, shot: shot.name }), replace: true })
+    if (shot) choose(shot.name)
   }
+  const { links, open: openShot } = useShotLinks()
+  const hrefOf = useShotHref()
+  // The same function between renders, for the rows. On a phone the list is a sheet over the viewer.
+  const openRow = useCallback(
+    (shot: Build.DiffItem) => {
+      openShot(shot)
+      setShotsOpen(false)
+    },
+    [openShot],
+  )
   // Approving one screenshot moves on to the next that still needs review; with none left the
   // selection stays (the build is then approved as a whole).
-  const review = useReviewControls(data, selected, (approved) =>
-    goToShot(nextToReview(ordered, approved, build.reviewStatus)),
-  )
+  const review = useReviewControls(data, selected, handovers, (approved) => {
+    const following = nextToReview(ordered, approved, build.reviewStatus)
+    goToShot(following)
+    // The focus goes along if it was on the approved row.
+    if (following && document.activeElement?.closest('[data-row-id]')) {
+      handFocusTo(document, following.id)
+    }
+  })
   const previous = neighbour(ordered, selected, -1)
   const next = neighbour(ordered, selected, 1)
   const hasPrevious = selected !== undefined && previous !== selected
@@ -153,7 +176,7 @@ export function BuildReview({ data, designEnabled = false }: BuildReview.Props) 
   usePreloadShots(ordered, selected)
 
   // J / K select the next or previous screenshot and move focus to its row with it.
-  const { ref: listRef, rowProps } = useListNavigation({
+  const { ref: listRef } = useListNavigation({
     items: ordered,
     getId: (d) => d.id,
     selectedId: selected?.id,
@@ -168,7 +191,6 @@ export function BuildReview({ data, designEnabled = false }: BuildReview.Props) 
 
   const comments = useQuery(commentsQuery(project.workspaceSlug, project.slug, build.number))
   const threads = useMemo(() => threadCounts(comments.data?.comments ?? []), [comments.data])
-  const threadCount = (name: string) => threads.get(name) ?? 0
   const pinned = selected ? regionThreads(comments.data?.comments ?? [], selected.name) : []
 
   // A link to a comment (the inbox's "mentioned you"): once the comments are in, show the
@@ -214,11 +236,11 @@ export function BuildReview({ data, designEnabled = false }: BuildReview.Props) 
       if (shortcut && !isAvailable(shortcut, designEnabled)) return
       void navigate({ search: (prev) => ({ ...prev, mode: action.mode }), replace: true })
     },
-    approve: (_, e) => (e.repeat ? undefined : review.approve()),
-    approveAll: (_, e) => (e.repeat ? undefined : review.approveAll()),
-    reject: (_, e) => (e.repeat ? undefined : review.askReject()),
-    requestReview: (_, e) => (e.repeat ? undefined : setRequesting(true)),
-    comment: (_, e) => (e.repeat ? undefined : openComposer()),
+    approve: () => act(review.approve),
+    approveAll: review.approveAll,
+    reject: () => act(review.askReject),
+    requestReview: () => setRequesting(true),
+    comment: openComposer,
     help: () => setHelpOpen(true),
   })
 
@@ -249,11 +271,7 @@ export function BuildReview({ data, designEnabled = false }: BuildReview.Props) 
 
   /** A screenshot row's right-click menu: its decisions (hidden when not allowed), name, and baseline. */
   const shotMenu = (d: Build.DiffItem) => {
-    const href = router.buildLocation({
-      to: ROUTE,
-      params,
-      search: (prev) => ({ ...prev, shot: d.name }),
-    }).href
+    const href = hrefOf(links, d.name)
     return menuEntries([
       {
         label: 'Open',
@@ -286,61 +304,18 @@ export function BuildReview({ data, designEnabled = false }: BuildReview.Props) 
           {progress.reviewed} of {progress.total} reviewed
         </Text>
       ) : null}
-      {groups.map((g) => (
-        <div key={g.kind} data-group-id={g.kind} className={styles.group}>
-          <ListGroup
-            id={`shots-${g.kind}`}
-            label={g.title}
-            count={g.items.length}
-            glyph={<StatusIcon status={screenshotStatus(g.kind, 'pending')} decorative />}
-            expanded={open[g.kind] ?? g.open}
-            onExpandedChange={(expanded) => setOpen({ ...open, [g.kind]: expanded })}
-          >
-            <ul className={styles.rows} aria-labelledby={`shots-${g.kind}`}>
-              {g.items.map((d) => (
-                <li key={d.id} {...rowProps(d.id)}>
-                  <ContextMenu items={shotMenu(d)}>
-                    <RouterLink
-                      to={ROUTE}
-                      params={params}
-                      search={(prev) => ({ ...prev, shot: d.name })}
-                      // Current only when chosen in the URL; the default one gets the same
-                      // marker through `data-default`.
-                      aria-current={d.id === fromUrl?.id ? 'page' : undefined}
-                      data-default={!fromUrl && d.id === selected?.id ? '' : undefined}
-                      data-selected={d.id === selected?.id ? '' : undefined}
-                      className={styles.row}
-                      onClick={phone ? () => setShotsOpen(false) : undefined}
-                    >
-                      <StatusIcon
-                        status={screenshotStatus(g.kind, shotDecision(d, buildReview))}
-                        size={12}
-                        label={screenshotLabel(g.kind, shotDecision(d, buildReview))}
-                      />
-                      <Tooltip content={d.name}>
-                        <Text className={styles.name}>{d.name}</Text>
-                      </Tooltip>
-                      {threadCount(d.name) > 0 ? (
-                        <span
-                          className={styles.threads}
-                          role="img"
-                          aria-label={`${threadCount(d.name)} comment ${threadCount(d.name) === 1 ? 'thread' : 'threads'}`}
-                        >
-                          <ReviewIcon size={11} />
-                          {threadCount(d.name)}
-                        </span>
-                      ) : null}
-                      <Text variant="mono" tone="secondary">
-                        {shotBadge(d)}
-                      </Text>
-                    </RouterLink>
-                  </ContextMenu>
-                </li>
-              ))}
-            </ul>
-          </ListGroup>
-        </div>
-      ))}
+      <ShotList
+        groups={groups}
+        isOpen={(g) => open[g.kind] ?? g.open}
+        onOpenChange={(g, expanded) => setOpen({ ...open, [g.kind]: expanded })}
+        selectedId={selected?.id}
+        isDefault={!ordered.some((d) => d.name === search.shot)}
+        review={buildReview}
+        threads={threads}
+        links={links}
+        onOpen={openRow}
+        menu={shotMenu}
+      />
     </nav>
   )
 
@@ -365,6 +340,7 @@ export function BuildReview({ data, designEnabled = false }: BuildReview.Props) 
 
   return (
     <div className={page['page']}>
+      <ReviewRejectDialog review={review} />
       <PageHeading
         crumbs={crumbsFor(
           {
@@ -395,9 +371,7 @@ export function BuildReview({ data, designEnabled = false }: BuildReview.Props) 
                 projectName={project.name}
                 number={build.number}
               />
-              {isReviewable(build) ? (
-                <ReviewActions review={review} snapshotName={selected?.name} />
-              ) : null}
+              {isReviewable(build) ? <ReviewActions review={review} /> : null}
             </>
           )
         }
@@ -564,7 +538,6 @@ export function BuildReview({ data, designEnabled = false }: BuildReview.Props) 
           <PhoneReviewBar
             review={review}
             reviewable={isReviewable(build)}
-            snapshotName={selected?.name}
             position={`${
               Math.max(
                 ordered.findIndex((d) => d.id === selected?.id),
@@ -591,7 +564,6 @@ export function BuildReview({ data, designEnabled = false }: BuildReview.Props) 
           {isReviewable(build) && review.canApproveAll ? (
             <MoreAction
               icon={<TaskDoneIcon />}
-              disabled={review.pending}
               onClick={() => {
                 setMoreOpen(false)
                 review.approveAll()

@@ -1,11 +1,12 @@
 import type { Workspace } from '@circi/api'
 import { Banner, Button, Checkbox, SettingsRow, SettingsSection, Text } from '@circi/ui'
 import { useQuery } from '@tanstack/react-query'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode } from 'react'
 
 import { workspaceAuthQuery, useSaveWorkspaceAuth } from '#features/members/api.ts'
 import { HttpError } from '#lib/http.ts'
 import { toast } from '#lib/toast.ts'
+import { useDraft } from '#lib/use-draft.ts'
 
 import { methodsPatch, type MethodsDraft } from './model.ts'
 import { WorkspaceSso } from './WorkspaceSso.tsx'
@@ -19,8 +20,7 @@ import styles from './Settings.module.css'
 export function SignInMethods({ workspace }: SignInMethods.Props) {
   const { data } = useQuery(workspaceAuthQuery(workspace))
   if (!data) return null
-  // Keyed by what is saved, so a save (or a change elsewhere) resets the draft.
-  return <Methods key={JSON.stringify(data.settings)} workspace={workspace} data={data} />
+  return <Methods key={workspace} workspace={workspace} data={data} />
 }
 
 function Methods({ workspace, data }: Methods.Props) {
@@ -32,12 +32,12 @@ function Methods({ workspace, data }: Methods.Props) {
     github: settings.signinGithub,
     google: settings.signinGoogle,
   }
-  const [draft, setDraft] = useState(saved)
+  const { values: draft, edit, discard, settle } = useDraft(saved)
   const patch = methodsPatch(saved, draft)
   const dirty = Object.keys(patch).length > 0
   const locked = !data.canManage || save.isPending
   const change = (key: keyof MethodsDraft) => (on: boolean) => {
-    setDraft({ ...draft, [key]: on })
+    edit({ [key]: on })
     if (save.isError) save.reset()
   }
 
@@ -136,7 +136,7 @@ function Methods({ workspace, data }: Methods.Props) {
             variant="ghost"
             disabled={!dirty || save.isPending}
             onClick={() => {
-              setDraft(saved)
+              discard()
               save.reset()
             }}
           >
@@ -146,7 +146,14 @@ function Methods({ workspace, data }: Methods.Props) {
             variant="primary"
             loading={save.isPending}
             disabled={!dirty}
-            onClick={() => save.mutate(patch, { onSuccess: () => toast('Sign-in methods saved') })}
+            onClick={() =>
+              save.mutate(patch, {
+                onSuccess: () => {
+                  settle(draft)
+                  toast('Sign-in methods saved')
+                },
+              })
+            }
           >
             Save changes
           </Button>

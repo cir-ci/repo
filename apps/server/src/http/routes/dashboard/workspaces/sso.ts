@@ -1,11 +1,13 @@
 import {
   findSsoProviderWorkspaceId,
   fromNodeHeaders,
+  issuerProblem,
   listWorkspaceSsoProviders,
   withTrustedIssuer,
 } from '@circi/auth'
 import { ValidationError } from '@circi/core'
-import { webhookUrlProblem } from '@circi/core/node'
+import { outboundFetch, PrivateAddressError, privateHostOf } from '@circi/integrations'
+import { privateIssuerNotices } from '@circi/services'
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 
@@ -71,11 +73,13 @@ export const dashboardWorkspaceSsoRoutes: FastifyPluginAsync<Deps.Dashboard> = a
   app.get('/workspaces/:workspace/sso', async (req) => {
     const workspace = await managed(req)
     const rows = await listWorkspaceSsoProviders(deps.db, workspace.id)
+    const flagged = await privateIssuerNotices(deps.db)
     return {
       providers: rows.map((r) => ({
         providerId: r.providerId,
         issuer: r.issuer,
         redirectUri: redirectUri(r.providerId),
+        needsAttention: flagged.get(r.providerId) ?? null,
       })),
     }
   })
@@ -83,33 +87,39 @@ export const dashboardWorkspaceSsoRoutes: FastifyPluginAsync<Deps.Dashboard> = a
   app.post('/workspaces/:workspace/sso', async (req, reply) => {
     const workspace = await managed(req)
     const body = parse(registerBody, req.body)
-    // The server will fetch from this address, so it gets the same scrutiny as a webhook's:
-    // a public https address, unless the operator allows private ones.
-    const allowPrivate = deps.webhookAllowPrivate === true
-    const problem = webhookUrlProblem(body.issuer, { allowPrivate })
+    const problem = issuerProblem(body.issuer, { allowPrivate: deps.webhookAllowPrivate })
     if (problem) throw new ValidationError(`Issuer: ${problem}`)
-    if (!allowPrivate && new URL(body.issuer).protocol !== 'https:') {
-      throw new ValidationError('Issuer: use an https address')
+    const calls = { allowPrivate: deps.webhookAllowPrivate, resolve: deps.resolveIssuer }
+    const privateHost = await privateHostOf(body.issuer, calls).catch(
+      // A name that can't be resolved: registering it says so.
+      () => undefined,
+    )
+    if (privateHost) {
+      throw new ValidationError(`Issuer: ${new PrivateAddressError(privateHost).message}`)
     }
     const providerId = `${workspace.slug}-sso`
     try {
-      await withTrustedIssuer(deps.auth, body.issuer, () =>
-        deps.auth.api.registerSSOProvider({
-          headers: fromNodeHeaders(req.headers),
-          body: {
-            providerId,
-            issuer: body.issuer,
-            // Routing by email domain isn't used: people start from the workspace's name.
-            domain: new URL(body.issuer).hostname,
-            organizationId: workspace.id,
-            oidcConfig: {
-              clientId: body.clientId,
-              clientSecret: body.clientSecret,
-              pkce: true,
-              scopes: ['openid', 'email', 'profile'],
+      await withTrustedIssuer(
+        deps.auth,
+        body.issuer,
+        () =>
+          deps.auth.api.registerSSOProvider({
+            headers: fromNodeHeaders(req.headers),
+            body: {
+              providerId,
+              issuer: body.issuer,
+              // Routing by email domain isn't used: people start from the workspace's name.
+              domain: new URL(body.issuer).hostname,
+              organizationId: workspace.id,
+              oidcConfig: {
+                clientId: body.clientId,
+                clientSecret: body.clientSecret,
+                pkce: true,
+                scopes: ['openid', 'email', 'profile'],
+              },
             },
-          },
-        }),
+          }),
+        outboundFetch(calls),
       )
     } catch (err) {
       throw issuerFailure(err, body.issuer)

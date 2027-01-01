@@ -13,14 +13,16 @@ export function parseShard(text: string): { index: number; total: number } | und
   return total >= 1 && index >= 0 && index < total ? { index, total } : undefined
 }
 
+function notAShard(from: string): UsageError {
+  return new UsageError(
+    `${from} must look like 1/4: this job's number, then how many jobs there are`,
+  )
+}
+
 /** The value of a `--shard` flag (and `--nonce`), or a usage error saying how to write it. */
 export function shardFlag(text: string, nonce?: string): CirciOptions.Shard {
   const shard = parseShard(text)
-  if (!shard) {
-    throw new UsageError(
-      "--shard must look like 1/4: this job's number, then how many jobs there are",
-    )
-  }
+  if (!shard) throw notAShard('--shard')
   return { ...shard, ...(nonce ? { nonce } : {}) }
 }
 
@@ -39,10 +41,17 @@ export function shardFromArgs(argv: readonly string[]): CirciOptions.Shard | und
   return undefined
 }
 
-/** `CIRCI_SHARD=2/4` from the environment, for runners that have no `--shard` of their own. */
+/**
+ * `CIRCI_SHARD=2/4` from the environment, for runners that have no `--shard` of their own. A wrong one
+ * is a usage error: ignored, this job would upload its part of the suite as a whole build while the
+ * others wait for it.
+ */
 export function shardFromEnv(
   env: Record<string, string | undefined>,
 ): CirciOptions.Shard | undefined {
-  const value = env.CIRCI_SHARD
-  return value ? parseShard(value) : undefined
+  const value = env.CIRCI_SHARD?.trim()
+  if (!value) return undefined
+  const shard = parseShard(value)
+  if (!shard) throw notAShard(`CIRCI_SHARD (now "${value}")`)
+  return shard
 }

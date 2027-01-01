@@ -134,7 +134,8 @@ export const dashboardSettingsRoutes: FastifyPluginAsync<Deps.Dashboard> = async
     const ctx = integrationContext(deps)
     if (!ctx) return reply.code(400).send({ error: "This instance can't store credentials" })
     // Verified with GitHub like the integration's Add flow: nothing is stored when it fails.
-    await linkProjectToGithub(deps.db, project.id, link, ctx)
+    const { id: userId, instanceAdmin } = currentUser(req)
+    await linkProjectToGithub(deps.db, project.id, link, ctx, { userId, instanceAdmin })
     return { link: { ...link, attention: null } }
   })
 

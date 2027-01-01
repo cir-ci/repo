@@ -7,6 +7,7 @@ import { expectEmptyState } from '#test/support/empty-state.ts'
 import { fakeApi } from '#test/support/fetch.ts'
 import { expectNoSidewaysScroll } from '#test/support/overflow.ts'
 import { renderPage } from '#test/support/render.tsx'
+import { settled } from '#test/support/settled.ts'
 
 const ROUTE = {
   route: '/workspaces/$workspace/settings/storage',
@@ -107,6 +108,26 @@ describe('WorkspaceStoragePage', () => {
     await expect.poll(() => api.of('PATCH')[0]?.body).toEqual({ retentionDays: 30 })
     await expect.element(days()).toHaveValue('30')
     await expect.element(save).toBeDisabled()
+  })
+
+  it('shows what was saved even if the page cannot be read again', async () => {
+    let saved = false
+    fakeApi({
+      ...NAME,
+      'GET /api/workspaces/acme/storage': () =>
+        saved ? { status: 500, body: { error: 'boom' } } : { body: usage() },
+      'PATCH /api/workspaces/acme/settings': () => {
+        saved = true
+        return { body: { settings: { flakyBlocksMerge: true, retentionDays: 30 } } }
+      },
+    })
+    const { queryClient } = await renderPage(<WorkspaceStoragePage />, ROUTE)
+    await days().fill('30')
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect.poll(() => saved).toBe(true)
+    await settled(queryClient)
+    await expect.element(days()).toHaveValue('30')
+    await expect.element(page.getByRole('button', { name: 'Save changes' })).toBeDisabled()
   })
 
   it('refuses a bad number of days without asking the server', async () => {

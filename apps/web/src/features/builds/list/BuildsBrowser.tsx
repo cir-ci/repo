@@ -18,13 +18,14 @@ import {
   useAnnounce,
   visuallyHidden,
 } from '@circi/ui'
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import { buildState } from '#features/builds/build-state.ts'
 import { CountsSummary } from '#features/builds/CountsSummary.tsx'
 import { shotReview } from '#features/builds/diff-status.ts'
+import { canDecideBuild } from '#features/builds/review-model.ts'
 import {
   BUILDS_PAGE_SIZE,
   projectQuery,
@@ -45,7 +46,6 @@ import { useDisplayStore } from '#lib/stores/display-store.ts'
 import { useListStore } from '#lib/stores/list-store.ts'
 import { usePaneWidth } from '#lib/stores/pane-store.ts'
 import { copiedToast, toast } from '#lib/toast.ts'
-import { refreshAll, withUndo } from '#lib/undo.ts'
 import { useClientLink } from '#lib/use-client-link.ts'
 import { useSelectableList } from '#lib/use-selectable-list.ts'
 
@@ -69,7 +69,13 @@ const countText = (n: number) => `${n} ${n === 1 ? 'build' : 'builds'}`
  * to peek, and a bulk bar once something is selected. The filters belong to the page (the URL on
  * the project page, a saved view's on its own), so they come in as props.
  */
-export function BuildsBrowser({
+export function BuildsBrowser(props: BuildsBrowser.Props) {
+  // One list per project (or workspace): another project's builds are no placeholder for this
+  // one's, and the ticks, the cursor and an open dialog belong to the builds they were made on.
+  return <ScopedBuilds key={`${props.workspace}/${props.project ?? ''}`} {...props} />
+}
+
+function ScopedBuilds({
   workspace,
   project,
   filters,
@@ -83,7 +89,6 @@ export function BuildsBrowser({
   const clientLink = useClientLink()
   const router = useRouter()
   const announce = useAnnounce()
-  const queryClient = useQueryClient()
   // Without a project this is the whole workspace's list (a saved view with no project).
   const scoped = project !== undefined
   // The server orders the list (and pages it in that order); grouping happens on the page.
@@ -105,9 +110,11 @@ export function BuildsBrowser({
 
   const setDisplay = useDisplayStore((s) => s.setDisplay)
   const clearChecked = useListStore((s) => s.clearChecked)
+  const setChecked = useListStore((s) => s.setChecked)
   const [open, setOpen] = useState<FilterField | 'display'>()
   const selected = useListStore((s) => s.checked)
-  const [rejecting, setRejecting] = useState(false)
+  // The builds the open reject dialog is for.
+  const [rejecting, setRejecting] = useState<readonly Row[]>()
   // The builds the reject and request-review dialogs act on: the selection (from the bulk bar) or one row (from its menu).
   const [target, setTarget] = useState<readonly Row[]>([])
   const [picking, setPicking] = useState(false)
@@ -134,35 +141,65 @@ export function BuildsBrowser({
 
   const {
     selected: cursor,
+    act: actOnCursor,
     peek,
     listRef,
     rowProps,
-  } = useSelectableList({ items: flat, getId: (b) => b.id })
+  } = useSelectableList({
+    items: flat,
+    getId: (b) => b.id,
+    // The previous rows stay while the next ones load.
+    scope: query.isPlaceholderData
+      ? undefined
+      : JSON.stringify([filters, before, pageCursor, display.order]),
+  })
 
   useShortcutHandlers({
     select: () => {
-      if (!cursor || !scoped) return
-      const on = useListStore.getState().toggleChecked(cursor.id)
-      const next = useListStore.getState().checked
-      const count = flat.filter((b) => next.has(b.id)).length
-      announce(`${on ? 'Selected' : 'Deselected'} build ${cursor.number}, ${count} selected`)
+      if (!scoped) return
+      actOnCursor((b) => {
+        const on = useListStore.getState().toggleChecked(b.id)
+        const next = useListStore.getState().checked
+        const count = flat.filter((other) => next.has(other.id)).length
+        announce(`${on ? 'Selected' : 'Deselected'} build ${b.number}, ${count} selected`)
+      })
     },
     filter: () => setOpen('status'),
     display: () => setOpen('display'),
   })
 
-  const decide = (rows: readonly Row[], decision: 'approved' | 'rejected', reason?: string) =>
-    bulk.mutate(
-      { buildIds: rows.map((b) => b.id), decision, ...(reason ? { reason } : {}) },
-      {
-        onSuccess: () => {
-          // No Undo: the server keeps no token for a decision on several builds at once.
-          toast(`${decision === 'approved' ? 'Approved' : 'Rejected'} ${countText(rows.length)}`)
-          if (rows.some((b) => selected.has(b.id))) clearChecked()
-          setRejecting(false)
-        },
-      },
-    )
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  /**
+   * Makes a change to these builds. They are unticked in the same step, so what is ticked while it
+   * is on its way is never lost to a late answer; a refusal ticks them again, to try once more.
+   */
+  const act = async (rows: readonly Row[], change: () => Promise<boolean>) => {
+    const ticked = rows.map((b) => b.id).filter((id) => selected.has(id))
+    setChecked(ticked, false)
+    const made = await change()
+    if (!made && mounted.current) setChecked(ticked, true)
+    return made
+  }
+  /** The builds of `rows` a decision goes to, and how many it leaves out (the server would refuse them all). */
+  const decided = (rows: readonly Row[]) => {
+    const buildIds = rows.filter(canDecideBuild).map((b) => b.id)
+    return { buildIds, leftOut: rows.length - buildIds.length }
+  }
+  const approve = (rows: readonly Row[]) =>
+    void act(rows, () => bulk.run({ ...decided(rows), decision: 'approved' }))
+  const reject = (rows: readonly Row[], reason: string) =>
+    void act(rows, () =>
+      bulk.run({ ...decided(rows), decision: 'rejected', ...(reason ? { reason } : {}) }),
+    ).then((made) => {
+      // Only the dialog that asked for it, not one opened since.
+      if (made) setRejecting((shown) => (shown === rows ? undefined : shown))
+    })
 
   /**
    * What a right click on a row acts on: the whole selection when the row is in it, else that
@@ -174,6 +211,7 @@ export function BuildsBrowser({
     const rows = actOn(b)
     const many = rows.length > 1
     const noun = many ? countText(rows.length) : `build ${b.number}`
+    const decidable = rows.filter(canDecideBuild).length
     return menuEntries([
       { label: 'Open', onSelect: () => openBuild(b) },
       openInNewTabItem(href),
@@ -183,18 +221,20 @@ export function BuildsBrowser({
         : null,
       // Reviewing is one project's (a single transaction); a workspace-wide list only browses.
       scoped && separator,
-      scoped && {
-        label: many ? `Approve ${noun}` : 'Approve',
-        onSelect: () => decide(rows, 'approved'),
-      },
-      scoped && {
-        label: many ? `Reject ${noun}` : 'Reject',
-        tone: 'danger',
-        onSelect: () => {
-          setTarget(rows)
-          setRejecting(true)
+      scoped &&
+        decidable > 0 && {
+          label: many ? `Approve ${countText(decidable)}` : 'Approve',
+          onSelect: () => approve(rows),
         },
-      },
+      scoped &&
+        decidable > 0 && {
+          label: many ? `Reject ${countText(decidable)}` : 'Reject',
+          tone: 'danger',
+          onSelect: () => {
+            setTarget(rows)
+            setRejecting(rows)
+          },
+        },
       scoped && {
         label: many ? `Request review of ${noun}` : 'Request review',
         onSelect: () => {
@@ -218,6 +258,7 @@ export function BuildsBrowser({
     ])
   }
 
+  const undecidable = chosen.filter((b) => !canDecideBuild(b)).length
   const failed = bulk.error ?? bulkRequest.error
   const title = before ? 'Older builds' : 'Builds'
 
@@ -431,19 +472,25 @@ export function BuildsBrowser({
       {chosen.length > 0 ? (
         <div role="region" aria-label="Bulk actions" className={styles.bulk}>
           <Text variant="small">{chosen.length} selected</Text>
+          {undecidable > 0 ? (
+            <Text variant="small" tone="secondary">
+              {undecidable} can't be reviewed
+            </Text>
+          ) : null}
           <Button
             size="sm"
             variant="primary"
-            loading={bulk.isPending && !rejecting}
-            onClick={() => decide(chosen, 'approved')}
+            disabled={undecidable === chosen.length}
+            onClick={() => approve(chosen)}
           >
             Approve
           </Button>
           <Button
             size="sm"
+            disabled={undecidable === chosen.length}
             onClick={() => {
               setTarget(chosen)
-              setRejecting(true)
+              setRejecting(chosen)
             }}
           >
             Reject
@@ -468,36 +515,20 @@ export function BuildsBrowser({
         </div>
       ) : null}
       <BulkRejectDialog
-        open={rejecting}
-        count={target.length}
-        pending={bulk.isPending}
+        open={rejecting !== undefined}
+        count={target.filter(canDecideBuild).length}
+        pending={bulk.pending}
         reasonRequired={reasonRequired}
-        onCancel={() => setRejecting(false)}
-        onReject={(reason) => decide(target, 'rejected', reason)}
+        onCancel={() => setRejecting(undefined)}
+        onReject={(reason) => reject(target, reason)}
       />
       <MemberPicker
         workspace={workspace}
         project={project}
         open={picking}
         onOpenChange={setPicking}
-        onPick={(member) =>
-          bulkRequest.mutate(
-            { buildIds: target.map((b) => b.id), reviewerIds: [member.id] },
-            {
-              onSuccess: (answer) => {
-                toast.show(
-                  withUndo(
-                    `Asked ${member.name} to review ${countText(target.length)}`,
-                    answer.undo,
-                    { workspace, project: project ?? '' },
-                    refreshAll(queryClient),
-                    "Couldn't cancel the requests",
-                  ),
-                )
-                if (target.some((b) => selected.has(b.id))) clearChecked()
-              },
-            },
-          )
+        onPick={(reviewer) =>
+          void act(target, () => bulkRequest.run({ buildIds: target.map((b) => b.id), reviewer }))
         }
       />
       <SaveViewDialog

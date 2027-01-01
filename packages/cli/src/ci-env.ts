@@ -26,6 +26,27 @@ export function ciRunId(env: Record<string, string | undefined>): string | undef
     : base
 }
 
+/**
+ * Whether running a job again gives it another `ciRunId`: a re-run of some of a build's shards then
+ * starts a build that waits for the others, which don't run again.
+ */
+export function rerunGetsNewId(env: Record<string, string | undefined>): boolean {
+  if (env.CIRCI_PARALLEL_NONCE) return false
+  return !!env.GITHUB_RUN_ID || (!env.CI_PIPELINE_ID && !!env.CIRCLE_WORKFLOW_ID)
+}
+
+/**
+ * The commit a CI made for this run by merging the pull request into its base, if it did: what is
+ * checked out then is not the pull request's head but what merging it would give.
+ */
+export function mergeResultSha(env: Record<string, string | undefined>): string | undefined {
+  if (env.GITHUB_ACTIONS === 'true' && env.GITHUB_EVENT_NAME === 'pull_request') {
+    return env.GITHUB_SHA
+  }
+  const kind = env.CI_MERGE_REQUEST_EVENT_TYPE
+  return kind === 'merged_result' || kind === 'merge_train' ? env.CI_COMMIT_SHA : undefined
+}
+
 export namespace detectCi {
   export interface Context {
     provider:
@@ -44,12 +65,18 @@ export namespace detectCi {
     prNumber?: number
     /** Branch the PR targets. */
     baseBranch?: string
-    /** The PR comes from a fork (PLAN §7.6: forks never move branch links). */
+    /** The PR comes from a fork (PLAN §7.6: forks never move branch links); undefined when unknown. */
     fromFork?: boolean
     /** Link to the CI job, for "re-run to unblock" messages. */
     jobUrl?: string
     /** Who triggered the run, as the CI names them. The server may replace it with the PR's author. */
     author?: detectCi.Author
+    /**
+     * The event started a job on the default branch's latest commit without being about it (a comment,
+     * another workflow's checks): neither that commit nor that branch says what the screenshots show.
+     * `buildContext` reads the checkout instead, and never takes the default branch from it.
+     */
+    borrowed?: { sha?: string; branch?: string }
   }
 
   export interface Author {
@@ -62,6 +89,44 @@ export namespace detectCi {
 }
 
 type Env = Record<string, string | undefined>
+
+/** Whether a CI runs this: one `detectCi` knows, or any other that sets `CI`, as most do. */
+export function isCi(env: Record<string, string | undefined>): boolean {
+  const { provider } = detectProvider({ ...env, GITHUB_EVENT_PATH: undefined }, () => undefined)
+  return provider !== 'local' || (!!env.CI && env.CI !== 'false' && env.CI !== '0')
+}
+
+/** The events for which GitHub keeps the secrets from forks (`push` too from Dependabot). */
+const WITHHOLDING_EVENTS = new Set([
+  'pull_request',
+  'pull_request_review',
+  'pull_request_review_comment',
+  'push',
+])
+
+/**
+ * Why a job has no secrets through no fault of its setup, in words that finish "skipped: "; undefined
+ * when it should have them. CIs keep secrets from pull requests of forks, and GitHub from Dependabot's.
+ */
+export function withheldSecrets(
+  env: Record<string, string | undefined>,
+  readJson: (path: string) => unknown,
+): string | undefined {
+  const fork = 'this pull request comes from a fork, and CI gives forks no secrets'
+  if (env.GITHUB_ACTIONS !== 'true') return detectCi(env, readJson).fromFork ? fork : undefined
+  const eventName = env.GITHUB_EVENT_NAME ?? ''
+  const event = env.GITHUB_EVENT_PATH ? readJson(env.GITHUB_EVENT_PATH) : undefined
+  if (field(field(event, 'repository'), 'fork') === true) {
+    return "this repository is a fork, which doesn't have the original's secrets"
+  }
+  // `workflow_run` and `pull_request_target` jobs have the secrets, whoever the pull request is from.
+  if (!WITHHOLDING_EVENTS.has(eventName)) return undefined
+  if (eventName !== 'push' && detectCi(env, readJson).fromFork) return fork
+  if (env.GITHUB_ACTOR === 'dependabot[bot]') {
+    return "Dependabot started this run, and GitHub gives it only Dependabot's own secrets"
+  }
+  return undefined
+}
 type ReadJson = (path: string) => unknown
 
 export function detectCi(env: Env, readJson: ReadJson): detectCi.Context {
@@ -82,15 +147,98 @@ function detectProvider(env: Env, readJson: ReadJson): detectCi.Context {
   return { provider: 'local' }
 }
 
+const PULL_REQUEST_EVENTS = new Set([
+  'pull_request',
+  'pull_request_target',
+  'pull_request_review',
+  'pull_request_review_comment',
+])
+
+/**
+ * Events GitHub runs on the default branch's latest commit though they are about something else, with
+ * that commit in GITHUB_SHA. `schedule` and `workflow_dispatch` are about that branch, so not here.
+ */
+const BORROWING_EVENTS = new Set([
+  'branch_protection_rule',
+  'check_run',
+  'check_suite',
+  'delete',
+  'discussion',
+  'discussion_comment',
+  'fork',
+  'gollum',
+  'issue_comment',
+  'issues',
+  'label',
+  'milestone',
+  'page_build',
+  'public',
+  'repository_dispatch',
+  'status',
+  'watch',
+  'workflow_run',
+])
+
+/** The events whose payload says more than the environment. */
+const READ_EVENTS = new Set([
+  ...PULL_REQUEST_EVENTS,
+  'workflow_run',
+  'merge_group',
+  'issue_comment',
+])
+
+/**
+ * A `workflow_run` job runs on the default branch after another workflow finished, often one of a
+ * fork's pull request: what it is about is that other run. A fork's branch is named `owner:branch`,
+ * since its `main` isn't this repository's, unless the pull request says whose it is.
+ */
+function workflowRun(event: unknown): Omit<detectCi.Context, 'provider'> {
+  const run = field(event, 'workflow_run')
+  // That run borrowed the default branch's commit itself, so it doesn't say what it was about.
+  if (BORROWING_EVENTS.has(str(field(run, 'event')) ?? '')) return {}
+  const headRepo = field(run, 'head_repository')
+  const repo = field(event, 'repository')
+  const headName = str(field(headRepo, 'full_name'))
+  const repoName = str(field(repo, 'full_name'))
+  // GitHub lists no pull requests for a fork's run.
+  const listed = field(run, 'pull_requests')
+  const pr: unknown = Array.isArray(listed) ? listed[0] : undefined
+  const prNumber = num(field(pr, 'number'))
+  const branch = str(field(run, 'head_branch'))
+  // A deleted fork has no repository left: not this one either way.
+  const fromFork = headName === undefined || headName !== repoName
+  const ofPullRequest = str(field(run, 'event'))?.startsWith('pull_request') ?? true
+  const isDefault = branch === (str(field(repo, 'default_branch')) ?? branch)
+  const foreign = prNumber === undefined && (fromFork || (ofPullRequest && isDefault))
+  const owner = str(field(field(headRepo, 'owner'), 'login')) ?? headName?.split('/')[0] ?? 'fork'
+  return {
+    commitSha: str(field(run, 'head_sha')),
+    branch: branch && foreign ? `${owner}:${branch}` : branch,
+    prNumber,
+    baseBranch: str(field(field(pr, 'base'), 'ref')),
+    fromFork,
+  }
+}
+
+function borrowedCommit(env: Env): NonNullable<detectCi.Context['borrowed']> {
+  return {
+    ...(env.GITHUB_SHA ? { sha: env.GITHUB_SHA } : {}),
+    ...(env.GITHUB_REF_NAME ? { branch: env.GITHUB_REF_NAME } : {}),
+  }
+}
+
 function github(env: Env, readJson: ReadJson, provider: 'github' | 'gitea'): detectCi.Context {
   const jobUrl =
     env.GITHUB_SERVER_URL && env.GITHUB_REPOSITORY && env.GITHUB_RUN_ID
       ? `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`
       : undefined
-  const isPr =
-    env.GITHUB_EVENT_NAME === 'pull_request' || env.GITHUB_EVENT_NAME === 'pull_request_target'
-  if (isPr && env.GITHUB_EVENT_PATH) {
-    const pr = field(readJson(env.GITHUB_EVENT_PATH), 'pull_request')
+  const eventName = env.GITHUB_EVENT_NAME ?? ''
+  const event =
+    env.GITHUB_EVENT_PATH && READ_EVENTS.has(eventName)
+      ? readJson(env.GITHUB_EVENT_PATH)
+      : undefined
+  if (event !== undefined && PULL_REQUEST_EVENTS.has(eventName)) {
+    const pr = field(event, 'pull_request')
     const head = field(pr, 'head')
     const base = field(pr, 'base')
     const headRepo = str(field(field(head, 'repo'), 'full_name'))
@@ -102,8 +250,36 @@ function github(env: Env, readJson: ReadJson, provider: 'github' | 'gitea'): det
       branch: str(field(head, 'ref')) ?? env.GITHUB_HEAD_REF,
       prNumber: num(field(pr, 'number')),
       baseBranch: str(field(base, 'ref')) ?? env.GITHUB_BASE_REF,
-      fromFork: headRepo && baseRepo ? headRepo !== baseRepo : undefined,
+      // The repository of a fork deleted since is sent as null.
+      fromFork:
+        baseRepo && (headRepo || field(head, 'repo') === null) ? headRepo !== baseRepo : undefined,
       jobUrl,
+    }
+  }
+  if (event !== undefined && eventName === 'workflow_run') {
+    return { provider, ...workflowRun(event), jobUrl, borrowed: borrowedCommit(env) }
+  }
+  if (event !== undefined && eventName === 'merge_group') {
+    const group = field(event, 'merge_group')
+    const headRef = stripRef(str(field(group, 'head_ref'))) ?? env.GITHUB_REF_NAME
+    return {
+      provider,
+      commitSha: str(field(group, 'head_sha')) ?? env.GITHUB_SHA,
+      branch: headRef,
+      // gh-readonly-queue/<base>/pr-<number>-<base sha>: the last pull request of the group.
+      prNumber: num(headRef?.match(/\/pr-(\d+)-[0-9a-f]+$/)?.[1]),
+      baseBranch: stripRef(str(field(group, 'base_ref'))),
+      jobUrl,
+    }
+  }
+  if (BORROWING_EVENTS.has(eventName)) {
+    const issue = field(event, 'issue')
+    return {
+      provider,
+      // A comment on a pull request: its number is known, its commit is whatever was checked out.
+      prNumber: field(issue, 'pull_request') ? num(field(issue, 'number')) : undefined,
+      jobUrl,
+      borrowed: borrowedCommit(env),
     }
   }
   return {
@@ -156,6 +332,8 @@ function circleci(env: Env): detectCi.Context {
     commitSha: env.CIRCLE_SHA1,
     branch: env.CIRCLE_BRANCH,
     prNumber: num(env.CIRCLE_PULL_REQUEST?.match(/\/(\d+)$/)?.[1]),
+    // Set only for the pull requests of forks.
+    ...(env.CIRCLE_PR_NUMBER ? { fromFork: true } : {}),
     jobUrl: env.CIRCLE_BUILD_URL,
   }
 }
@@ -168,6 +346,12 @@ function buildkite(env: Env): detectCi.Context {
     branch: env.BUILDKITE_BRANCH,
     prNumber: pr && pr !== 'false' ? num(pr) : undefined,
     baseBranch: pr && pr !== 'false' ? nonEmpty(env.BUILDKITE_PULL_REQUEST_BASE_BRANCH) : undefined,
+    ...(pr && pr !== 'false' && env.BUILDKITE_PULL_REQUEST_REPO && env.BUILDKITE_REPO
+      ? {
+          fromFork:
+            repositoryPath(env.BUILDKITE_PULL_REQUEST_REPO) !== repositoryPath(env.BUILDKITE_REPO),
+        }
+      : {}),
     jobUrl: env.BUILDKITE_BUILD_URL,
   }
 }
@@ -183,6 +367,8 @@ function jenkins(env: Env): detectCi.Context {
       : (env.BRANCH_NAME ?? env.GIT_BRANCH?.replace(/^origin\//, '')),
     prNumber: num(env.CHANGE_ID),
     baseBranch: isPr ? env.CHANGE_TARGET : undefined,
+    // Set only for the pull requests of forks.
+    ...(isPr && env.CHANGE_FORK ? { fromFork: true } : {}),
     jobUrl: env.BUILD_URL,
   }
 }
@@ -291,6 +477,15 @@ function num(v: unknown): number | undefined {
 }
 function nonEmpty(v: string | undefined): string | undefined {
   return v === undefined || v.trim() === '' ? undefined : v.trim()
+}
+
+/** `owner/name` of a clone URL, so `git@host:o/n.git` and `https://host/o/n` compare equal. */
+function repositoryPath(url: string): string {
+  return url
+    .replace(/^[a-z+]+:\/\/[^/]+\//i, '')
+    .replace(/^[^/]*:/, '')
+    .replace(/(\.git)?\/*$/, '')
+    .toLowerCase()
 }
 
 function stripRef(ref: string | undefined): string | undefined {

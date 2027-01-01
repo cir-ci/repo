@@ -3,6 +3,7 @@ import type { Config } from '@circi/config'
 import type { Database, ListenFn } from '@circi/db'
 import type { getProjectContext } from '@circi/db/queries'
 import type { SessionMethod } from '@circi/db/repositories'
+import { type outboundFetch } from '@circi/integrations'
 import type { IntegrationDefinition, IntegrationRegistry } from '@circi/integrations'
 import { type ProviderRegistry } from '@circi/integrations/git'
 import type { InstanceConfigStore, SiteDnsResolver } from '@circi/services'
@@ -79,6 +80,8 @@ export namespace Deps {
     instanceConfig?: InstanceConfigStore
     /** Webhooks may point at private addresses (`WEBHOOK_ALLOW_PRIVATE_ADDRESSES`). Default off. */
     webhookAllowPrivate?: boolean
+    /** Resolves an identity provider's name; replaceable in tests. */
+    resolveIssuer?: outboundFetch.Options['resolve']
     /** Looks up TXT records for domain verification; replaceable in tests. Default: real DNS. */
     resolveTxt?: (name: string) => Promise<string[][]>
     /** Looks up CNAME and address records to verify a site's custom domain; replaceable in tests. Default: real DNS. */

@@ -38,7 +38,7 @@ export const dashboardIntegrationConnectRoutes: FastifyPluginAsync<Deps.Dashboar
     const input = parse(definition.credentials, req.body ?? {})
     // An IntegrationError it throws is answered by the error handler (400, 409, 502…).
     const connected = await definition.connect(input, ctx)
-    const id = await store(found.workspace.id, found.user.id, definition, connected, ctx, {
+    const id = await store(found.workspace.id, found.user, definition, connected, ctx, {
       replace: false,
     })
     return reply.code(201).send({ id })

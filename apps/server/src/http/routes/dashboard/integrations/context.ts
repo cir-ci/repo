@@ -72,7 +72,7 @@ export function createGeneric(deps: Deps.Dashboard) {
   /** Stores a connected account (see `connectIntegration`); returns the integration's id. */
   const store = (
     workspaceId: string,
-    userId: string,
+    user: { id: string; instanceAdmin: boolean },
     definition: IntegrationDefinition,
     connected: IntegrationDefinition.ConnectResult,
     ctx: IntegrationDefinition.Context,
@@ -80,7 +80,8 @@ export function createGeneric(deps: Deps.Dashboard) {
   ) =>
     connectIntegration(deps.db, {
       workspaceId,
-      userId,
+      userId: user.id,
+      instanceAdmin: user.instanceAdmin,
       definition,
       connected,
       ctx,

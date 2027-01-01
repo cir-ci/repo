@@ -5,14 +5,18 @@ import { webhookUrlProblem } from '@circi/core/node'
 import { z } from 'zod'
 
 import { headerValue } from '#src/git/provider.ts'
-import { ignoredReply, parseCommand } from '#src/git/render.ts'
+import { ignoredReply, parseCommand, RERUN_UNDECIDED_REPLY } from '#src/git/render.ts'
 import {
   connectFailure,
   derivedWebhookSecret,
+  isId,
+  isRecent,
+  orNullWhenMissing,
   revokedAttention,
   str,
   stubbed,
 } from '#src/git/support.ts'
+import { privateServerAttention, typedAddressFetch } from '#src/outbound.ts'
 import { defineIntegration } from '#src/sdk/define.ts'
 import type { IntegrationDefinition } from '#src/sdk/definition.ts'
 import { InvalidInputError } from '#src/sdk/errors.ts'
@@ -21,7 +25,9 @@ import {
   GitlabProvider,
   gitlabCredentials,
   gitlabExternalId,
+  gitlabWebhookVerifier,
   normalizeGitlabBaseUrl,
+  parseGitlabCredentials,
 } from './client.ts'
 
 /**
@@ -30,15 +36,14 @@ import {
  * belong to two workspaces); its sealed credentials are the address and token as JSON. A
  * project maps to one GitLab project (its path with namespace). Builds show as a commit status
  * with one summary note; commands in notes review from GitLab (statuses have no buttons).
- * GitLab's webhook carries a secret token (`X-Gitlab-Token`), derived from the instance secret and
- * shown to owners and admins.
+ * GitLab's webhook carries a secret token (`X-Gitlab-Token`); each integration has its own.
  */
 
 const providerOf = (ctx: IntegrationDefinition.Context): GitlabProvider =>
   stubbed<GitlabProvider>(ctx, 'gitlab') ??
   new GitlabProvider({
     webhookSecret: derivedWebhookSecret(ctx.authSecret, 'gitlab'),
-    ...(ctx.fetch ? { fetch: ctx.fetch } : {}),
+    fetch: typedAddressFetch(ctx),
   })
 
 const REVOKED =
@@ -94,7 +99,7 @@ function events(
     const noteId = str(attrs.id)
     const user = asRecord(p.user)
     const actorId = str(user.id)
-    if (!command || !repo || !Number.isInteger(iid) || !noteId || !actorId) return []
+    if (!command || !repo || !Number.isInteger(iid) || !isId(noteId) || !actorId) return []
     return [
       {
         type: 'command',
@@ -107,6 +112,41 @@ function events(
     ]
   }
   return []
+}
+
+/** The merge request or command an event names, as GitLab has it (see `PerIntegrationWebhook.confirm`). */
+async function confirm(
+  event: IntegrationDefinition.GitEvent,
+  { credentials }: { credentials: string },
+  ctx: IntegrationDefinition.Context,
+): Promise<IntegrationDefinition.GitEvent | null> {
+  const host = providerOf(ctx)
+  if (event.type === 'pull_request') {
+    const found = await orNullWhenMissing(
+      host.readMergeRequest(event.repo.ref, event.number, credentials),
+    )
+    const author = asRecord(asRecord(found).author)
+    const login = str(author.username)
+    const accountId = str(author.id)
+    if (!login || !accountId) return null
+    return {
+      type: 'pull_request',
+      repo: event.repo,
+      number: event.number,
+      author: { login, accountId },
+    }
+  }
+  if (event.type !== 'command' || !event.commentId) return null
+  const note = asRecord(
+    await orNullWhenMissing(
+      host.readNote(event.repo.ref, event.number, event.commentId, credentials),
+    ),
+  )
+  const command = parseCommand(str(note.body) ?? '')
+  const author = asRecord(note.author)
+  const accountId = str(author.id)
+  if (!command || !accountId || note.system === true || !isRecent(note.created_at)) return null
+  return { ...event, command, actor: { accountId, login: str(author.username) ?? '' } }
 }
 
 export const gitlab = defineIntegration({
@@ -152,7 +192,9 @@ export const gitlab = defineIntegration({
     }
   },
 
-  needsAttention: revokedAttention(REVOKED),
+  serverAddress: (credentials) => parseGitlabCredentials(credentials).baseUrl,
+
+  needsAttention: (err) => privateServerAttention(err) ?? revokedAttention(REVOKED)(err),
 
   events: [],
 
@@ -169,7 +211,11 @@ export const gitlab = defineIntegration({
           return `gitlab:${uuid}`
         },
         events,
-        secret: (ctx) => derivedWebhookSecret(ctx.authSecret, 'gitlab'),
+        perIntegration: {
+          verify: (secret, rawBody, headers) =>
+            gitlabWebhookVerifier(secret).verifyWebhook(rawBody, headers),
+          confirm,
+        },
       },
       async respond(input, ctx) {
         const { event, connection } = input
@@ -178,6 +224,9 @@ export const gitlab = defineIntegration({
         const { credentials } = connection
         if (input.outcome === 'acted') {
           await host.react(event.repo.ref, event.number, event.commentId, 'thumbsup', credentials)
+          if (input.undecided) {
+            await host.reply(event.repo.ref, event.number, RERUN_UNDECIDED_REPLY, credentials)
+          }
         } else if (input.outcome === 'refused') {
           await host.reply(event.repo.ref, event.number, LINK_HELP(ctx.publicOrigin), credentials)
         } else {

@@ -39,6 +39,11 @@ export namespace Triage {
     /** Why a failed build ended in error; null for the other kinds, or when no reason was stored. */
     error: string | null
     /**
+     * Whether a failed build can be compared again (`POST …/triage/rerun`): false when its upload
+     * never finished, and for the other kinds. Absent from older servers.
+     */
+    canRerun?: boolean
+    /**
      * How many pull requests show a flaky screenshot as changed in their latest build, with the
      * review still pending; 0 for the other kinds.
      */

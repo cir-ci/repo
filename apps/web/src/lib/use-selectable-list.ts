@@ -1,40 +1,43 @@
 import { useEffect } from 'react'
 
-import { focusRow, leavesKeyToFocus, nextAfterRemoval } from './list-keys.ts'
+import { handFocusTo, leavesKeyToFocus, nextAfterRemoval } from './list-keys.ts'
 import { useShortcutHandlers } from './shortcuts.ts'
 import { useListStore } from './stores/list-store.ts'
-import type { ToastInput } from './stores/toast-store.ts'
-import { toast } from './toast.ts'
 import { useListNavigation, type NavGroup } from './use-list-navigation.ts'
+import { useTrackedSelection } from './use-tracked-selection.ts'
 
 /**
- * What a list screen (Reviews, Inbox, Triage, the builds list) shares: the selected row (the
- * store's cursor, else the first row), J / K that move it and the focus together, the preview
- * pane's flag, the Enter / Space shortcuts, and `settle` for an item that leaves the list. The
- * store is reset when the screen unmounts, so the next list starts clean.
+ * What a list screen (Inbox, Triage, the builds list) shares: the selected row (the store's cursor,
+ * else the first row, kept through live updates by `useTrackedSelection`, whose rule applies), J / K
+ * that move it and the focus together, the preview pane's flag, the Enter / Space shortcuts, and
+ * `leave` for an item that leaves the list. The store is reset when the screen unmounts, so the
+ * next list starts clean.
  *
  * Space (`peek`) toggles the preview unless `peekable` is false; Enter (`open`) calls `onOpen`
- * with the selected row. Both leave the key to a focused control (`leavesKeyToFocus`).
+ * with the selected row, through `act` like every other key. Both leave the key to a focused control (`leavesKeyToFocus`).
  */
 export function useSelectableList<T>({
   items,
   getId,
   groups,
-  onSelect,
+  scope,
   onOpen,
   peekable = true,
 }: useSelectableList.Options<T>): useSelectableList.Result<T> {
-  const selectedId = useListStore((s) => s.cursorId)
-  const setSelectedId = useListStore((s) => s.setCursorId)
+  const chosen = useListStore((s) => s.cursorId)
+  const onChoose = useListStore((s) => s.setCursorId)
   const peek = useListStore((s) => s.peek)
   const togglePeek = useListStore((s) => s.togglePeek)
   useEffect(() => () => useListStore.getState().reset(), [])
 
-  const selected = items.find((item) => getId(item) === selectedId) ?? items[0]
-  const select = (item: T) => {
-    setSelectedId(getId(item))
-    onSelect?.(item)
-  }
+  const { selected, missing, choose, act } = useTrackedSelection({
+    items,
+    getId,
+    chosen,
+    onChoose,
+    scope,
+    first: items[0],
+  })
 
   const {
     ref: listElement,
@@ -44,29 +47,24 @@ export function useSelectableList<T>({
     items,
     getId,
     selectedId: selected === undefined ? undefined : getId(selected),
-    onSelect: select,
+    onSelect: (item) => choose(getId(item)),
     ...(groups ? { groups } : {}),
   })
 
-  /**
-   * Runs `act` for an item about to leave the list; once it is `done`, shows its toast (what
-   * happened, with Undo when the change can be taken back) and selects the next.
-   */
-  const settle = (item: T, act: (done: (input: ToastInput) => void) => void) => {
+  /** Selects and focuses the row an item about to leave the list hands over to. */
+  const leave = (item: T) => {
     const next = nextAfterRemoval(items, getId, getId(item))
-    act((input) => {
-      toast.show(input)
-      setSelectedId(next)
-      if (next) focusRow(listElement.current, next)
-    })
+    choose(next)
+    if (next) handFocusTo(listElement.current, next)
   }
 
+  const empty = selected === undefined
   useShortcutHandlers({
     ...(onOpen
       ? {
           open: (_action, event) => {
-            if (leavesKeyToFocus(event) || !selected) return false
-            onOpen(selected)
+            if (leavesKeyToFocus(event) || empty) return false
+            act(onOpen)
             return undefined
           },
         }
@@ -74,7 +72,7 @@ export function useSelectableList<T>({
     ...(peekable
       ? {
           peek: (_action, event) => {
-            if (leavesKeyToFocus(event) || !selected) return false
+            if (leavesKeyToFocus(event) || empty) return false
             togglePeek()
             return undefined
           },
@@ -84,15 +82,15 @@ export function useSelectableList<T>({
 
   return {
     selected,
-    selectedId: selected === undefined ? undefined : getId(selected),
-    select,
-    setSelectedId,
+    missing,
+    choose,
+    act,
     peek,
     togglePeek,
     listElement,
     listRef,
     rowProps,
-    settle,
+    leave,
   }
 }
 
@@ -102,25 +100,34 @@ export namespace useSelectableList {
     getId: (item: T) => string
     /** The items by group, when some can be collapsed (see `useListNavigation`). */
     groups?: readonly NavGroup<T>[] | undefined
-    /** Called after J / K select an item. */
-    onSelect?: (item: T) => void
+    /**
+     * What the person asked to see (a tab, a filter): when it changes, a selection that isn't in
+     * the new rows starts over. Undefined while the previous rows are still shown.
+     */
+    scope: string | undefined
     /** Enter on the selected row. */
     onOpen?: (item: T) => void
     /** Whether Space toggles the preview pane. Default true. */
     peekable?: boolean
   }
   export interface Result<T> {
-    /** The cursor's item, else the first. */
+    /** The row to show as selected. A key that changes something goes through `act` instead. */
     selected: T | undefined
-    selectedId: string | undefined
-    select: (item: T) => void
-    setSelectedId: (id: string | undefined) => void
+    /** The person's choice (a link) isn't in the list, or not yet. */
+    missing: boolean
+    /** The person moved the selection (undefined: back to the first row). */
+    choose: (id: string | undefined) => void
+    /** Runs a key's action on the selected item, or says why it can't. */
+    act: (run: (item: T) => void) => void
     peek: boolean
     togglePeek: () => void
     listElement: ReturnType<typeof useListNavigation>['ref']
     listRef: ReturnType<typeof useListNavigation>['listRef']
     rowProps: (id: string) => { 'data-row-id': string }
-    /** See above: for an item that leaves the list. */
-    settle: (item: T, act: (done: (input: ToastInput) => void) => void) => void
+    /**
+     * Call it for an item about to leave the list, before the change that takes it out (`useChange`),
+     * in the same step: the next key press then acts on the row that is selected now.
+     */
+    leave: (item: T) => void
   }
 }

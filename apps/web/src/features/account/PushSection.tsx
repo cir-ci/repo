@@ -20,7 +20,7 @@ import { RelativeTime } from '#lib/RelativeTime.tsx'
 import { SaveNote } from '#lib/SaveNote.tsx'
 import { usePwaStore } from '#lib/stores/pwa-store.ts'
 
-import { PUSH_ROWS, useSetPreference } from './api.ts'
+import { PUSH_ROWS, useSetPreference, useWorkspaceOnlySession } from './api.ts'
 
 import styles from './NotificationsPage.module.css'
 
@@ -45,6 +45,7 @@ export function PushSection({ preferences }: PushSection.Props) {
   const [last, setLast] = useState<keyof Inbox.Preferences | null>(null)
   const announce = useAnnounce()
   const platform = currentPlatform()
+  const workspaceOnly = useWorkspaceOnlySession() === true
   const needsHomeScreen = platform.ios && !platform.standalone
   const unsupported = permission === 'unsupported' && !needsHomeScreen
 
@@ -59,6 +60,8 @@ export function PushSection({ preferences }: PushSection.Props) {
   const mine = devices.data?.devices.find((d) => d.endpoint === endpoint)
   const others = (devices.data?.devices ?? []).filter((d) => d.endpoint !== endpoint)
   const on = endpoint !== null
+  // Off can be chosen by any session; on needs one that covers the whole account.
+  const cantTurnOn = workspaceOnly && !on
   const label = mine?.label ?? describeDevice(navigator.userAgent)
 
   return (
@@ -74,11 +77,13 @@ export function PushSection({ preferences }: PushSection.Props) {
                 ? unsupportedText()
                 : permission === 'denied'
                   ? "Notifications are blocked for this site. Allow them in your browser's or device's settings, then reload this page."
-                  : on
-                    ? mine
-                      ? `On since ${shortDate(mine.createdAt)}`
-                      : 'On'
-                    : 'Off'
+                  : cantTurnOn
+                    ? "You're signed in through a workspace's single sign-on. To get notifications on this device, sign in another way."
+                    : on
+                      ? mine
+                        ? `On since ${shortDate(mine.createdAt)}`
+                        : 'On'
+                      : 'Off'
           }
         >
           {needsHomeScreen ? (
@@ -95,7 +100,7 @@ export function PushSection({ preferences }: PushSection.Props) {
               <Switch
                 label={<span style={visuallyHidden}>Push notifications on this device</span>}
                 checked={on}
-                disabled={permission === 'denied' || toggle.isPending}
+                disabled={permission === 'denied' || cantTurnOn || toggle.isPending}
                 onCheckedChange={(next) =>
                   toggle.mutate(next, {
                     onSuccess: () => announce(`Push notifications ${next ? 'on' : 'off'}`),

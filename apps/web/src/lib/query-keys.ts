@@ -41,6 +41,9 @@ export const keys = {
     ['comments', workspace, project, number] as const,
   activity: (workspace: string, project: string, number: unknown) =>
     ['activity', workspace, project, number] as const,
+  /** The activity of every build of a project (the prefix of `activity`). */
+  projectActivity: (workspace: string, project: string) =>
+    ['activity', workspace, project] as const,
   issues: (workspace: string, project: string, number: unknown) =>
     ['issues', workspace, project, number] as const,
 

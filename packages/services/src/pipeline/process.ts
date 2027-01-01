@@ -9,7 +9,6 @@ import { getBuild, getProjectById } from '@circi/db/queries'
 import {
   buildFlakyDecision,
   copyFileThumbnailsToScreenshots,
-  findDecidedRerunOf,
   ignoreRegionsByName,
   listBaselineCandidates,
   listBuildDiffs,
@@ -37,6 +36,7 @@ import { mapLimit } from './concurrency.ts'
 import {
   createFetcher,
   createLoader,
+  FileLostError,
   type Loader,
   type RefCountedLoader,
   storeServerFile,
@@ -133,6 +133,7 @@ export async function processBuild(
   // any earlier build costs no download and no encode; the screenshots then copy them in SQL.
   const fetchFile = createFetcher(db, storage)
   const invalid = new Map<string, string>() // by file hash
+  const lost = new Set<string>() // files whose bytes the store no longer has
   const needThumbnail = await listFilesWithoutThumbnail(db, [
     ...new Set([...head, ...base].map((s) => s.fileSha256)),
   ])
@@ -140,10 +141,12 @@ export async function processBuild(
     try {
       await thumbnailFor(db, storage, diff, fetchFile, sha)
     } catch (err) {
-      if (!(err instanceof InvalidImageError)) throw err
-      invalid.set(sha, unreadableMessage(err))
+      if (err instanceof FileLostError) lost.add(sha)
+      else if (err instanceof InvalidImageError) invalid.set(sha, unreadableMessage(err))
+      else throw err
     }
   })
+  for (const { fileSha256: sha } of head) if (lost.has(sha)) invalid.set(sha, LOST_IMAGE)
   await copyFileThumbnailsToScreenshots(db, build.id)
   // A baseline screenshot the server can't decode (its own build recorded it as unreadable) is no
   // baseline: its head is compared with nothing and shows as added, instead of failing here too.
@@ -176,6 +179,7 @@ export async function processBuild(
   deps.onLoader?.(loader)
   const statuses: string[] = []
   const results: DiffResult[] = []
+  let baselineLost = false
   await mapLimit(pairs, concurrency, async (pair) => {
     const row = byName.get(pair.name)
     if (!row) throw new Error(`diff row for ${pair.name} missing`)
@@ -235,8 +239,23 @@ export async function processBuild(
       })
       statuses.push(status)
     } catch (err) {
-      if (!(err instanceof InvalidImageError)) throw err
-      fail(unreadableMessage(err), 'failed')
+      if (err instanceof FileLostError) {
+        // `Promise.all` names the first of the two that is lost: the screenshot itself counts.
+        if (err.sha256 === pair.head.fileSha256 || !(await isStored(loader, pair.head.fileSha256)))
+          fail(LOST_IMAGE, 'failed')
+        else {
+          // It can't be compared, so it needs a decision of its own; not "added", it has a baseline.
+          baselineLost = true
+          results.push({
+            ...resultOf(row),
+            status: 'changed',
+            errorMessage: LOST_BASELINE,
+            jobStatus: 'done',
+          })
+          statuses.push('changed')
+        }
+      } else if (err instanceof InvalidImageError) fail(unreadableMessage(err), 'failed')
+      else throw err
     } finally {
       loader.release(pair.base.fileSha256)
       loader.release(pair.head.fileSha256)
@@ -251,36 +270,40 @@ export async function processBuild(
   // on the build, so a later default-branch build changing the list never flips this build's check.
   const flakyDecision =
     conclusion === 'changes_detected' ? await buildFlakyDecision(db, build) : undefined
-  const decided = flakyDecision ? { flakyDecision } : {}
-  let outcome: setBuildResult.Input = { conclusion, approval: 'none', ...decided }
-  // A build with an unreadable screenshot is never decided for anyone: approving the readable rest
-  // would make the whole build an approved baseline that the next build can't be compared with.
-  const hasUnreadable = statuses.includes('failed')
+  // Never approved without a person: a screenshot nobody can read, or one whose baseline is lost.
+  const needsAPerson = statuses.includes('failed') || baselineLost
+  let approval: setBuildResult.Approval = 'none'
   if (conclusion === 'changes_detected') {
-    if (
-      !hasUnreadable &&
+    approval =
+      !needsAPerson &&
       baseBuild !== undefined &&
       project.autoApproveDefaultBranch &&
       build.prNumber === null &&
       build.branch === project.defaultBranch
-    ) {
-      outcome = { conclusion, approval: 'default-branch', ...decided }
-    } else {
-      // A CI re-run of a commit whose exact screenshots someone already decided on: approved
-      // stays approved, rejected stays rejected, until someone decides again or an image changes.
-      const earlier = await findDecidedRerunOf(db, build)
-      if (earlier?.state === 'approved') {
-        if (!hasUnreadable) outcome = { conclusion, approval: 'rerun', ...decided }
-      } else if (earlier) {
-        outcome = { conclusion, approval: 'rerun-rejected', carriedFrom: earlier.id, ...decided }
-      }
-    }
-  }
-  await completeBuild(db, build, outcome)
-  return {
-    status: 'complete',
+        ? 'default-branch'
+        : 'inherit'
+  } else if (!project.autoApproveNoChanges) approval = 'inherit'
+  const done = await completeBuild(db, build, {
     conclusion,
-    autoApproved: outcome.approval === 'default-branch' || outcome.approval === 'rerun',
+    approval,
+    ...(flakyDecision ? { flakyDecision } : {}),
+  })
+  return { status: 'complete', conclusion, autoApproved: done.reviewStatus === 'approved' }
+}
+
+const LOST_IMAGE =
+  'This image is missing from storage or damaged. Run CI again: it uploads the image again.'
+const LOST_BASELINE =
+  "The baseline image is missing from storage or damaged, so this screenshot couldn't be compared. Review it by eye: once approved, it's the new baseline."
+
+/** Whether a file's bytes can still be read. */
+async function isStored(loader: Loader, sha256: string): Promise<boolean> {
+  try {
+    await loader(sha256)
+    return true
+  } catch (err) {
+    if (err instanceof FileLostError) return false
+    throw err
   }
 }
 

@@ -6,9 +6,10 @@ import { createUser } from '@circi/auth'
 import { getWorkspaceBySlug, getProjectLink, listIntegrations } from '@circi/db/queries'
 import { createIntegration } from '@circi/db/repositories'
 import * as schema from '@circi/db/schema'
-import { createTestDb, seedGitConnection, seedGitLink } from '@circi/db/testing'
+import { createTestDb, seedAccount, seedGitConnection, seedGitLink } from '@circi/db/testing'
 import { ProviderApiError, providerRegistry } from '@circi/integrations/git'
 import { FsStorage } from '@circi/storage'
+import { eq } from 'drizzle-orm'
 import { pino } from 'pino'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
@@ -33,6 +34,8 @@ const app = buildServer({
     authSecret: 'instance-secret-long-enough-for-test',
     providers: providerRegistry({
       github: {
+        /** The person whose linked GitHub account is 77 administers the installations. */
+        isAdministeredBy: async (_id: string, accounts: string[]) => accounts.includes('77'),
         async listRepositories(externalId: string) {
           if (failListing) throw new Error('boom')
           // The fake GitHub edge: only installations 501, 7 and 8 exist.
@@ -56,6 +59,7 @@ const acme = await seedTenant(auth, t.db)
 const rival = await seedTenant(auth, t.db)
 const ownerCookie = await signIn(app, acme.owner.email, acme.owner.password)
 const rivalCookie = await signIn(app, rival.owner.email, rival.owner.password)
+await seedAccount(t.db, { userId: acme.owner.id, accountId: '77' })
 const lou = await createUser(auth, {
   email: 'lou@acme.test',
   name: 'Lou',
@@ -208,6 +212,21 @@ describe('the GitHub integration', () => {
       installationId: '7',
       repoRef: 'acme/web',
     })
+  })
+
+  it('connects an installation only for someone who administers it, or an instance admin', async () => {
+    const ofRival = `/api/workspaces/${rival.workspaceSlug}/integrations/github/connect`
+    const byRival = () => call('POST', ofRival, rivalCookie, { installationId: '7' })
+    const rivalWorkspace = await getWorkspaceBySlug(t.db, rival.workspaceSlug)
+    // No linked GitHub account, then one that doesn't administer it.
+    expect((await byRival()).statusCode).toBe(403)
+    await seedAccount(t.db, { userId: rival.owner.id, accountId: '78' })
+    const refused = await byRival()
+    expect(refused.statusCode).toBe(403)
+    expect(refused.json().error).toMatch(/administers that GitHub account/)
+    expect(await listIntegrations(t.db, rivalWorkspace.id)).toEqual([])
+    await t.db.update(schema.user).set({ role: 'admin' }).where(eq(schema.user.id, rival.owner.id))
+    expect((await byRival()).statusCode).toBe(201)
   })
 
   it("rejects an installation GitHub doesn't know, storing nothing", async () => {

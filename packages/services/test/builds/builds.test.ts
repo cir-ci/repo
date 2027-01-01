@@ -10,6 +10,7 @@ import {
   completeBuild,
   describeStall,
   expireStalledBuilds,
+  failAbandonedBuilds,
   failBuild,
   finalizeBuild,
   requeueBuild,
@@ -135,9 +136,20 @@ describe('completeBuild, failBuild and requeueBuild', () => {
     const { build } = await newBuild({ linked: true })
     await failBuild(t.db, build.id, 'bad png')
     expect(await jobsIn(GIT_NOTIFY_QUEUE)).toHaveLength(1)
-    await expect(
-      failBuild(t.db, '00000000-0000-0000-0000-000000000000', 'x'),
-    ).resolves.toBeUndefined()
+    await expect(failBuild(t.db, '00000000-0000-0000-0000-000000000000', 'x')).resolves.toBe(false)
+  })
+
+  it('does not fail a build that finished in the meantime', async () => {
+    const { build } = await newBuild()
+    await finalizeBuild(t.db, { buildId: build.id, screenshots: [] })
+    // The stall sweep read its list just before the last shard arrived.
+    expect(await failBuild(t.db, build.id, 'stalled', ['pending', 'uploading'])).toBe(false)
+    const result = { conclusion: 'no_changes', approval: 'none' } as const
+    await completeBuild(t.db, { ...build, status: 'processing' }, result)
+    // Its job completed the build, then failed to say so and gave up.
+    expect(await failBuild(t.db, build.id, 'lease expired')).toBe(false)
+    const [row] = await t.db.select().from(schema.builds).where(eq(schema.builds.id, build.id))
+    expect(row).toMatchObject({ status: 'complete', errorMessage: null })
   })
 
   it('puts a finished build back in the queue, losing its decision', async () => {
@@ -161,6 +173,47 @@ describe('completeBuild, failBuild and requeueBuild', () => {
     )
     // Still processing now, so it can't be requeued again.
     await expect(requeueBuild(t.db, build.id)).rejects.toThrow(/still processing/)
+  })
+})
+
+describe('a build whose upload never finished', () => {
+  it("can't be re-run: its missing shards would be compared as removed screenshots", async () => {
+    const { build } = await newBuild({ parallelTotal: 2 })
+    await verified(build.id, fakeSha('7'))
+    await finalizeBuild(t.db, {
+      buildId: build.id,
+      shardIndex: '0',
+      screenshots: [{ name: 'a', sha256: fakeSha('7') }],
+    })
+    await expireStalledBuilds(t.db, new Date(Date.now() + 1000))
+    await expect(requeueBuild(t.db, build.id)).rejects.toThrow(/its upload never finished/)
+    const [row] = await t.db.select().from(schema.builds).where(eq(schema.builds.id, build.id))
+    expect(row?.status).toBe('error')
+    expect(await jobsIn(QUEUES.processBuild)).toHaveLength(0)
+  })
+
+  it('can be re-run when the upload finished and processing failed', async () => {
+    const { build } = await newBuild()
+    await finalizeBuild(t.db, { buildId: build.id, screenshots: [] })
+    await failBuild(t.db, build.id, 'storage was down')
+    await requeueBuild(t.db, build.id)
+    const [row] = await t.db.select().from(schema.builds).where(eq(schema.builds.id, build.id))
+    expect(row?.status).toBe('processing')
+  })
+})
+
+describe('failAbandonedBuilds', () => {
+  it('fails a processing build no job is left for, with what its last job said', async () => {
+    await t.reset()
+    const { build } = await newBuild()
+    await finalizeBuild(t.db, { buildId: build.id, screenshots: [] })
+    // Its job is pending: it will be processed.
+    expect(await failAbandonedBuilds(t.db)).toBe(0)
+    // The worker marked the job failed and died before failing the build.
+    await t.db.update(schema.jobs).set({ status: 'failed', lastError: 'storage was down' })
+    expect(await failAbandonedBuilds(t.db)).toBe(1)
+    const [row] = await t.db.select().from(schema.builds).where(eq(schema.builds.id, build.id))
+    expect(row).toMatchObject({ status: 'error', errorMessage: 'storage was down' })
   })
 })
 

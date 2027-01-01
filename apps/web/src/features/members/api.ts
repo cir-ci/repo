@@ -1,4 +1,4 @@
-import type { Workspace } from '@circi/api'
+import type { Storage, Workspace } from '@circi/api'
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
 
 import { workspacePath } from '#lib/api-paths.ts'
@@ -97,7 +97,14 @@ export function useSaveWorkspaceAuth(workspace: string) {
         workspacePath(workspace, 'auth'),
         patch,
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.workspaceAuth(workspace) }),
+    onSuccess: (result) => {
+      // Before the refetch, which may fail: the form shows what was saved either way.
+      queryClient.setQueryData<Workspace.Auth>(
+        keys.workspaceAuth(workspace),
+        (auth) => auth && { ...auth, settings: { ...auth.settings, ...result.settings } },
+      )
+      return queryClient.invalidateQueries({ queryKey: keys.workspaceAuth(workspace) })
+    },
   })
 }
 
@@ -114,14 +121,23 @@ export function useSaveWorkspaceSettings(workspace: string) {
     mutationFn: (patch: Partial<Workspace.Settings>) =>
       send<{ settings: Workspace.Settings }>('PATCH', workspacePath(workspace, 'settings'), patch),
     // Projects that inherit a setting show the workspace's value, so refresh theirs too.
-    onSuccess: () =>
-      invalidateAll(
+    onSuccess: (result) => {
+      queryClient.setQueryData<Workspace.SettingsResponse>(
+        keys.workspaceSettings(workspace),
+        (page) => page && { ...page, settings: { ...page.settings, ...result.settings } },
+      )
+      queryClient.setQueryData<Storage.Usage>(
+        keys.workspaceStorage(workspace),
+        (page) => page && { ...page, defaultRetentionDays: result.settings.retentionDays },
+      )
+      return invalidateAll(
         queryClient,
         keys.workspaceSettings(workspace),
         // The Storage page shows the default retention beside what is used.
         keys.workspaceStorage(workspace),
         keys.allProjectSettings(),
-      ),
+      )
+    },
   })
 }
 

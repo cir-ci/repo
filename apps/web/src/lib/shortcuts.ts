@@ -24,6 +24,11 @@ export interface Shortcut {
   installed?: true
   /** Left out of the help (a key of a run of them that one row already stands for). */
   listed?: false
+  /**
+   * One press is one action: held down, the key does nothing more. For whatever changes something
+   * or opens a dialog; a held `d` would otherwise dismiss the whole queue.
+   */
+  once?: true
 }
 
 export namespace Shortcut {
@@ -276,6 +281,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Lists',
     description: 'Select or deselect the item',
     action: { type: 'select' },
+    once: true,
   },
   {
     key: 'h',
@@ -283,6 +289,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Lists',
     description: 'Snooze (or unsnooze a snoozed item)',
     action: { type: 'snooze' },
+    once: true,
   },
   {
     key: 'shift+r',
@@ -290,6 +297,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Lists',
     description: 'Request review',
     action: { type: 'requestReview' },
+    once: true,
   },
   {
     key: 'u',
@@ -297,6 +305,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Inbox',
     description: 'Mark read or unread',
     action: { type: 'toggleRead' },
+    once: true,
   },
   {
     key: 'Backspace',
@@ -304,6 +313,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Inbox',
     description: 'Delete the notification',
     action: { type: 'remove' },
+    once: true,
   },
   {
     key: 'm',
@@ -311,6 +321,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Triage',
     description: 'Assign to me',
     action: { type: 'assignMe' },
+    once: true,
   },
   {
     key: 'd',
@@ -318,6 +329,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Triage',
     description: 'Dismiss',
     action: { type: 'dismiss' },
+    once: true,
   },
   {
     key: 'a',
@@ -325,6 +337,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Build review',
     description: 'Approve screenshot',
     action: { type: 'approve' },
+    once: true,
   },
   {
     key: 'shift+a',
@@ -332,6 +345,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Build review',
     description: 'Approve all',
     action: { type: 'approveAll' },
+    once: true,
   },
   {
     key: 'r',
@@ -339,6 +353,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Build review',
     description: 'Reject screenshot, with a reason',
     action: { type: 'reject' },
+    once: true,
   },
   {
     key: 'c',
@@ -346,6 +361,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Build review',
     description: 'Write a comment',
     action: { type: 'comment' },
+    once: true,
   },
   {
     key: 'mod+Enter',
@@ -556,6 +572,10 @@ function run(shortcut: Shortcut, event: KeyboardEvent): boolean {
       | ((action: Shortcut.Action, event: KeyboardEvent) => void | false)
       | undefined
     if (!handler) continue
+    if (event.repeat && shortcut.once) {
+      event.preventDefault()
+      return true
+    }
     // A handler that returns `false` leaves the key to the browser (Enter on a focused link), or
     // to another shortcut of the same key (⌘↵ on the build page sends the comment).
     if (handler(shortcut.action, event) === false) return false

@@ -141,6 +141,8 @@ export namespace Workspace {
     issuer: string
     /** What to register as the redirect address at the identity provider. */
     redirectUri: string
+    /** Why the server can't call it, naming the setting to change; null (or absent) when it can. */
+    needsAttention?: string | null
   }
 
   export interface Domain {

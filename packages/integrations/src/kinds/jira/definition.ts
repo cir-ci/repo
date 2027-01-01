@@ -1,5 +1,7 @@
+import { asRecord } from '@circi/core'
 import { z } from 'zod'
 
+import { privateServerAttention, typedAddressFetch } from '#src/outbound.ts'
 import { defineIntegration } from '#src/sdk/define.ts'
 import type { IntegrationDefinition } from '#src/sdk/definition.ts'
 import { InvalidCredentialsError } from '#src/sdk/errors.ts'
@@ -15,7 +17,7 @@ import { JiraTracker, normalizeJiraSite } from './client.ts'
  */
 
 const trackerOf = (credentials: string, ctx: IntegrationDefinition.Context) =>
-  createTrackerFactory(ctx.fetch ? { fetch: ctx.fetch } : {})('jira', credentials)
+  createTrackerFactory({ fetch: typedAddressFetch(ctx) })('jira', credentials)
 
 export const jira = defineIntegration({
   id: 'jira',
@@ -54,7 +56,7 @@ export const jira = defineIntegration({
       siteUrl,
       email: input.email,
       apiToken: input.apiToken,
-      ...(ctx.fetch ? { fetch: ctx.fetch } : {}),
+      fetch: typedAddressFetch(ctx),
     })
     const account = await identifyAccount('Jira', tracker)
     return {
@@ -69,7 +71,12 @@ export const jira = defineIntegration({
     }
   },
 
-  needsAttention: (err) => trackerAttention('Jira', err),
+  serverAddress: (credentials) => {
+    const { siteUrl } = asRecord(JSON.parse(credentials))
+    return typeof siteUrl === 'string' ? siteUrl : undefined
+  },
+
+  needsAttention: (err) => privateServerAttention(err) ?? trackerAttention('Jira', err),
 
   events: [],
 

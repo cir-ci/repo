@@ -215,7 +215,7 @@ describe('upload', () => {
         '--dir',
         out,
         '--include',
-        'Broken/**,Components/Button/Primary',
+        'Broken/Stories/**,Components/Button/Primary',
         '--no-fetch',
       ],
       toCirci(),
@@ -231,6 +231,30 @@ describe('upload', () => {
     expect(await pngNames(out)).toEqual(['storybook/components/button/primary'])
     expect(fake.to('/v1/builds')).toHaveLength(0)
   })
+
+  it(
+    'loads a lazy image below the viewport, and gives up on one that never loads',
+    { timeout: 60_000 },
+    async () => {
+      const out = join(dir, 'shots-images')
+      const { exitCode, output } = await cli([
+        'upload',
+        'storybook-static',
+        '--dir',
+        out,
+        '--include',
+        'Broken/Images/*',
+        '--story-timeout',
+        '10',
+      ])
+      expect(exitCode).toBe(2)
+      expect(output).toContain(
+        "error: broken-images--stuck (chromium): its fonts or images didn't finish loading within 10 s",
+      )
+      expect(output).toContain('1 story failed')
+      expect(await pngNames(out)).toEqual(['storybook/broken/images/lazy'])
+    },
+  )
 
   it('writes the screenshots and uploads nothing without a token, like the Vitest plugin', async () => {
     const out = join(dir, 'shots-offline')

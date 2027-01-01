@@ -501,6 +501,14 @@ const gitPage = (over: Record<string, unknown> = {}) => ({
   },
 })
 
+/** A repository's mapping, marked while its webhook still calls the old shared address. */
+const mapping = (ref: string, usesSharedWebhook?: boolean) => ({
+  ref,
+  name: ref,
+  extra: {},
+  ...(usesSharedWebhook ? { usesSharedWebhook } : {}),
+})
+
 describe('GenericIntegrationPage for a git host', () => {
   it('shows the webhook address and secret, and maps a repository typed or suggested', async () => {
     await page.viewport(1000, 900)
@@ -537,6 +545,35 @@ describe('GenericIntegrationPage for a git host', () => {
     await page.getByRole('combobox', { name: 'Project for acme/web' }).click()
     await page.getByRole('option', { name: 'Not linked' }).click()
     await expect.poll(() => fake.of('DELETE')).toHaveLength(1)
+  })
+
+  it('lists the webhooks to change with the new address and secret, until none is left', async () => {
+    await page.viewport(1000, 900)
+    let old = true
+    fakeApi({
+      [`GET ${BASE}/g1/projects`]: () =>
+        gitPage({
+          projects: [
+            { slug: 'web', name: 'Web', mapping: mapping('acme/web', old) },
+            { slug: 'docs', name: 'Docs', mapping: mapping('acme/docs') },
+          ],
+        }),
+      [`GET ${BASE}/g1/targets`]: { body: { targets: [] } },
+    })
+    const { queryClient } = await show('/workspaces/acme/settings/integrations/gitlab/g1')
+    const section = page.getByRole('region', { name: '1 webhook to change' })
+    const repositories = section.getByRole('list', { name: 'Repositories to change' })
+    await expect.element(repositories.getByText('acme/web')).toBeVisible()
+    expect(repositories.getByText('acme/docs').elements()).toHaveLength(0)
+    await expect.element(section.getByText('https://circi.test/webhooks/gitlab')).toBeVisible()
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+    await section.getByRole('button', { name: 'Copy webhook secret' }).click()
+    expect(write).toHaveBeenCalledWith('shh-secret')
+    expect(page.getByText('Webhook to change', { exact: true }).elements()).toHaveLength(1)
+
+    old = false
+    await queryClient.invalidateQueries()
+    await expect.element(section).not.toBeInTheDocument()
   })
 
   it('flags a repository the host no longer lists, and reinstalls', async () => {

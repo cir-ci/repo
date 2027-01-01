@@ -119,6 +119,7 @@ describe('listBuildActivity', () => {
     const { project } = await seedProject(t.db)
     const build = await seedBuild(t.db, project.id, {
       status: 'error',
+      finalizedAt: null,
       createdAt: at(0),
       completedAt: at(2),
     })

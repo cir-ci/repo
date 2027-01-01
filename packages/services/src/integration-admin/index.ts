@@ -13,7 +13,9 @@ export {
   useStoredGithubApp,
   type StoredGithubApp,
 } from './github-app.ts'
-export { claimWebhookDelivery } from './webhook-delivery.ts'
+export { assertMayConnect, type Connector } from './may-connect.ts'
+export { checkPrivateConnections, privateIssuerNotices } from './private-addresses.ts'
+export { claimWebhookDelivery, releaseWebhookDelivery } from './webhook-delivery.ts'
 export { queueIntegrationEvent } from './events.ts'
 export {
   addProjectLink,

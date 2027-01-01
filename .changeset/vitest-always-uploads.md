@@ -1,0 +1,5 @@
+---
+'@circi/vitest': minor
+---
+
+Screenshots are uploaded however Vitest is run. Until now nothing was sent, with a green job and often no message, when `--reporter` was on the command line, when `reporters` was a string, when `circi()` was in a monorepo project's own config, or when projects with a root of their own inherited it. In a monorepo, projects whose plugins have the same `name` are one build and their screenshots are named from the root of the run (`packages/a/src/button.test.ts/primary`). Names in a single-root project don't change. If you worked around this with `new CirciReporter()` in `reporters`, that reporter still makes the build, also with `--reporter`, and the plugin puts the screenshots where it looks and empties that folder before the run. `wait` and `strict` come from the nearest place that sets them: the reporter, the project's `circi()`, then the root's, so an explicit `wait: false` in a project wins over the root's `wait: true`. A build that several projects share waits when one of them does.

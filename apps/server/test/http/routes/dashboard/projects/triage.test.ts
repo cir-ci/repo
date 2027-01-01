@@ -122,6 +122,27 @@ describe('triage', () => {
     ).toBe(400)
   })
 
+  it('says a failed build whose upload never finished has to be uploaded again', async () => {
+    const stalled = await seedBuild(db, acme.project.id, {
+      branch: 'main',
+      status: 'error',
+      finalizedAt: null,
+    })
+    const failed = await seedBuild(db, acme.project.id, { branch: 'main', status: 'error' })
+    const items: { key: string; canRerun: boolean }[] = (await get(`${base()}/triage`)).json().items
+    const canRerun = new Map(items.map((i) => [i.key, i.canRerun]))
+    expect(canRerun.get(`build:${stalled.number}`)).toBe(false)
+    expect(canRerun.get(`build:${failed.number}`)).toBe(true)
+    const detail = await get(`${base()}/builds/${stalled.number}`)
+    expect(detail.json().build.canRerun).toBe(false)
+    const res = await send('POST', `${base()}/triage/rerun`, {
+      cookie: louCookie,
+      payload: { number: stalled.number },
+    })
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error).toMatch(/upload never finished.*Run the CI job again/)
+  })
+
   it('answers 404 to non-members on every action', async () => {
     for (const action of ['assign', 'snooze', 'dismiss', 'rerun']) {
       // oxlint-disable-next-line no-await-in-loop -- tiny fixed list

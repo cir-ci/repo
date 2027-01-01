@@ -1,7 +1,15 @@
-import type { Flaky, IgnoreRegion, Review, Workspace, WorkspaceBuilds, Project } from '@circi/api'
+import type {
+  Flaky,
+  IgnoreRegion,
+  Project,
+  Review,
+  ReviewState,
+  Workspace,
+  WorkspaceBuilds,
+} from '@circi/api'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { isActive } from '#features/builds/api/index.ts'
+import { decisionQueue, isActive } from '#features/builds/api/index.ts'
 import {
   type BuildFilters,
   hasFilters,
@@ -12,9 +20,12 @@ import {
 import type { Order } from '#features/builds/list/display-options.ts'
 import { projectPath, workspacePath } from '#lib/api-paths.ts'
 import { getJson, post, send } from '#lib/http.ts'
+import { reviewChanged } from '#lib/live-keys.ts'
 import { livePoll } from '#lib/live.ts'
+import { patchOf } from '#lib/optimistic.ts'
 import { fetchedThisLoad } from '#lib/page-load.ts'
 import { invalidateAll, keys } from '#lib/query-keys.ts'
+import { useChange } from '#lib/use-change.ts'
 
 /** Page size of the builds list (the server returns at most this many). */
 export const BUILDS_PAGE_SIZE = 50
@@ -100,6 +111,11 @@ export function useSaveSettings(workspace: string, project: string) {
         patch,
       ),
     onSuccess: (result) => {
+      // Before the refetch, which may fail: the form shows what was saved either way.
+      queryClient.setQueryData<Project.SettingsResponse>(
+        keys.projectSettings(workspace, project),
+        (page) => page && { ...page, settings: { ...page.settings, ...result.settings } },
+      )
       // After a rename the old address is gone: refetching its queries would only 404. The sidebar
       // and the Projects lists show projects by slug, so they refresh either way.
       if (result.settings.slug !== project) {
@@ -363,39 +379,70 @@ export const branchesQuery = (workspace: string, project: string | undefined, te
     staleTime: 30_000,
   })
 
-/** Approves or rejects several builds of a project in one request (all or nothing). */
+const countText = (n: number) => `${n} ${n === 1 ? 'build' : 'builds'}`
+
+/** These builds of a project's list as decided. */
+const withBuildsDecided = (
+  list: Project.BuildsResponse,
+  ids: readonly string[],
+  decision: ReviewState,
+): Project.BuildsResponse => ({
+  ...list,
+  builds: list.builds.map((b) => (ids.includes(b.id) ? { ...b, reviewStatus: decision } : b)),
+})
+
+/**
+ * Approves or rejects several builds of a project in one request (all or nothing). No Undo: the
+ * server keeps no token for a decision on several builds at once.
+ */
 export function useBulkReview(workspace: string, project: string) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    meta: { what: 'review the builds' },
-    mutationFn: (input: {
+  return useChange({
+    what: 'review the builds',
+    send: ({
+      buildIds,
+      decision,
+      reason,
+    }: {
       buildIds: string[]
-      decision: 'approved' | 'rejected'
+      decision: ReviewState
       reason?: string
-    }) => post(projectPath(workspace, project, 'builds', 'review'), input),
-    onSuccess: () =>
-      invalidateAll(
-        queryClient,
-        keys.project(workspace, project),
-        keys.sidebar(),
-        keys.reviews(),
-        keys.inbox(),
-        keys.projects(),
+      /** How many of the chosen builds aren't in `buildIds` because nobody can review them. */
+      leftOut?: number
+    }) =>
+      post(projectPath(workspace, project, 'builds', 'review'), {
+        buildIds,
+        decision,
+        ...(reason ? { reason } : {}),
+      }),
+    patches: ({ buildIds, decision }) => [
+      patchOf<Project.BuildsResponse>(keys.project(workspace, project), (list) =>
+        withBuildsDecided(list, buildIds, decision),
       ),
+    ],
+    refresh: () => [...reviewChanged(workspace, project), keys.projects()],
+    said: (_answer, { buildIds, decision, leftOut = 0 }) => ({
+      message: `${decision === 'approved' ? 'Approved' : 'Rejected'} ${countText(buildIds.length)}${leftOut > 0 ? `; ${leftOut} can't be reviewed` : ''}`,
+    }),
+    queue: () => decisionQueue(workspace, project),
   })
 }
 
-/** Asks people to review several builds of a project in one request (all or nothing). */
+/** Asks someone to review several builds of a project in one request (all or nothing). */
 export function useBulkRequestReview(workspace: string, project: string) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    meta: { what: 'ask for a review' },
-    mutationFn: (input: { buildIds: string[]; reviewerIds: string[] }) =>
-      post<Review.BulkRequested>(
-        projectPath(workspace, project, 'builds', 'request-review'),
-        input,
-      ),
-    onSuccess: () => invalidateAll(queryClient, keys.sidebar(), keys.reviews(), keys.inbox()),
+  return useChange({
+    what: 'ask for a review',
+    send: (input: { buildIds: string[]; reviewer: { id: string; name: string } }) =>
+      post<Review.BulkRequested>(projectPath(workspace, project, 'builds', 'request-review'), {
+        buildIds: input.buildIds,
+        reviewerIds: [input.reviewer.id],
+      }),
+    refresh: () => reviewChanged(workspace, project),
+    said: ({ undo }, { buildIds, reviewer }) => ({
+      message: `Asked ${reviewer.name} to review ${countText(buildIds.length)}`,
+      undo,
+      scope: { workspace, project },
+      undoFailed: "Couldn't cancel the requests",
+    }),
   })
 }
 

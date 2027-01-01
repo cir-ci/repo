@@ -1,17 +1,13 @@
-import type { Snapshot, Triage, TriageKind } from '@circi/api'
+import type { Snapshot, Triage, TriageKind, Undo } from '@circi/api'
 import { flakyReasonText } from '@circi/core'
-import {
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type QueryClient,
-} from '@tanstack/react-query'
+import { queryOptions, useQuery } from '@tanstack/react-query'
 
 import { projectPath } from '#lib/api-paths.ts'
 import { getJson, post } from '#lib/http.ts'
-import { invalidateAll, keys } from '#lib/query-keys.ts'
+import { patchOf } from '#lib/optimistic.ts'
+import { keys } from '#lib/query-keys.ts'
 import type { SnoozeChoice } from '#lib/snooze.ts'
+import { useChange } from '#lib/use-change.ts'
 
 export const triageQuery = (workspace: string, project: string) =>
   queryOptions({
@@ -244,46 +240,44 @@ export function useItemImage(workspace: string, project: string, item: Triage.It
   return { image, loading: name !== undefined && history.isPending }
 }
 
-// -- Mutations -----------------------------------------------------------------------------------
-
-async function refresh(queryClient: QueryClient, workspace: string, project: string) {
-  await invalidateAll(queryClient, keys.triage(workspace, project), keys.sidebar())
-}
+// -- Changes -------------------------------------------------------------------------------------
 
 /**
- * A change to one item, applied to the cached queue at once and put back if the server says no.
- * `apply` is how the queue looks after the change.
+ * A change to one item: the queue shows it at once (`apply`), the toast says `message` and, when
+ * the server can take it back, offers Undo.
  */
-function useOptimistic<V extends { ref: Ref }, R>(
+function useTriageChange<V extends { ref: Ref }, R extends object>(
   workspace: string,
   project: string,
+  message: (vars: V) => string,
   apply: (queue: Triage.Queue, vars: V) => Triage.Queue,
-  mutationFn: (vars: V) => Promise<R>,
+  send: (vars: V) => Promise<R & { undo?: Undo.Token | null }>,
 ) {
-  const queryClient = useQueryClient()
-  const key = keys.triage(workspace, project)
-  return useMutation({
-    meta: { what: 'update the item' },
-    mutationFn,
-    onMutate: async (vars: V) => {
-      await queryClient.cancelQueries({ queryKey: key })
-      const previous = queryClient.getQueryData<Triage.Queue>(key)
-      if (previous) queryClient.setQueryData(key, apply(previous, vars))
-      return { previous }
-    },
-    onError: (_error, _vars, context) => {
-      if (context?.previous) queryClient.setQueryData(key, context.previous)
-    },
-    onSettled: () => refresh(queryClient, workspace, project),
+  return useChange({
+    what: 'update the item',
+    send,
+    patches: (vars: V) => [
+      patchOf<Triage.Queue>(keys.triage(workspace, project), (queue) => apply(queue, vars)),
+    ],
+    refresh: () => [keys.triage(workspace, project), keys.sidebar()],
+    said: (answer, vars) => ({
+      message: message(vars),
+      undo: answer.undo ?? null,
+      scope: { workspace, project },
+    }),
+    // Assigning and dismissing one item must arrive in that order; other items don't wait.
+    queue: ({ ref }) => `triage:${workspace}/${project}/${itemId(ref)}`,
   })
 }
 
 export function useAssignTriage(workspace: string, project: string) {
-  return useOptimistic(
+  return useTriageChange(
     workspace,
     project,
-    (queue, v: { ref: Ref; assignee: Triage.Item['assignee'] }) =>
-      withAssignee(queue, v.ref, v.assignee),
+    // Only ever yourself: the page has no way to assign someone else.
+    (v: { ref: Ref; assignee: Triage.Item['assignee'] }) =>
+      v.assignee ? 'Assigned to you' : 'Unassigned',
+    (queue, v) => withAssignee(queue, v.ref, v.assignee),
     (v) =>
       post<Triage.ItemState>(projectPath(workspace, project, 'triage', 'assign'), {
         ...refOf(v.ref),
@@ -293,9 +287,10 @@ export function useAssignTriage(workspace: string, project: string) {
 }
 
 export function useSnoozeTriage(workspace: string, project: string) {
-  return useOptimistic(
+  return useTriageChange(
     workspace,
     project,
+    () => 'Snoozed',
     (queue, v: { ref: Ref; choice: SnoozeChoice }) => withSnoozed(queue, v.ref, v.choice),
     (v) =>
       post<Triage.ItemState>(
@@ -306,9 +301,10 @@ export function useSnoozeTriage(workspace: string, project: string) {
 }
 
 export function useUnsnoozeTriage(workspace: string, project: string) {
-  return useOptimistic(
+  return useTriageChange(
     workspace,
     project,
+    () => 'Unsnoozed',
     (queue, v: { ref: Ref }) => withUnsnoozed(queue, v.ref),
     (v) =>
       post<Triage.ItemState>(projectPath(workspace, project, 'triage', 'unsnooze'), refOf(v.ref)),
@@ -316,20 +312,32 @@ export function useUnsnoozeTriage(workspace: string, project: string) {
 }
 
 export function useDismissTriage(workspace: string, project: string) {
-  return useOptimistic(
+  return useTriageChange(
     workspace,
     project,
+    () => 'Dismissed',
     (queue, v: { ref: Ref }) => withoutItem(queue, v.ref),
     (v) =>
       post<Triage.ItemState>(projectPath(workspace, project, 'triage', 'dismiss'), refOf(v.ref)),
   )
 }
 
-/** Compares a failed build again: it leaves the queue at once, and comes back if the server says no. */
+/**
+ * Whether to offer a comparison again: for a failed build, unless the server says it can't be (its
+ * upload never finished). An older server doesn't say.
+ */
+export const canRerun = (item: Triage.Item): boolean =>
+  item.kind === 'failed' && !('canRerun' in item && item.canRerun === false)
+
+/**
+ * Compares a failed build again: it leaves the queue at once, and comes back if the server says
+ * no. It has no Undo: the new comparison can't be taken back.
+ */
 export function useRerunTriage(workspace: string, project: string) {
-  return useOptimistic(
+  return useTriageChange(
     workspace,
     project,
+    () => 'Comparing again',
     (queue, v: { ref: Ref; number: number }) => withoutItem(queue, v.ref),
     (v) =>
       post<Triage.Rerun>(projectPath(workspace, project, 'triage', 'rerun'), { number: v.number }),

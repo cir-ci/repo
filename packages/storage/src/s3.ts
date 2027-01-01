@@ -221,6 +221,8 @@ function isTimeout(err: unknown): boolean {
 }
 
 function isNotFound(err: unknown): boolean {
+  // Also a 404, but it says nothing about the object: the settings are wrong.
+  if (err instanceof S3ServiceException && err.name === 'NoSuchBucket') return false
   if (err instanceof NoSuchKey || err instanceof NotFound) return true
   return err instanceof S3ServiceException && err.$metadata.httpStatusCode === 404
 }

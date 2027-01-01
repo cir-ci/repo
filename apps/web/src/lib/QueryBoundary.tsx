@@ -3,11 +3,13 @@ import type { ReactNode } from 'react'
 
 import { useLoadingAnnouncement } from '#features/builds/list/loading.ts'
 import { ErrorState } from '#lib/ErrorState.tsx'
+import { keepsData, RefreshNotice } from '#lib/RefreshNotice.tsx'
 
 /**
  * The loading, error and not-found states of a query, in one place: an error shows `ErrorState`
  * (with a retry, and `notFound` for a 404), a query without data yet shows the delayed skeleton and
- * tells screen readers (`announce`), and once there is data `children` renders it. `forbidden`,
+ * tells screen readers (`announce`), and once there is data `children` renders it, also when a later
+ * refresh fails (with a notice above it that says so). `forbidden`,
  * when given, replaces the error state for the errors `isForbidden` accepts.
  *
  *   <QueryBoundary query={q} announce="Loading your inbox" notFound="This project doesn't exist">
@@ -26,8 +28,8 @@ export function QueryBoundary<T>({
 }: QueryBoundary.Props<T>) {
   const { data, error, refetch } = query
   useLoadingAnnouncement(!data && !error, announce ?? 'Loading')
-  if (error) {
-    if (forbidden && isForbidden?.(error)) return <>{forbidden}</>
+  if (error && forbidden && isForbidden?.(error)) return <>{forbidden}</>
+  if (error && !keepsData(error, Boolean(data))) {
     return (
       <ErrorState
         error={error}
@@ -37,7 +39,12 @@ export function QueryBoundary<T>({
     )
   }
   if (!data) return <>{skeleton ?? <QuerySkeleton rows={rows} />}</>
-  return <>{children(data)}</>
+  return (
+    <>
+      {error ? <RefreshNotice onRetry={() => void refetch()} /> : null}
+      {children(data)}
+    </>
+  )
 }
 
 /** The skeleton every loading state shows, after the short delay that avoids a flash. */

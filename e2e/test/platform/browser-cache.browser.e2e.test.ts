@@ -54,6 +54,8 @@ function storage(page: Page): Promise<Stored> {
       : []
     const queried = await new Promise((resolve) => {
       const open = indexedDB.open('circi-cache')
+      // Before the dashboard has made its database: leave it to the dashboard, which adds the store.
+      open.onupgradeneeded = () => open.transaction.abort()
       open.onerror = () => resolve({ keys: [], text: '' })
       open.onsuccess = () => {
         const db = open.result
@@ -210,7 +212,7 @@ describe('what the dashboard keeps in the browser', () => {
           const s = await storage(page)
           return [
             s.imageKeys.length > 0,
-            s.queryKeys.includes(`user:${userId}`),
+            s.queryKeys.some((k) => k.startsWith(`user:${userId}:`)),
             'circi-session-hint' in s.local,
             'circi-recent' in s.local,
             'circi-recent-searches' in s.local,
@@ -258,7 +260,7 @@ describe('what the dashboard keeps in the browser', () => {
     const now = await storage(page)
     const otherId = (await other.session.get<{ user: { id: string } }>('/api/auth/get-session'))
       .user.id
-    expect(now.queryKeys.filter((k) => k !== `user:${otherId}`)).toEqual([])
+    expect(now.queryKeys.filter((k) => !k.startsWith(`user:${otherId}:`))).toEqual([])
     expect(now.imageKeys).toEqual([])
     expect(JSON.stringify(now.local)).not.toContain('Cache app')
 
@@ -318,8 +320,8 @@ describe('what the dashboard keeps in the browser', () => {
     await second.goto(`${stack.url}${fixture.projectPath}`)
     await second.getByRole('button', { name: `Account menu for ${setup.account.name}` }).waitFor()
     await expect
-      .poll(async () => (await storage(second)).queryKeys, { timeout: 15_000 })
-      .toContain(`user:${userId}`)
+      .poll(async () => (await storage(second)).queryKeys.join(' '), { timeout: 15_000 })
+      .toContain(`user:${userId}:`)
 
     await signOutThroughUi(first, setup.account.name)
     await first.getByRole('button', { name: 'Sign in', exact: true }).waitFor()
@@ -338,8 +340,8 @@ describe('what the dashboard keeps in the browser', () => {
     await page.getByRole('button', { name: `Account menu for ${setup.account.name}` }).waitFor()
     // The cache is written (throttled) and the person remembered.
     await expect
-      .poll(async () => (await storage(page)).queryKeys, { timeout: 15_000 })
-      .toContain(`user:${userId}`)
+      .poll(async () => (await storage(page)).queryKeys.join(' '), { timeout: 15_000 })
+      .toContain(`user:${userId}:`)
     await expect
       .poll(async () => (await storage(page)).queryText, { timeout: 15_000 })
       .toContain('Cache app')

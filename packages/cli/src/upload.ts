@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 import { ApiClient, ApiError, isRetryable } from './api.ts'
-import { ciRunId, type detectCi } from './ci-env.ts'
+import { ciRunId, type detectCi, mergeResultSha, rerunGetsNewId } from './ci-env.ts'
 import { mapLimit } from './concurrency.ts'
 import { buildContext } from './context.ts'
 import { errorLine, UsageError } from './errors.ts'
@@ -26,7 +27,10 @@ export namespace upload {
     gate?: 'status' | 'exit-code'
     /** Who made the change (`--author`); replaces what the CI environment says. */
     author?: string
+    /** How long `wait` waits for the result, once every shard is in. Default 10 minutes. */
     waitTimeoutMs?: number
+    /** How long `wait` waits for the other shards first. Default 30 minutes, or `waitTimeoutMs` if longer. */
+    shardsTimeoutMs?: number
     pollIntervalMs?: number
     /** First backoff between retries of a failed API call, in milliseconds (default 500). */
     retryDelayMs?: number
@@ -54,6 +58,11 @@ export namespace upload {
 }
 
 const UPLOAD_CONCURRENCY = 8
+const SHARDS_TIMEOUT_MS = 30 * 60_000
+
+/** On a CI where a shard that runs again starts a new build, which needs all of them. */
+const ALL_SHARDS =
+  're-run every shard, not only the failed ones (a shard on its own starts a build that waits for the others)'
 
 export async function upload(options: upload.Options): Promise<upload.Result> {
   const log = options.log ?? ((line: string) => console.log(line))
@@ -81,6 +90,7 @@ export async function upload(options: upload.Options): Promise<upload.Result> {
       const isBaseBranchBuild = !ci.prNumber && ci.branch === project.defaultBranch
       const ancestry = await collectAncestry(git, {
         headSha: ci.commitSha,
+        mergeResultSha: mergeResultSha(env),
         baseBranch: ci.baseBranch ?? project.defaultBranch,
         isBaseBranchBuild,
         fetch: options.fetch ?? true,
@@ -108,11 +118,13 @@ export async function upload(options: upload.Options): Promise<upload.Result> {
       (ci.branch ? ` on ${ci.branch}` : '') +
       (ci.prNumber ? ` (PR #${ci.prNumber})` : ''),
   )
-  const { build, uploads } = await client.createBuild({
+  const createBody = {
     commitSha,
     ...(options.name ? { name: options.name } : {}),
     branch: ci.branch ?? null,
     prNumber: ci.prNumber ?? null,
+    // Its `main` isn't the project's. Left out when unknown; a server that predates it ignores it.
+    ...(ci.fromFork ? { fromFork: true } : {}),
     baseBranch: ci.baseBranch ?? (isBaseBranchBuild ? null : project.defaultBranch),
     mergeBaseSha: ancestry.mergeBaseSha ?? null,
     ancestorShas: ancestry.ancestorShas,
@@ -120,7 +132,13 @@ export async function upload(options: upload.Options): Promise<upload.Result> {
     ...(parallel ? { parallel } : {}),
     ...(ci.author ? { author: ci.author } : {}),
     files: uniqueFiles(shots),
-  })
+  }
+  const createKey = randomUUID()
+  const { build, uploads } = await client.createBuild(createBody, createKey)
+  const links = new UploadLinks(
+    uploads,
+    async () => (await client.createBuild(createBody, createKey)).uploads,
+  )
 
   const byHash = new Map(shots.map((s) => [s.sha256, s]))
   const unique = byHash.size
@@ -128,7 +146,11 @@ export async function upload(options: upload.Options): Promise<upload.Result> {
   log(
     `Build #${build.number}: sending ${uploads.length} of ${unique} files (${deduplicated} already on the server)`,
   )
-  await sendAll(client, uploads, byHash, log)
+  await sendAll(
+    client,
+    uploads.map((u) => u.sha256),
+    { links, byHash, log },
+  )
   const finalizeBody = {
     ...(options.shard ? { shardIndex: String(options.shard.index) } : {}),
     screenshots: shots.map((s) => ({
@@ -137,20 +159,26 @@ export async function upload(options: upload.Options): Promise<upload.Result> {
       ...(s.metadata ? { metadata: s.metadata } : {}),
     })),
   }
+  let finalized: Awaited<ReturnType<ApiClient['finalize']>>
   try {
-    await client.finalize(build.id, finalizeBody)
+    finalized = await client.finalize(build.id, finalizeBody)
   } catch (err) {
     // Something didn't land (e.g. a storage hiccup): resend those files once, then retry.
     const missing = missingFrom(err)
-    if (!missing) throw err
+    if (!missing) {
+      // A retried shard joins the build it was part of. Once all shards are in, that build only takes
+      // the same screenshots again: with one that differs, retrying can't ever work.
+      if (options.shard && err instanceof ApiError && err.status === 409 && isClosed(err)) {
+        throw new UsageError(
+          `Build #${build.number} already has every shard's screenshots, and this shard's differ from the ones it sent before. A retried shard can't replace them: start a new pipeline, with every shard.`,
+        )
+      }
+      throw err
+    }
     log(`${plural(missing.length, 'file')} didn't arrive; sending again`)
-    await sendAll(
-      client,
-      uploads.filter((u) => missing.includes(u.sha256)),
-      byHash,
-      log,
-    )
-    await client.finalize(build.id, finalizeBody)
+    const known = uploads.map((u) => u.sha256).filter((sha256) => missing.includes(sha256))
+    await sendAll(client, known, { links, byHash, log })
+    finalized = await client.finalize(build.id, finalizeBody)
   }
   log(`Build #${build.number}: ${build.url}`)
   if (options.shard) {
@@ -170,16 +198,31 @@ export async function upload(options: upload.Options): Promise<upload.Result> {
   }
   if (!options.wait) return result
 
-  log('Waiting for the result…')
-  const status = await waitForResult(client, build.id, {
-    timeoutMs: options.waitTimeoutMs ?? 10 * 60_000,
+  const { complete, shardsReceived, shardsTotal } = finalized
+  log(
+    complete
+      ? 'Waiting for the result…'
+      : `Waiting for the other shards (${shardsReceived} of ${shardsTotal} are in), then for the result…`,
+  )
+  const timeoutMs = options.waitTimeoutMs ?? 10 * 60_000
+  const { status, shardsMissing } = await waitForResult(client, build.id, {
+    timeoutMs,
+    // The other shards may still be queued or testing: that is no delay of the server's.
+    shardsTimeoutMs: complete
+      ? 0
+      : (options.shardsTimeoutMs ?? Math.max(SHARDS_TIMEOUT_MS, timeoutMs)),
     ...(options.pollIntervalMs !== undefined ? { intervalMs: options.pollIntervalMs } : {}),
     ...(options.gate ? { gate: options.gate } : {}),
     onTransient: (err) => log(`warning: ${errorLine(err)}; still waiting`),
   })
   result.status = status
+  const allShards = options.shard && !options.shard.nonce && rerunGetsNewId(env)
   if (!status) {
-    log('error: timed out waiting for the build to be processed')
+    log(
+      shardsMissing
+        ? `error: timed out waiting for the other shards of build #${build.number}: their jobs failed, or are still running. ${allShards ? `To try again, ${ALL_SHARDS}` : 'Check them, then re-run this job'}`
+        : 'error: timed out waiting for the build to be processed',
+    )
     result.exitCode = 2
     return result
   }
@@ -191,6 +234,7 @@ export async function upload(options: upload.Options): Promise<upload.Result> {
     )
     if (status.outcome.warning) log(`warning: ${status.outcome.warning}`)
     log(`Details: ${status.build.url}`)
+    if (allShards) log(`To try again, ${ALL_SHARDS}`)
     if (status.outcome.state === 'fail') result.exitCode = 2
     return result
   }
@@ -212,7 +256,13 @@ export async function upload(options: upload.Options): Promise<upload.Result> {
     // With an integration the commit status is the gate and the job doesn't fail on changes (PLAN §7.4).
     if (status.gate === 'exit-code') {
       log(`Review the changes at ${status.build.url}`)
-      if (ci.jobUrl) log(`After approving, re-run this job to unblock the merge: ${ci.jobUrl}`)
+      if (allShards) {
+        log(
+          `After approving, to unblock the merge, ${ALL_SHARDS}${ci.jobUrl ? `: ${ci.jobUrl}` : ''}`,
+        )
+      } else if (ci.jobUrl) {
+        log(`After approving, re-run this job to unblock the merge: ${ci.jobUrl}`)
+      }
       result.exitCode = 1
     }
   }
@@ -250,17 +300,28 @@ function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`
 }
 
+/** A build's status while it waits for shards. */
+const UPLOADING = new Set(['pending', 'uploading'])
+
+/**
+ * Polls until the build has a result. The time for that (`timeoutMs`) counts from when the build has
+ * all its shards; until then `shardsTimeoutMs` does. No `status` when time ran out, and
+ * `shardsMissing` when it ran out before the last shard came.
+ */
 async function waitForResult(
   client: ApiClient,
   buildId: string,
   opts: {
     timeoutMs: number
+    /** 0 when every shard is in already. */
+    shardsTimeoutMs: number
     intervalMs?: number
     gate?: 'status' | 'exit-code'
     onTransient: (err: unknown) => void
   },
-): Promise<ApiClient.Status | undefined> {
-  const deadline = Date.now() + opts.timeoutMs
+): Promise<{ status?: ApiClient.Status; shardsMissing: boolean }> {
+  let shardsMissing = opts.shardsTimeoutMs > 0
+  let deadline = Date.now() + (shardsMissing ? opts.shardsTimeoutMs : opts.timeoutMs)
   let warned = false
   for (let attempt = 0; ; attempt += 1) {
     let status: ApiClient.Status | undefined
@@ -273,9 +334,13 @@ async function waitForResult(
       if (!warned) opts.onTransient(err)
       warned = true
     }
-    if (status && status.outcome.state !== 'pending') return status
+    if (status && status.outcome.state !== 'pending') return { status, shardsMissing: false }
+    if (status && shardsMissing && !UPLOADING.has(status.build.status)) {
+      shardsMissing = false
+      deadline = Date.now() + opts.timeoutMs
+    }
     const delay = opts.intervalMs ?? pollDelay(attempt)
-    if (Date.now() + delay > deadline) return undefined
+    if (Date.now() + delay > deadline) return { shardsMissing }
     // oxlint-disable-next-line no-await-in-loop -- polling interval
     await sleep(delay)
   }
@@ -297,24 +362,89 @@ function uniqueFiles(shots: collectScreenshots.Screenshot[]) {
   return [...seen.values()]
 }
 
+/**
+ * Where to send each file. Links straight to storage are signed for some minutes, all of them when
+ * the build is made, so a long upload outlives them: storage then answers 403 and they are renewed.
+ */
+class UploadLinks {
+  private current: Map<string, ApiClient.UploadInstruction>
+  private renewal: Promise<void> | undefined
+  private readonly request: () => Promise<ApiClient.UploadInstruction[]>
+
+  constructor(
+    first: ApiClient.UploadInstruction[],
+    request: () => Promise<ApiClient.UploadInstruction[]>,
+  ) {
+    this.current = new Map(first.map((u) => [u.sha256, u]))
+    this.request = request
+  }
+
+  get(sha256: string): ApiClient.UploadInstruction | undefined {
+    return this.current.get(sha256)
+  }
+
+  /** A link newer than `stale`: files refused together share one request for new ones. */
+  async newerThan(stale: ApiClient.UploadInstruction): Promise<ApiClient.UploadInstruction> {
+    if (this.current.get(stale.sha256) === stale) {
+      this.renewal ??= this.request()
+        .then((fresh) => {
+          this.current = new Map([...this.current, ...fresh.map((u) => [u.sha256, u] as const)])
+        })
+        .finally(() => {
+          this.renewal = undefined
+        })
+      await this.renewal
+    }
+    return this.current.get(stale.sha256) ?? stale
+  }
+}
+
+/** Storage refused the link itself: it expired, or it never was allowed. */
+function isRefusedLink(instruction: ApiClient.UploadInstruction, err: unknown): boolean {
+  const cause = err instanceof Error ? err.cause : undefined
+  return instruction.auth === 'none' && cause instanceof ApiError && cause.status === 403
+}
+
 async function sendAll(
   client: ApiClient,
-  instructions: ApiClient.UploadInstruction[],
-  byHash: Map<string, collectScreenshots.Screenshot>,
-  log: (line: string) => void,
+  files: string[],
+  {
+    links,
+    byHash,
+    log,
+  }: {
+    links: UploadLinks
+    byHash: Map<string, collectScreenshots.Screenshot>
+    log: (line: string) => void
+  },
 ): Promise<void> {
   let done = 0
   // A line per quarter, so a long upload shows life in a CI log without a line per file.
-  const step = Math.max(1, Math.ceil(instructions.length / 4))
-  await mapLimit(instructions, UPLOAD_CONCURRENCY, async (instruction) => {
-    const shot = byHash.get(instruction.sha256)
-    if (!shot) throw new Error(`Server asked for unknown file ${instruction.sha256}`)
-    await client.upload(instruction, await readFile(shot.path))
+  const step = Math.max(1, Math.ceil(files.length / 4))
+  await mapLimit(files, UPLOAD_CONCURRENCY, async (sha256) => {
+    const shot = byHash.get(sha256)
+    const link = links.get(sha256)
+    if (!shot || !link) throw new Error(`Server asked for unknown file ${sha256}`)
+    const bytes = await readFile(shot.path)
+    try {
+      await client.upload(link, bytes)
+    } catch (err) {
+      if (!isRefusedLink(link, err)) throw err
+      const renewed = await links.newerThan(link)
+      // The same link again would be refused again.
+      if (renewed.url === link.url) throw err
+      await client.upload(renewed, bytes)
+    }
     done += 1
-    if (instructions.length > 4 && (done % step === 0 || done === instructions.length)) {
-      log(`  uploaded ${done} of ${instructions.length}`)
+    if (files.length > 4 && (done % step === 0 || done === files.length)) {
+      log(`  uploaded ${done} of ${files.length}`)
     }
   })
+}
+
+/** The server's answer for a build that stopped taking screenshots (`finalizeShard` in @circi/db). */
+function isClosed(err: ApiError): boolean {
+  return err.message.includes("can't take more screenshots")
 }
 
 function missingFrom(err: unknown): string[] | undefined {

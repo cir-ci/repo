@@ -85,9 +85,10 @@ describe('createLoader', () => {
     )
   })
 
-  it('fails when the row exists but the bytes are gone from storage', async () => {
+  it('fails when the bytes are gone from storage, and has the file uploaded again', async () => {
     const hash = 'e'.repeat(64)
     await seedFile(t.db, { sha256: hash })
-    await expect(createLoader(t.db, storage)(hash)).rejects.toThrow(/Object not found/)
+    await expect(createLoader(t.db, storage)(hash)).rejects.toThrow(/missing or damaged/)
+    expect(await getFile(t.db, hash)).toMatchObject({ status: 'pending' })
   })
 })

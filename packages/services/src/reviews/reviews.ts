@@ -24,6 +24,7 @@ import {
   findOpenReviewRequest,
   hasClosedReviewRequest,
   lastReviewNoticeAt,
+  lockDecisions,
   markBuildNotificationsRead,
   openReviewRequest,
   type recordReview,
@@ -38,6 +39,7 @@ import { notify } from '#src/notifications/notifications.ts'
 import { notifyFlakyDetected } from '#src/notifications/system-notices.ts'
 import { type UndoToken, recordUndo } from '#src/undo/record.ts'
 
+import { announceHeirs } from './heirs.ts'
 import type { BuildReviewUndo, RequestReviewUndo, RequestSnoozeUndo } from './undo.ts'
 
 /**
@@ -65,7 +67,7 @@ export async function reviewSnapshots(db: Database, input: reviewSnapshots.Input
 export async function reviewSnapshotsUndoable(
   db: Database,
   input: reviewSnapshots.Input & { projectId: string },
-): Promise<{ build: Build; undo: UndoToken | null }> {
+): Promise<{ build: Build; undo: UndoToken | null; keptOnDefaultBranch: number[] }> {
   const { projectId, ...rest } = input
   return db.transaction((tx) => decideSnapshots(tx, rest, { projectId }))
 }
@@ -74,7 +76,7 @@ async function decideSnapshots(
   tx: Database,
   input: reviewSnapshots.Input,
   undo: { projectId: string } | undefined,
-): Promise<{ build: Build; undo: UndoToken | null }> {
+): Promise<{ build: Build; undo: UndoToken | null; keptOnDefaultBranch: number[] }> {
   const { reason, userId, ...decision } = input
   await assertRejectReason(tx, input)
   const addedFlaky: string[] = []
@@ -89,6 +91,7 @@ async function decideSnapshots(
     buildId: build.id,
     names: addedFlaky,
   })
+  await announceHeirs(tx, recorded.withdrawn)
   const closedRequestIds: string[] = []
   const noticeIds: string[] = []
   if (build.reviewStatus !== 'pending') {
@@ -143,7 +146,8 @@ async function decideSnapshots(
   }
   if (changed || decided.length > 0) await emitBuildLive(tx, 'review.changed', build)
   const worthUndoing = changed || decided.length > 0 || recorded.reviewId !== null
-  if (!undo || !worthUndoing) return { build, undo: null }
+  const keptOnDefaultBranch = recorded.kept.map((b) => b.number)
+  if (!undo || !worthUndoing) return { build, undo: null, keptOnDefaultBranch }
   const data: BuildReviewUndo = {
     buildId: build.id,
     decision: input.decision,
@@ -151,12 +155,15 @@ async function decideSnapshots(
     insertedIds: recorded.insertedIds,
     supersededIds: recorded.supersededIds,
     previousStatus: recorded.previousStatus,
+    reviewId: recorded.reviewId,
+    lost: recorded.lost,
     resultStatus: build.reviewStatus,
     closedRequestIds,
     noticeIds,
   }
   return {
     build,
+    keptOnDefaultBranch,
     undo: await recordUndo(tx, { userId, projectId: undo.projectId, kind: 'build_review', data }),
   }
 }
@@ -487,6 +494,7 @@ export async function reviewBuilds(
   return db.transaction(async (tx) => {
     const own = await listProjectBuildsByIds(tx, input.projectId, ids)
     if (own.length !== ids.length) throw new NotFoundError('Build not found')
+    await lockDecisions(tx, ids)
     const reviewed: Build[] = []
     for (const id of ids) {
       // Sequential on purpose: one transaction, one connection.

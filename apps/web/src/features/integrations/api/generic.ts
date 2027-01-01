@@ -16,15 +16,28 @@ export const navigation = {
   },
 }
 
-/** What the OAuth callback says in `?connect=`, as a sentence; null for nothing to say. */
+/** What an install's return says in `?connect=` and `&reason=`, as a sentence; null for nothing to say. */
 export function connectNote(
   result: unknown,
   name: string,
+  reason?: unknown,
 ): { tone: 'success' | 'danger'; text: string } | null {
   switch (result) {
     case 'connected':
       return { tone: 'success', text: `${name} is connected. Choose what each project uses.` }
     case 'denied':
+      if (reason === 'not-administrator') {
+        return {
+          tone: 'danger',
+          text: `${name} wasn't connected: only someone who administers the account the app is installed on can connect it. Link your ${name} account on your profile and install again, or ask an administrator of that account to do it.`,
+        }
+      }
+      if (reason === 'needs-instance-admin') {
+        return {
+          tone: 'danger',
+          text: `${name} wasn't connected: CirCI couldn't check that you administer the account the app is installed on. Ask an instance admin to connect it.`,
+        }
+      }
       return { tone: 'danger', text: `${name} wasn't connected: the install was canceled.` }
     case 'failed':
       return {
@@ -174,6 +187,8 @@ export interface RepositoryRow {
   project: string | null
   /** Mapped, but the host no longer lists it: the app was uninstalled from it. */
   broken: boolean
+  /** Its webhook still calls the address all integrations of the kind shared. */
+  oldWebhook: boolean
 }
 
 /**
@@ -187,7 +202,13 @@ export function repositoryRows(
 ): RepositoryRow[] {
   const rows = new Map<string, RepositoryRow>()
   for (const t of targets ?? []) {
-    rows.set(t.id, { ref: t.id, label: t.label ?? t.name, project: null, broken: false })
+    rows.set(t.id, {
+      ref: t.id,
+      label: t.label ?? t.name,
+      project: null,
+      broken: false,
+      oldWebhook: false,
+    })
   }
   for (const project of projects) {
     const m = project.mapping
@@ -198,6 +219,7 @@ export function repositoryRows(
       label: known?.label ?? m.name ?? m.ref,
       project: project.slug,
       broken: targets !== null && !known,
+      oldWebhook: m.usesSharedWebhook === true,
     })
   }
   return [...rows.values()].toSorted(

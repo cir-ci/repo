@@ -46,7 +46,12 @@ jobs:
     retry_base_seconds: 0.5,
     retry_max_seconds: 600,
   }
-webhooks: { timeout_seconds: 5, allow_private_addresses: true }
+webhooks:
+  {
+    timeout_seconds: 5,
+    allow_private_addresses: true,
+    allowed_private_hosts: 'gitlab.corp.example',
+  }
 tuning: { database_pool_max: 5, diff_engine: js-workers, diff_threads: 2, live_max_streams: 500 }
 log_level: debug
 workspace_creation: anyone

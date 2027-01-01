@@ -1,22 +1,21 @@
-import type { FlakyDecision } from '@circi/core'
-import { and, desc, eq, inArray, ne } from 'drizzle-orm'
+import { canRerun, type FlakyDecision } from '@circi/core'
+import { and, eq, inArray } from 'drizzle-orm'
 
-import { type BuildConclusion, builds, reviews, screenshots } from '#schema/index.ts'
+import { type BuildConclusion, builds, type BuildStatus, reviews } from '#schema/index.ts'
 import type { Database } from '#src/client.ts'
-import { assertFound } from '#src/errors.ts'
+import { assertFound, UploadIncompleteError } from '#src/errors.ts'
 import type { Build } from '#src/types.ts'
 
-import { approveChangedSnapshots, carryRejection, supersedeSnapshotReviews } from './reviews.ts'
+import { decidedByAPerson, inheritDecision, lockDecisions } from './inherited-decisions.ts'
+import { approveChangedSnapshots, insertInherited, supersedeSnapshotReviews } from './reviews.ts'
 import { refreshTriageProblems } from './triage-problems.ts'
 
 /** Recording how a build ended, and resetting it for another run. */
 
 /**
- * Finishes a build. On the project's default branch with auto-approve on, a build with changes
- * is approved automatically (recorded as an `auto` review) so it becomes the next baseline.
- */
-/**
- * Records a processed build's outcome, approving it at once when `approval` says so. Data only:
+ * Records a processed build's outcome. `approval` says who may decide it at once: the project, for a
+ * change on the default branch (recorded as an `auto` review, so it becomes the next baseline), or
+ * a person's earlier decision, taken over by the rule in `inherited-decisions.ts`. Data only:
  * announcing the result is `completeBuild` in `@circi/services`.
  */
 export async function setBuildResult(
@@ -26,7 +25,9 @@ export async function setBuildResult(
   addedFlaky?: string[],
 ): Promise<Build> {
   return db.transaction(async (tx) => {
-    const approved = result.approval === 'default-branch' || result.approval === 'rerun'
+    await lockDecisions(tx, [build.id])
+    const inherited = result.approval === 'inherit' ? await inheritDecision(tx, build) : undefined
+    const reviewStatus = result.approval === 'default-branch' ? 'approved' : inherited?.status
     await tx
       .update(builds)
       .set({
@@ -35,30 +36,14 @@ export async function setBuildResult(
         completedAt: new Date(),
         errorMessage: null,
         flakyDecision: result.flakyDecision ?? null,
-        ...(approved ? { reviewStatus: 'approved' as const } : {}),
+        ...(reviewStatus ? { reviewStatus } : {}),
       })
       .where(eq(builds.id, build.id))
-    if (approved) {
-      await tx.insert(reviews).values({
-        buildId: build.id,
-        state: 'approved',
-        source: result.approval === 'rerun' ? 'rerun' : 'auto',
-      })
-      await approveChangedSnapshots(tx, build.id, result.approval === 'rerun' ? 'rerun' : 'auto')
-    } else if (result.approval === 'rerun-rejected') {
-      const carried = await carryRejection(tx, {
-        fromBuildId: result.carriedFrom,
-        toBuildId: build.id,
-      })
-      if (carried.status === 'rejected') {
-        await tx.update(builds).set({ reviewStatus: 'rejected' }).where(eq(builds.id, build.id))
-        await tx.insert(reviews).values({
-          buildId: build.id,
-          state: 'rejected',
-          source: 'rerun',
-          reason: carried.reasons.join('\n') || null,
-        })
-      }
+    if (inherited) {
+      await insertInherited(tx, build.id, inherited)
+    } else if (result.approval === 'default-branch') {
+      await tx.insert(reviews).values({ buildId: build.id, state: 'approved', source: 'auto' })
+      await approveChangedSnapshots(tx, build.id)
     }
     const [done] = await tx.select().from(builds).where(eq(builds.id, build.id))
     assertFound(done, 'Build not found')
@@ -69,83 +54,35 @@ export async function setBuildResult(
 }
 
 export namespace setBuildResult {
-  /**
-   * Why a finished build starts out decided without anyone clicking: approved on the default
-   * branch, approved because the same commit's exact screenshots were approved, or rejected
-   * because they were rejected (`carriedFrom` is that earlier build).
-   */
   export type Approval = Input['approval']
-  export type Input = {
+  export interface Input {
     conclusion: BuildConclusion
     /** The flaky set the merge gate used (`buildFlakyDecision`), kept so later answers can't drift. */
     flakyDecision?: FlakyDecision
-  } & (
-    | { approval: 'none' | 'default-branch' | 'rerun' }
-    | { approval: 'rerun-rejected'; carriedFrom: string }
-  )
+    /**
+     * How the build may start out decided without anyone clicking: `default-branch` approves it,
+     * `inherit` takes over a person's decision on the same comparison if there is one.
+     */
+    approval: 'none' | 'default-branch' | 'inherit'
+  }
 }
 
 /**
- * The earlier build whose decision a re-run inherits, if any: same project, build name and commit,
- * currently approved or rejected, with exactly the same screenshots (same names, same bytes);
- * the newest such build decides. This is what lets "approve in the dashboard, then re-run the CI
- * job" go green, and "reject, then re-run" stay red: the re-run is a new build, but nothing in it
- * is new to the reviewer. A different commit or a different screenshot never qualifies, and
- * approving (or rejecting) a build later moves the decision with it.
+ * Marks a build as failed; returns it, or nothing if it no longer exists or has moved on: only a
+ * build still in one of the `from` states (default: any unfinished one) is changed, so a failure
+ * that arrives late never overwrites a build that finished in the meantime.
  */
-export async function findDecidedRerunOf(
-  db: Database,
-  build: Build,
-): Promise<{ id: string; state: 'approved' | 'rejected' } | undefined> {
-  const earlier = await db
-    .select({ id: builds.id, reviewStatus: builds.reviewStatus })
-    .from(builds)
-    .where(
-      and(
-        eq(builds.projectId, build.projectId),
-        eq(builds.name, build.name),
-        eq(builds.commitSha, build.commitSha),
-        eq(builds.status, 'complete'),
-        inArray(builds.reviewStatus, ['approved', 'rejected']),
-        ne(builds.id, build.id),
-      ),
-    )
-    .orderBy(desc(builds.createdAt))
-  if (earlier.length === 0) return undefined
-  const signature = async (buildId: string) => {
-    const rows = await db
-      .select({ name: screenshots.name, sha: screenshots.fileSha256 })
-      .from(screenshots)
-      .where(eq(screenshots.buildId, buildId))
-    return rows
-      .map((r) => `${r.name}\0${r.sha}`)
-      .toSorted()
-      .join('\n')
-  }
-  const mine = await signature(build.id)
-  for (const candidate of earlier) {
-    // oxlint-disable-next-line no-await-in-loop -- stops at the first match; there are rarely more than a couple
-    if ((await signature(candidate.id)) === mine) {
-      return {
-        id: candidate.id,
-        state: candidate.reviewStatus === 'rejected' ? 'rejected' : 'approved',
-      }
-    }
-  }
-  return undefined
-}
-
-/** Marks a build as failed; returns it, or nothing if it no longer exists. */
 export async function setBuildError(
   db: Database,
   buildId: string,
   message: string,
   addedFlaky?: string[],
+  from: readonly BuildStatus[] = ['pending', 'uploading', 'processing'],
 ): Promise<Build | undefined> {
   const [failed] = await db
     .update(builds)
     .set({ status: 'error', errorMessage: message.slice(0, 2000), completedAt: new Date() })
-    .where(eq(builds.id, buildId))
+    .where(and(eq(builds.id, buildId), inArray(builds.status, [...from])))
     .returning()
   if (failed) {
     const added = await refreshTriageProblems(db, failed.projectId, { branch: failed.branch })
@@ -156,14 +93,20 @@ export async function setBuildError(
 
 /**
  * Puts a finished build back to `processing` with no decision, so it can be diffed again
- * (e.g. after changing the diff threshold). Data only: queueing the job is `requeueBuild` in
- * `@circi/services`.
+ * (e.g. after changing the diff threshold). A build whose upload never finished is refused
+ * (`UploadIncompleteError`): only part of its screenshots are there. Data only: queueing the job is
+ * `requeueBuild` in `@circi/services`.
  */
 export async function resetBuild(
   db: Database,
   buildId: string,
   addedFlaky?: string[],
-): Promise<Build> {
+): Promise<resetBuild.Result> {
+  await lockDecisions(db, [buildId])
+  const [build] = await db.select().from(builds).where(eq(builds.id, buildId)).for('update')
+  if (build?.status === 'error' && !canRerun(build)) throw new UploadIncompleteError(build.number)
+  const decided = build !== undefined && build.reviewStatus !== 'pending'
+  const undecided = decided && (await decidedByAPerson(db, [buildId])).has(buildId)
   const [updated] = await db
     .update(builds)
     .set({
@@ -177,8 +120,18 @@ export async function resetBuild(
     .where(and(eq(builds.id, buildId), inArray(builds.status, ['complete', 'error'])))
     .returning()
   assertFound(updated, 'Build not found, or still processing')
-  await supersedeSnapshotReviews(db, buildId)
+  const withdrawn = await supersedeSnapshotReviews(db, updated)
   const added = await refreshTriageProblems(db, updated.projectId, { branch: updated.branch })
   addedFlaky?.push(...added)
-  return updated
+  return { build: updated, withdrawn, undecided }
+}
+
+export namespace resetBuild {
+  export interface Result {
+    build: Build
+    /** Other builds that relied on its decision, and wait for a person again. */
+    withdrawn: Build[]
+    /** A person had decided this build: that no longer counts, and they are asked again. */
+    undecided: boolean
+  }
 }

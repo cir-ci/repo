@@ -43,6 +43,7 @@ export function addGithubCommands(admin: Command): void {
             publicOrigin: rt.config.publicUrl.origin,
             config,
           },
+          'operator',
         )
         console.log(`${opts.org}/${opts.project} now reports to ${opts.repo}`)
       }),

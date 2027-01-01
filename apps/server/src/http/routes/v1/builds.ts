@@ -31,6 +31,7 @@ export const buildRoutes: FastifyPluginAsync<Deps.V1> = async (app, deps) => {
         ...(body.name ? { name: body.name } : {}),
         branch: body.branch ?? null,
         prNumber: body.prNumber ?? null,
+        ...(body.fromFork ? { fromFork: true } : {}),
         baseBranch: body.baseBranch ?? null,
         mergeBaseSha: body.mergeBaseSha ?? null,
         ...(body.ancestorShas ? { ancestorShas: body.ancestorShas } : {}),

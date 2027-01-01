@@ -126,6 +126,29 @@ async function runNext(deps: Omit<notifyGit.Deps, 'db' | 'publicOrigin'> & objec
 }
 
 describe('the pull request comment', () => {
+  it("leaves a merge queue's build out: that one only has a check, on its own commit", async () => {
+    const { project, build } = await reviewableBuild(8)
+    const fake = recordingGithub()
+    await runNext({ github: fake.github })
+    const queued = await seedBuild(t.db, project.id, {
+      prNumber: 8,
+      commitSha: 'fedc4321',
+      branch: 'gh-readonly-queue/main/pr-8-0123abc',
+      status: 'complete',
+      conclusion: 'no_changes',
+    })
+    await queueNotice(queued.id)
+    await runNext({ github: fake.github })
+    expect(fake.checks.map((c) => c.input.sha)).toEqual(['abc1234', 'fedc4321'])
+    expect(fake.comments).toHaveLength(1)
+
+    // What is said about the pull request still comes from its own commit.
+    await queueNotice(build.id)
+    await runNext({ github: fake.github })
+    expect(fake.comments[1]?.body).toContain(`/builds/${build.number}`)
+    expect(fake.comments[1]?.body).not.toContain(`/builds/${queued.number})`)
+  })
+
   it('lists the sites uploaded for the head commit, and is rewritten when one is uploaded later', async () => {
     const { project, build } = await reviewableBuild(5, 'abcdef012345')
     await t.db
@@ -277,6 +300,38 @@ describe('notifyGit', () => {
     expect(fake.checks[1]?.input.existingId).toBe('9001')
     expect(fake.checks[1]?.input.report.conclusion).toBe('success')
     expect(fake.comments[1]?.existing).toBe('7001')
+  })
+
+  it('keeps the check run it created when the comment fails, so a retry updates that one', async () => {
+    const { build } = await linkedBuild(5)
+    await completeBuild(t.db, build, { conclusion: 'no_changes', approval: 'none' })
+    const fake = recordingGithub()
+    const job = await nextJob()
+    const github = {
+      ...fake.github,
+      upsertComment: failing(new GithubApiError(502, 'bad gateway')).upsertComment,
+    }
+    await expect(notifyGit({ db: t.db, github, publicOrigin }, job)).rejects.toThrow('bad gateway')
+    await notifyGit({ db: t.db, github: fake.github, publicOrigin }, job)
+    expect(fake.checks.map((c) => c.input.existingId)).toEqual([undefined, '9001'])
+  })
+
+  it('steps aside while another job of the project is reporting', async () => {
+    const { build } = await linkedBuild(null)
+    await completeBuild(t.db, build, { conclusion: 'no_changes', approval: 'none' })
+    const fake = recordingGithub()
+    const job = await nextJob()
+    const during: notifyGit.Result[] = []
+    const github = {
+      ...fake.github,
+      upsertCheckRun: async (...args: Parameters<typeof fake.github.upsertCheckRun>) => {
+        during.push(await notifyGit({ db: t.db, github: fake.github, publicOrigin }, job))
+        return fake.github.upsertCheckRun(...args)
+      },
+    }
+    expect(await notifyGit({ db: t.db, github, publicOrigin }, job)).toEqual({ status: 'notified' })
+    expect(during).toEqual([{ status: 'busy' }])
+    expect(fake.checks).toHaveLength(1)
   })
 
   it('passes a flaky-only change when flaky screenshots do not block merges (workspace default, project override)', async () => {

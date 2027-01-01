@@ -190,10 +190,47 @@ describe('ProfilePage', () => {
     await page.getByRole('button', { name: 'Remove GitHub' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
     await expect.element(page.getByText(/You can't unlink your only account/).first()).toBeVisible()
-    expect(calls.find((c) => c.path.endsWith('unlink-account'))?.body).toEqual({
-      providerId: 'github',
-      accountId: '42',
+    // The account's own ID: the server doesn't know the provider's.
+    expect(calls.find((c) => c.path.endsWith('unlink-account'))?.body).toEqual({ accountId: 'a2' })
+  })
+
+  it('says to sign in again when the sign-in is too old to remove an account', async () => {
+    fakeFetch({
+      ...signedIn,
+      'GET /api/auth/list-accounts': [
+        { id: 'a2', providerId: 'github', accountId: '42', updatedAt: new Date().toISOString() },
+      ],
+      'GET /api/auth/list-sessions': sessions,
+      'POST /api/auth/unlink-account': () =>
+        json({ code: 'SESSION_NOT_FRESH', message: 'Session is not fresh' }, 403),
     })
+    await renderPage(<ProfilePage />)
+    await page.getByRole('button', { name: 'Remove GitHub' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
+    await expect
+      .element(page.getByRole('alert').getByText(/Sign out and in again, then remove the account/))
+      .toBeVisible()
+  })
+
+  it("explains a sign-in that covers one workspace, and offers nothing it can't do", async () => {
+    fakeFetch({
+      ...signedIn,
+      'GET /api/auth/list-sessions': () =>
+        json(
+          { code: 'WORKSPACE_SESSION', message: 'To manage your account, sign in another way.' },
+          403,
+        ),
+    })
+    await renderPage(<ProfilePage />)
+    await expect.element(page.getByText(/through a workspace's single sign-on/)).toBeVisible()
+    await expect
+      .element(page.getByRole('textbox', { name: 'Email' }))
+      .toHaveAttribute('readonly', '')
+    await expect.element(page.getByRole('textbox', { name: 'Display name' })).toBeEnabled()
+    for (const name of ['Signed in with', 'Password', 'Sessions']) {
+      expect(page.getByRole('heading', { name }).elements()).toHaveLength(0)
+    }
+    expect(page.getByRole('button', { name: 'Change password' }).elements()).toHaveLength(0)
   })
 
   it('saves a changed display name with its ✓, with a Name saved toast', async () => {

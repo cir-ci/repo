@@ -20,10 +20,10 @@ const list = (over: { canManage?: boolean; integrations?: ReturnType<typeof item
   },
 })
 
-const show = () =>
+const show = (search = '') =>
   renderPage(<IntegrationsPage />, {
     route: '/workspaces/$workspace/settings/integrations',
-    url: '/workspaces/acme/settings/integrations',
+    url: `/workspaces/acme/settings/integrations${search}`,
     otherRoutes: ['/workspaces/$workspace/settings/members'],
   })
 
@@ -56,6 +56,30 @@ describe('IntegrationsPage', () => {
     expect(page.getByRole('region', { name: 'Design tools' }).elements()).toHaveLength(0)
     // Providers have a mark, not read aloud.
     expect(document.querySelector('[data-kind="github"] svg')).not.toBeNull()
+  })
+
+  it('says how many webhooks are still to change', async () => {
+    await page.viewport(1000, 800)
+    fakeApi({
+      [`GET ${LIST}`]: list({
+        integrations: [
+          item({ kind: 'gitlab', name: 'acme', projectCount: 3, webhooksToChange: 2 }),
+          item({ kind: 'bitbucket', name: 'acme-bb', projectCount: 1 }),
+        ],
+      }),
+    })
+    await show()
+    await expect.element(page.getByText('acme · 3 projects · 2 webhooks to change')).toBeVisible()
+    await expect.element(page.getByText('acme-bb · 1 project', { exact: true })).toBeVisible()
+  })
+
+  it('says why an installation was refused, and what to do', async () => {
+    await page.viewport(1000, 800)
+    fakeApi({ [`GET ${LIST}`]: list() })
+    await show('?connect=denied&kind=github&reason=not-administrator')
+    const note = page.getByRole('alert')
+    await expect.element(note.getByText(/Link your GitHub account on your profile/)).toBeVisible()
+    expect(page.getByText(/canceled/).elements()).toHaveLength(0)
   })
 
   it('says so when nothing was added', async () => {

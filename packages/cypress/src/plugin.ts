@@ -1,19 +1,20 @@
-import { readFile, rm } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 import {
   type CirciOptions,
+  cleanCaptures,
   errorLine,
   shardFromEnv,
   type upload,
   uploadCaptures,
   writeCapture,
 } from '@circi/cli'
-import { capturePath, DEFAULT_DIR, toolDir } from '@circi/cli/names'
+import { capturePath, claimCapture, DEFAULT_DIR, ignoresCase, toolDir } from '@circi/cli/names'
 
 export namespace circi {
   /** `name` defaults to `cypress`; give each browser project its own (`cypress-chrome`). */
-  export interface Options extends CirciOptions.Common {
+  export interface Options extends CirciOptions.TestRun {
     /**
      * Empty this plugin's own folder, `<dir>/cypress`, when a run starts, so a build holds only
      * this run's screenshots. Other tools' folders under `dir` are never touched. Default true.
@@ -43,6 +44,8 @@ namespace CypressNode {
   export interface RunResults {
     /** `failed` when Cypress could not run at all (a failed run result has no `runs`). */
     status?: string
+    totalFailed?: number
+    /** One per spec; `error` when the spec itself broke (it didn't compile, the browser crashed). */
     runs?: unknown
   }
   export interface Spec {
@@ -65,6 +68,17 @@ namespace CypressNode {
     viewportWidth?: number
     viewportHeight?: number
   }
+}
+
+/** Whether a finished run has a failed test, or a spec that broke before it could run its tests. */
+function hasFailures(results: CypressNode.RunResults): boolean {
+  if ((results.totalFailed ?? 0) > 0) return true
+  return (
+    Array.isArray(results.runs) &&
+    results.runs.some(
+      (run: unknown) => typeof run === 'object' && run !== null && 'error' in run && !!run.error,
+    )
+  )
 }
 
 /** Where this plugin keeps its screenshots under the shared `dir`: one folder per tool. */
@@ -94,12 +108,20 @@ export function circi(options: circi.Options = {}) {
     let browser: string | undefined
     let spec: string | undefined
     let taken = 0
+    let startedAt: number | undefined
+    let clash: unknown
+    const names = new Map<string, string>()
 
     on('before:run', async (details) => {
+      // A wrong CIRCI_SHARD stops the run before its tests, not after them.
+      if (!options.shard) shardFromEnv(env)
       browser = details.browser?.name
       taken = 0
+      startedAt = Date.now()
+      names.clear()
+      clash = undefined
       // A run uploads only its own captures, and only this tool's folder is ever emptied.
-      if (options.clean ?? true) await rm(dir, { recursive: true, force: true })
+      if (options.clean ?? true) cleanCaptures(dir)
     })
 
     // `specName` is a base name: `admin/home.cy.ts` and `public/home.cy.ts` would share it.
@@ -118,6 +140,13 @@ export function circi(options: circi.Options = {}) {
         // A name with nothing usable in it (`'!!'`) skips this screenshot, not the test.
         log(`[circi] skipped screenshot "${details.name}": ${errorLine(err)}`)
         return {}
+      }
+      try {
+        claimCapture(names, file.replaceAll('\\', '/'), details.name, ignoresCase(process.platform))
+      } catch (err) {
+        // Thrown here it is about this screenshot; `after:run` makes sure that the run fails.
+        clash ??= err
+        throw err
       }
       const viewport =
         details.viewport ??
@@ -148,12 +177,16 @@ export function circi(options: circi.Options = {}) {
         strict: options.strict,
         strictExitCode: 1,
         shard: options.shard ?? shardFromEnv(env),
+        testRun: clash || hasFailures(results) ? 'failed' : 'passed',
+        uploadOnFailure: options.uploadOnFailure,
+        startedAt,
         isEmpty: () => Promise.resolve(taken === 0),
         cwd: root,
         env,
         log,
         uploadImpl: options.uploadImpl,
       })
+      if (clash) throw clash
       // Cypress turns a throw in `after:run` into a non-zero exit code.
       if (exitCode !== 0) throw new Error(`[circi] exit code ${exitCode}`)
     })

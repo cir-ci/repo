@@ -74,13 +74,21 @@ describe('project appearance', () => {
 
 describe('General settings patches, one per section', () => {
   it('converts the threshold percentage to a share, in the Comparison patch', () => {
-    expect(comparisonPatch({ diffThresholdPercent: '2.5', retentionDays: '90' })).toEqual({
+    const saved = { diffThresholdPercent: '0.1', retentionDays: '30' }
+    expect(comparisonPatch({ diffThresholdPercent: '2.5', retentionDays: '90' }, saved)).toEqual({
       diffThreshold: 0.025,
       retentionDays: 90,
     })
+    expect(comparisonPatch({ ...saved, retentionDays: '90' }, saved)).toEqual({ retentionDays: 90 })
   })
   it('sends the Merge gate fields only, inheriting the flaky setting as null', () => {
-    expect(mergeGatePatch({ autoApprove: true, blockMerge: false, flaky: 'inherit' })).toEqual({
+    const saved = { autoApprove: false, blockMerge: true, flaky: 'on' } as const
+    expect(mergeGatePatch({ ...saved, blockMerge: false }, saved)).toEqual({
+      blockMergeOnChanges: false,
+    })
+    expect(
+      mergeGatePatch({ autoApprove: true, blockMerge: false, flaky: 'inherit' }, saved),
+    ).toEqual({
       autoApproveDefaultBranch: true,
       blockMergeOnChanges: false,
       flakyBlocksMerge: null,

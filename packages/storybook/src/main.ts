@@ -89,7 +89,7 @@ program
   .option('--delay <ms>', 'wait after a story has rendered (default: 0)')
   .option('--story-timeout <seconds>', 'how long a story may take to render (default: 30)')
   .option('--wait', 'wait for the result and exit 1 when changes need review')
-  .option('--strict', 'exit 2 if the upload fails')
+  .option('--strict', 'exit 2 if the upload fails, also without --wait')
   .option(
     '--shard <n/total>',
     'screenshot and upload shard n of total (e.g. 2/4) of one parallel build',
@@ -107,13 +107,15 @@ Flags override them. A story's own settings are parameters.circi (skip, viewport
 Environment:
   CIRCI_TOKEN    project CI token
   CIRCI_API_URL  CirCI address, e.g. https://ci.acme.io
-  Without both, the screenshots are written and not uploaded.
+  Without both, the screenshots are written and not uploaded; on CI, --wait then exits 2,
+  except in runs that get no secrets: a fork's pull request, Dependabot,
+  or inside a GitHub fork.
 
 Exit codes:
   0  done; with --wait also: the build passed (or the git host's check is the gate)
   1  with --wait: visual changes need review and this job is the gate
   2  a story couldn't be screenshotted (nothing is uploaded), bad flags or setup, or
-     the upload failed with --strict`,
+     the upload failed with --strict or --wait`,
   )
   .action(async (dir: string | undefined, flags: Flags) => {
     const shard = flags.shard ? shardFlag(flags.shard, flags.nonce) : undefined

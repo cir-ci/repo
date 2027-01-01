@@ -1,7 +1,7 @@
 import { createToastManager, TOAST_ERROR_MS, type ToastTone } from '@circi/ui'
 import { create } from 'zustand'
 
-import { HttpError } from '#lib/http.ts'
+import { HttpError, isOffline, OFFLINE } from '#lib/http.ts'
 
 /** How long a toast with Undo stays. The server keeps the undo for longer (30 seconds). */
 export const UNDO_MS = 6000
@@ -77,7 +77,8 @@ export const useToastStore = create<ToastStore.State & ToastStore.Actions>()((se
       get().show({ message: 'Undone' })
     } catch (error) {
       // A refusal carries its reason (409: "Someone changed this review since…").
-      const reason = error instanceof HttpError && error.status < 500 ? error.message : undefined
+      const refused = error instanceof HttpError && error.status < 500 ? error.message : undefined
+      const reason = isOffline(error) ? OFFLINE : refused
       get().show({ message: reason ?? failed ?? "Couldn't undo that", tone: 'error' })
     }
   },

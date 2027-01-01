@@ -307,6 +307,7 @@ export type CommandIgnoredReason =
   | 'nothing_to_review'
   | 'unreadable'
   | 'conflict'
+  | 'upload_incomplete'
   | 'error'
 
 /** The one short reply for a command that applied to nothing. */
@@ -325,12 +326,18 @@ export function ignoredReply(
       return `Nothing to ${command}: the only changes couldn't be read. Upload again with valid PNGs.`
     case 'conflict':
       return `The build changed while handling \`/circi ${command}\`. Try again.`
+    case 'upload_incomplete':
+      return `Nothing to ${command}: the latest build's upload never finished, so some of its screenshots are missing. Run the CI job again to upload them.`
     case 'error':
       return `Couldn't ${command} the latest build. Try again, or use the dashboard.`
     default:
       return "There's no CirCI build for this pull request yet. Reply again once your tests have uploaded screenshots."
   }
 }
+
+/** What `/circi rerun` says when someone had already decided the builds. */
+export const RERUN_UNDECIDED_REPLY =
+  "Comparing the latest builds again. The decision on them no longer counts, so they need a new one. If this pull request is in a merge queue, add it to the queue again after that: approving alone doesn't turn the queue's check green."
 
 /** `/circi approve` and friends, from a comment's text; the first matching line wins. */
 export function parseCommand(body: string): 'approve' | 'reject' | 'rerun' | undefined {

@@ -1,4 +1,9 @@
-import { ValidationError, WORKSPACE_PICTURE_MAX_BYTES, workspacePictureSha } from '@circi/core'
+import {
+  ValidationError,
+  WORKSPACE_PICTURE_MAX_BYTES,
+  workspacePictureKey,
+  workspacePictureSha,
+} from '@circi/core'
 import { getWorkspacePicture } from '@circi/db/queries'
 import * as schema from '@circi/db/schema'
 import { createTestDb, seedWorkspace } from '@circi/db/testing'
@@ -40,12 +45,26 @@ describe('storeWorkspacePicture', () => {
     const { workspace } = await seedWorkspace(t.db)
     await setLogo(workspace.id, stored.logo)
     const picture = await getWorkspacePicture(t.db, workspace.id)
-    expect(picture).toMatchObject({ sha256: stored.sha256, contentType: 'image/png' })
+    expect(picture).toMatchObject({ sha256: stored.sha256, size: stored.size })
     const chunks: Buffer[] = []
     for await (const chunk of await storage.get(picture?.storageKey ?? '')) {
       chunks.push(Buffer.from(chunk))
     }
     expect(await readPngInfo(Buffer.concat(chunks))).toEqual({ width: 256, height: 256 })
+  })
+
+  it('finds the picture even when a hosted site already holds the same bytes', async () => {
+    const bytes = await image('png', '#112233')
+    const { sha256 } = await storeWorkspacePicture(t.db, storage, { bytes })
+    await t.db
+      .update(schema.files)
+      .set({ width: null, height: null })
+      .where(eq(schema.files.sha256, sha256))
+    const { workspace } = await seedWorkspace(t.db)
+    await setLogo(workspace.id, workspacePictureKey(sha256))
+    expect(await getWorkspacePicture(t.db, workspace.id)).toBeUndefined()
+    await storeWorkspacePicture(t.db, storage, { bytes })
+    expect(await getWorkspacePicture(t.db, workspace.id)).toMatchObject({ sha256 })
   })
 
   it('stores the same picture once', async () => {

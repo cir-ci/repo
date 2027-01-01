@@ -1,6 +1,5 @@
 import type { Instance, Integration } from '@circi/api'
 import { signState, verifyState } from '@circi/core/node'
-import { isInstanceAdmin } from '@circi/db/queries'
 import {
   buildGithubManifest,
   convertGithubManifestCode,
@@ -70,7 +69,7 @@ export const dashboardGithubAppRoutes: FastifyPluginAsync<Deps.Dashboard> = asyn
     const problem = publicUrlProblem(deps.publicOrigin)
     const payload: Instance.GithubApp = {
       source,
-      canManage: await isInstanceAdmin(deps.db, currentUser(req).id),
+      canManage: currentUser(req).instanceAdmin,
       appId: stored?.appId ?? deps.integrations?.config.github?.appId ?? null,
       slug: stored?.slug ?? resolved?.slug ?? null,
       htmlUrl: stored?.htmlUrl ?? resolved?.htmlUrl ?? null,
@@ -83,8 +82,7 @@ export const dashboardGithubAppRoutes: FastifyPluginAsync<Deps.Dashboard> = asyn
 
   app.post('/instance/github-app/manifest', async (req, reply) => {
     const user = currentUser(req)
-    if (!(await isInstanceAdmin(deps.db, user.id)))
-      return reply.code(403).send({ error: adminOnly })
+    if (!user.instanceAdmin) return reply.code(403).send({ error: adminOnly })
     const ctx = integrationContext(deps)
     if (!ctx) return reply.code(400).send({ error: "This instance can't store credentials" })
     if (githubAppSource(deps) === 'env') {
@@ -125,7 +123,7 @@ export const dashboardGithubAppRoutes: FastifyPluginAsync<Deps.Dashboard> = asyn
     if (claims.userId !== user.id) {
       return reply.code(400).send({ error: 'This setup was started by someone else' })
     }
-    if (!(await isInstanceAdmin(deps.db, user.id))) {
+    if (!user.instanceAdmin) {
       return reply.code(403).send({ error: adminOnly })
     }
     if (githubAppSource(deps) === 'env') {

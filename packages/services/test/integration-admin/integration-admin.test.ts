@@ -78,6 +78,7 @@ describe('connectIntegration', () => {
     const { workspace, owner } = await seedWorkspace(t.db)
     const id = await connectIntegration(t.db, {
       workspaceId: workspace.id,
+      instanceAdmin: false,
       userId: owner.id,
       definition: fakeDefinition(),
       connected: connected('a1'),
@@ -92,7 +93,13 @@ describe('connectIntegration', () => {
 
   it('replaces the credentials of the same account when asked to, and clears nothing else', async () => {
     const { workspace, owner } = await seedWorkspace(t.db)
-    const base = { workspaceId: workspace.id, userId: owner.id, definition: fakeDefinition(), ctx }
+    const base = {
+      workspaceId: workspace.id,
+      instanceAdmin: false,
+      userId: owner.id,
+      definition: fakeDefinition(),
+      ctx,
+    }
     const first = await connectIntegration(t.db, {
       ...base,
       connected: connected('a1'),
@@ -114,6 +121,7 @@ describe('connectIntegration', () => {
     const definition = fakeDefinition({ exclusive: { account: true } })
     const input = (w: typeof one) => ({
       workspaceId: w.workspace.id,
+      instanceAdmin: false,
       userId: w.owner.id,
       definition,
       connected: connected('shared'),

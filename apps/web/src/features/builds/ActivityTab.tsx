@@ -11,7 +11,7 @@ import styles from './Discussion.module.css'
 /** What happened to the build, oldest first: uploads, checks, requests, reviews and comments. */
 export function ActivityTab({ workspace, project, number, onOpenComment }: ActivityTab.Props) {
   const { data, error, isPending } = useQuery(activityQuery(workspace, project, number))
-  if (error) return <Banner tone="danger">{error.message}</Banner>
+  if (error && !data) return <Banner tone="danger">{error.message}</Banner>
   if (isPending) {
     return (
       <Text tone="secondary" role="status">

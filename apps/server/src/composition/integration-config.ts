@@ -13,11 +13,12 @@ const built = new WeakMap<object, IntegrationDefinition.InstanceConfig>()
  * of a new integration here, next to its `Config` entry.
  */
 export function integrationConfig(
-  config: Pick<Config, 'slack' | 'github'>,
+  config: Pick<Config, 'slack' | 'github'> & Partial<Pick<Config, 'webhookAllowPrivate'>>,
 ): IntegrationDefinition.InstanceConfig {
   const known = built.get(config)
   if (known) return known
   const out: IntegrationDefinition.InstanceConfig = {}
+  if (config.webhookAllowPrivate) out.allowPrivateAddresses = true
   if (config.slack) {
     const { clientId, clientSecret, apiUrl } = config.slack
     out.slack = { clientId, clientSecret, apiUrl }

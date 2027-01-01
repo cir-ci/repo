@@ -23,6 +23,8 @@ type Deps = startWorker.Deps
 interface Outcome {
   result?: object
   message?: string
+  /** The job couldn't start yet: run it again after this long, without counting an attempt. */
+  deferMs?: number
 }
 
 /** One job kind: the adapter call, the log fields and the three log lines (done, will retry, gave up). */
@@ -32,7 +34,9 @@ interface Handler {
   done: string
   retry: string
   failed: string
-  /** After the last attempt failed. */
+  /** Keep retrying for over an hour while what it needs is down (`isOutage`), not just the usual attempts. */
+  outlastsOutages?: true
+  /** After the last attempt failed. The caller logs what it throws. */
   onGiveUp?(deps: Deps, job: Job, message: string): Promise<void>
 }
 
@@ -58,9 +62,10 @@ const build: Handler = {
   done: 'build processed',
   retry: 'build processing failed, will retry',
   failed: 'build processing failed for good',
+  outlastsOutages: true,
   async onGiveUp(deps, job, message) {
     const buildId = buildIdOf(job)
-    if (buildId) await failBuild(deps.db, buildId, message).catch(() => {})
+    if (buildId) await failBuild(deps.db, buildId, message, ['processing'])
   },
 }
 
@@ -101,16 +106,17 @@ const gitNotify: Handler = {
             kindLabel: (kind: string) => (isSiteKindId(kind) ? KINDS[kind].label : kind),
           }
         : undefined
-    return {
-      result: await notifyGit(
-        { db, context, github, providers, publicOrigin, authSecret, sites },
-        job,
-      ),
-    }
+    const result = await notifyGit(
+      { db, context, github, providers, publicOrigin, authSecret, sites },
+      job,
+    )
+    // Spread out, so the waiting jobs of one busy project don't all come back at once.
+    return result.status === 'busy' ? { deferMs: 1_000 + Math.random() * 2_000 } : { result }
   },
   done: 'git host notified',
   retry: 'could not notify the git host, will retry',
   failed: 'could not notify the git host',
+  outlastsOutages: true,
 }
 
 const email: Handler = {
@@ -172,7 +178,7 @@ const siteArtifact: Handler = {
   retry: 'could not fetch a site artifact, will retry',
   failed: 'could not fetch a site artifact',
   async onGiveUp(deps, job, message) {
-    await noteSiteArtifactGiveUp(deps.db, job, message).catch(() => {})
+    await noteSiteArtifactGiveUp(deps.db, job, message)
   },
 }
 

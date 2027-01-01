@@ -1,13 +1,15 @@
 import type { Build, Flaky, Review, ReviewState } from '@circi/api'
-import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
+import { queryOptions } from '@tanstack/react-query'
 
-import { withBuildDecision, withSnapshotDecisions } from '#features/builds/api/optimistic.ts'
+import { withSnapshotDecisions } from '#features/builds/api/optimistic.ts'
 import { projectPath } from '#lib/api-paths.ts'
 import { signedFileQuery } from '#lib/file-signatures.ts'
 import { getJson, post } from '#lib/http.ts'
+import { reviewChanged } from '#lib/live-keys.ts'
 import { livePoll } from '#lib/live.ts'
-import { applyPatches, patchOf, rollback } from '#lib/optimistic.ts'
-import { invalidateAll, keys } from '#lib/query-keys.ts'
+import { patchOf } from '#lib/optimistic.ts'
+import { keys } from '#lib/query-keys.ts'
+import { useChange } from '#lib/use-change.ts'
 
 /** Builds still being uploaded or processed; their pages poll until they finish. */
 export const isActive = (status: string) =>
@@ -37,22 +39,34 @@ export const filePath = (sha256: string) => `/api/files/${sha256}`
 /** A file's address for the dashboard's own pages: signed when the server sent a signature for it. */
 export const fileUrl = (sha256: string) => `${filePath(sha256)}${signedFileQuery(sha256)}`
 
-/** A decision on a build; rejecting carries the reason the author will read. */
-export interface Decision {
-  state: ReviewState
-  reason?: string
-}
-
 /** A decision on some snapshots of a build; rejecting carries the reason the author will read. */
 export interface SnapshotDecision {
   snapshotNames: string[]
   decision: ReviewState
   reason?: string
+  /** What the toast says once it is saved ("Approved home"). */
+  message: string
+}
+
+/** The queue of one project's decisions: they reach the server in the order they were made. */
+export const decisionQueue = (workspace: string, project: string) =>
+  `review:${workspace}/${project}`
+
+/**
+ * The end of a toast about a decision that builds of the default branch had taken over: they keep
+ * it, because the change is already merged. Empty when there are none.
+ */
+export function keptNote({ keptOnDefaultBranch: kept = [] }: Review.Decided): string {
+  if (kept.length === 0) return ''
+  if (kept.length === 1) return `. Build #${kept[0]} on the default branch stays as it is`
+  const builds = kept.length === 2 ? `Builds #${kept[0]} and #${kept[1]}` : `${kept.length} builds`
+  return `. ${builds} on the default branch stay as they are`
 }
 
 /**
- * Approve or reject snapshots of a build. The build's own status follows from the decisions, so
- * afterwards everything that shows it is refetched, as for `useReviewBuild`.
+ * Approve or reject snapshots of a build. The page shows the decision at once, and so the build's
+ * own status, which follows from all of them; a refusal puts the screenshots back. Decisions can
+ * be made faster than the server answers: they queue, and each has its own toast with Undo.
  */
 export function useReviewSnapshots(
   workspace: string,
@@ -61,59 +75,27 @@ export function useReviewSnapshots(
   /** Who decides, shown on the screenshots until the server answers. */
   me: { id: string; name: string } | null = null,
 ) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    meta: { what: 'review the screenshots' },
-    mutationFn: ({ snapshotNames, decision, reason }: SnapshotDecision) =>
+  return useChange({
+    what: 'review the screenshots',
+    send: ({ snapshotNames, decision, reason }: SnapshotDecision) =>
       post<Review.Decided>(
         projectPath(workspace, project, 'builds', number, 'snapshots', 'review'),
         reason ? { snapshotNames, decision, reason } : { snapshotNames, decision },
       ),
-    // The page shows the decision at once; a refusal puts the screenshots back.
-    onMutate: ({ snapshotNames, decision, reason }) =>
-      applyPatches(queryClient, [
-        patchOf<Build.Detail>(keys.build(workspace, project, number), (d) =>
-          withSnapshotDecisions(d, snapshotNames, decision, reason ?? null, me, new Date()),
-        ),
-      ]),
-    onError: (_error, _vars, snapshot) => rollback(queryClient, snapshot),
-    onSettled: () =>
-      invalidateAll(
-        queryClient,
-        keys.build(workspace, project, number),
-        keys.project(workspace, project),
-        keys.projects(),
-        keys.triage(workspace, project),
+    patches: ({ snapshotNames, decision, reason }) => [
+      patchOf<Build.Detail>(keys.build(workspace, project, number), (d) =>
+        withSnapshotDecisions(d, snapshotNames, decision, reason ?? null, me, new Date()),
       ),
-  })
-}
-
-/**
- * Approve or reject a build's changes. Afterwards everything that shows the build's state is
- * refetched: its page, the project's builds list and the projects overview.
- */
-export function useReviewBuild(workspace: string, project: string, number: number) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    meta: { what: 'review the build' },
-    mutationFn: ({ state, reason }: Decision) =>
-      post<Review.Decided>(
-        projectPath(workspace, project, 'builds', number, 'review'),
-        reason ? { state, reason } : { state },
-      ),
-    onMutate: ({ state }) =>
-      applyPatches(queryClient, [
-        patchOf<Build.Detail>(keys.build(workspace, project, number), (d) =>
-          withBuildDecision(d, state),
-        ),
-      ]),
-    onError: (_error, _vars, snapshot) => rollback(queryClient, snapshot),
-    onSettled: () =>
-      invalidateAll(
-        queryClient,
-        keys.build(workspace, project, number),
-        keys.project(workspace, project),
-        keys.projects(),
-      ),
+    ],
+    refresh: () => [...reviewChanged(workspace, project, number), keys.projects()],
+    said: (answer, { message }) => ({
+      // No token: the decision changed nothing (everything was decided that way already).
+      message:
+        answer.undo || keptNote(answer) ? `${message}${keptNote(answer)}` : 'Nothing to change',
+      undo: answer.undo,
+      scope: { workspace, project },
+      undoFailed: `Couldn't undo: ${message.toLowerCase()}`,
+    }),
+    queue: () => decisionQueue(workspace, project),
   })
 }

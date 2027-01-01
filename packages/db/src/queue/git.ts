@@ -1,4 +1,5 @@
-import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
+import { MERGE_QUEUE_BRANCH_PREFIX } from '@circi/core'
+import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
 
 import { getGitMapping, type GitKinds, type GitLink } from '#queries/git-links.ts'
 import {
@@ -6,6 +7,7 @@ import {
   builds,
   integrationProjects,
   integrations,
+  jobs,
   workspace,
   prComments,
   projects,
@@ -166,6 +168,14 @@ export async function getGitTarget(
   }
 }
 
+/** What a check shows of its build, as one comparable value (`build_checks.reported_state`). */
+export const buildStateKey = (
+  build: Pick<Build, 'status' | 'conclusion' | 'reviewStatus'>,
+): string => `${build.status}:${build.conclusion ?? '-'}:${build.reviewStatus}`
+
+/** `buildStateKey` of the `builds` row, in SQL. */
+const buildStateSql = sql`${builds.status} || ':' || coalesce(${builds.conclusion}, '-') || ':' || ${builds.reviewStatus}`
+
 /**
  * Queues a "tell the git host" job when the build's project is linked to a repository. Call it
  * inside the transaction that changed the build. One job per distinct state, so a change that
@@ -183,7 +193,7 @@ export async function queueGitNotify(
   await enqueueJob(db, {
     queue: GIT_NOTIFY_QUEUE,
     payload: { buildId: build.id },
-    dedupeKey: `git-notify:${build.id}:${build.status}:${build.conclusion ?? '-'}:${build.reviewStatus}${variant ? `:${variant}` : ''}`,
+    dedupeKey: `git-notify:${build.id}:${buildStateKey(build)}${variant ? `:${variant}` : ''}`,
   })
 }
 
@@ -221,6 +231,106 @@ export async function queueGitNotifyForCommit(
   }
 }
 
+/** The variant of a job `listStaleChecks` led to; its dedupe key ends with it. */
+export const STALE_CHECK_VARIANT = 'sweep'
+
+/** How many of a project's newest builds the sweep looks at, and how old they may be. */
+const STALE_CHECK_BUILDS = 200
+const STALE_CHECK_DAYS = 7
+
+/**
+ * Builds whose check on the git host doesn't show their current state, and that no job is about to
+ * update: every attempt failed (a long outage of the host), so nothing else would correct a check a
+ * merge waits for. Only recent builds of projects with a working connection, and only builds from
+ * after the repository was connected.
+ *
+ * Checks reported by a release that didn't record the state (`reported_state` is null) are left
+ * alone. A build the sweep queued before and that is still behind waits longer each time (15
+ * minutes, doubling), so one the host always refuses costs a few calls, not one every pass.
+ */
+export async function listStaleChecks(
+  db: Database,
+  kinds: GitKinds,
+  options: { now?: Date; limit?: number } = {},
+): Promise<Build[]> {
+  if (kinds.length === 0) return []
+  const now = options.now ?? new Date()
+  const linked = await db
+    .select({
+      projectId: projects.id,
+      newest: projects.buildCounter,
+      since: sql<string>`min(${integrationProjects.createdAt})`,
+    })
+    .from(projects)
+    .innerJoin(integrationProjects, eq(integrationProjects.projectId, projects.id))
+    .innerJoin(integrations, eq(integrations.id, integrationProjects.integrationId))
+    .where(
+      and(
+        inArray(integrations.kind, [...kinds]),
+        eq(integrations.needsAttention, false),
+        workspaceIsLive(projects.workspaceId),
+      ),
+    )
+    .groupBy(projects.id)
+  const stale: Build[] = []
+  for (const { projectId, newest, since } of linked) {
+    // eslint-disable-next-line no-await-in-loop -- one indexed read per project, never every build
+    const rows = await db
+      .select({ build: builds })
+      .from(builds)
+      .leftJoin(buildChecks, eq(buildChecks.buildId, builds.id))
+      .where(
+        and(
+          eq(builds.projectId, projectId),
+          gte(builds.number, newest - STALE_CHECK_BUILDS + 1),
+          gte(builds.createdAt, new Date(now.getTime() - STALE_CHECK_DAYS * 86_400_000)),
+          inArray(builds.status, ['processing', 'complete', 'error']),
+          or(
+            and(
+              isNull(buildChecks.buildId),
+              sql`coalesce(${builds.finalizedAt}, ${builds.createdAt}) > ${since}::timestamptz`,
+            ),
+            // Null (not recorded) compares as unknown, so it is left out.
+            ne(buildChecks.reportedState, buildStateSql),
+          ),
+        ),
+      )
+      .orderBy(desc(builds.number))
+    stale.push(...rows.map((r) => r.build))
+  }
+  if (stale.length === 0) return []
+  const buildIdOf = sql<string>`${jobs.payload} ->> 'buildId'`
+  const attempts = await db
+    .select({
+      buildId: buildIdOf,
+      active: sql<boolean>`bool_or(${jobs.status} in ('pending', 'running'))`,
+      sweeps: sql<number>`(count(*) filter (where ${jobs.dedupeKey} like ${`%:${STALE_CHECK_VARIANT}`}))::int`,
+      last: sql<string | null>`max(${jobs.finishedAt})`,
+    })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.queue, GIT_NOTIFY_QUEUE),
+        inArray(
+          buildIdOf,
+          stale.map((b) => b.id),
+        ),
+      ),
+    )
+    .groupBy(buildIdOf)
+  const tried = new Map(attempts.map((a) => [a.buildId, a]))
+  return stale
+    .filter((build) => {
+      const jobsOf = tried.get(build.id)
+      if (!jobsOf) return true
+      if (jobsOf.active) return false
+      if (jobsOf.sweeps === 0 || jobsOf.last === null) return true
+      const waitMs = 15 * 60_000 * 2 ** (jobsOf.sweeps - 1)
+      return new Date(jobsOf.last).getTime() + waitMs <= now.getTime()
+    })
+    .slice(0, options.limit ?? 100)
+}
+
 export async function getCheckRunId(db: Database, buildId: string): Promise<string | undefined> {
   const [row] = await db.select().from(buildChecks).where(eq(buildChecks.buildId, buildId))
   return row?.checkRunId
@@ -230,11 +340,13 @@ export async function setCheckRunId(
   db: Database,
   buildId: string,
   checkRunId: string,
+  /** The state the check now shows (`buildStateKey`). */
+  reportedState: string | null = null,
 ): Promise<void> {
   await db
     .insert(buildChecks)
-    .values({ buildId, checkRunId })
-    .onConflictDoUpdate({ target: buildChecks.buildId, set: { checkRunId } })
+    .values({ buildId, checkRunId, reportedState })
+    .onConflictDoUpdate({ target: buildChecks.buildId, set: { checkRunId, reportedState } })
 }
 
 export async function getPrCommentId(
@@ -271,6 +383,11 @@ export async function claimDelivery(db: Database, deliveryId: string): Promise<b
   return rows.length > 0
 }
 
+/** Forgets a claimed delivery, so the host can send it again. */
+export async function releaseDelivery(db: Database, deliveryId: string): Promise<void> {
+  await db.delete(providerDeliveries).where(eq(providerDeliveries.deliveryId, deliveryId))
+}
+
 /** The build a check run belongs to, with its project (for who may review it). */
 export async function findBuildByCheckRun(
   db: Database,
@@ -284,29 +401,31 @@ export async function findBuildByCheckRun(
   return row?.build
 }
 
-/** The builds of a pull request's newest commit (one per build name), newest first. */
+/**
+ * The builds of a pull request's newest commit (one per build name), newest first. Builds of a
+ * merge queue don't count: they have the pull request's number, but not a commit of it.
+ */
 export async function latestBuildsForPr(
   db: Database,
   projectId: string,
   prNumber: number,
 ): Promise<Build[]> {
+  const ofPullRequest = and(
+    eq(builds.projectId, projectId),
+    eq(builds.prNumber, prNumber),
+    sql`starts_with(${builds.branch}, ${MERGE_QUEUE_BRANCH_PREFIX}) is not true`,
+  )
   const [newest] = await db
     .select()
     .from(builds)
-    .where(and(eq(builds.projectId, projectId), eq(builds.prNumber, prNumber)))
+    .where(ofPullRequest)
     .orderBy(desc(builds.number))
     .limit(1)
   if (!newest) return []
   return db
     .select()
     .from(builds)
-    .where(
-      and(
-        eq(builds.projectId, projectId),
-        eq(builds.prNumber, prNumber),
-        eq(builds.commitSha, newest.commitSha),
-      ),
-    )
+    .where(and(ofPullRequest, eq(builds.commitSha, newest.commitSha)))
     .orderBy(desc(builds.number))
 }
 
@@ -328,19 +447,23 @@ export namespace findGitProjects {
     externalId: string
     /** The connection's sealed credentials, to answer on the pull request. */
     encryptedCredentials: string | null
+    /** The host reports about this repository through the integration's own webhook address. */
+    hasOwnWebhook: boolean
   }
 }
 
 /**
  * Projects linked to a repository on a host's connection, for webhooks that name the repository
  * and where it lives but not our connection: `connection` is the external id, or the start of it
- * (GitLab: `host#`). Compared case-insensitively, as the hosts do.
+ * (GitLab: `host#`). Compared case-insensitively, as the hosts do. With `integrationId`, only that
+ * integration's projects.
  */
 export async function findGitProjects(
   db: Database,
   kind: string,
   connection: { externalId: string } | { externalIdPrefix: string },
   repoRef: string,
+  integrationId?: string,
 ): Promise<findGitProjects.Row[]> {
   const matches =
     'externalId' in connection
@@ -353,6 +476,7 @@ export async function findGitProjects(
       integrationId: integrations.id,
       externalId: integrations.externalId,
       encryptedCredentials: integrations.encryptedCredentials,
+      hasOwnWebhook: sql<boolean>`${integrationProjects.ownWebhookAt} is not null`,
     })
     .from(integrationProjects)
     .innerJoin(integrations, eq(integrations.id, integrationProjects.integrationId))
@@ -361,6 +485,7 @@ export async function findGitProjects(
       and(
         eq(integrations.kind, kind),
         matches,
+        integrationId === undefined ? undefined : eq(integrations.id, integrationId),
         sql`lower(${integrationProjects.externalRef}) = ${repoRef.toLowerCase()}`,
         // A deleted workspace's projects hear nothing from the host.
         workspaceIsLive(projects.workspaceId),
@@ -368,26 +493,65 @@ export async function findGitProjects(
     )
 }
 
+/** How old a build may be to be matched to a pull request by its branch name alone. */
+const PULL_REQUEST_BRANCH_DAYS = 7
+
 /**
- * Gives builds a pull request number the host now knows: builds of the project that don't have
- * one yet and were made for this commit or for the pull request's source branch. Returns how many
- * builds changed.
+ * Gives builds a pull request number the host now knows: builds of the project that don't have one
+ * yet and were made for the pull request's newest commit (`commitSha` may be abbreviated, as
+ * Bitbucket sends it), or recently for its source branch.
+ *
+ * A default-branch build is never a pull request's, even when the pull request is from that branch
+ * (`main` into `production`): the number would take away its place as a baseline and its automatic
+ * approval. For a pull request from a fork only the commit counts, since a branch of the same name
+ * here is another branch. Returns how many builds changed.
  */
 export async function linkBuildsToPullRequest(
   db: Database,
-  input: { projectId: string; prNumber: number; commitSha?: string; branch?: string },
+  input: linkBuildsToPullRequest.Input,
 ): Promise<number> {
+  const sha = input.commitSha?.toLowerCase() ?? ''
   const matches = [
-    ...(input.commitSha ? [eq(builds.commitSha, input.commitSha)] : []),
-    ...(input.branch ? [eq(builds.branch, input.branch)] : []),
+    ...(sha.length >= 7 ? [sql`starts_with(lower(${builds.commitSha}), ${sha})`] : []),
+    ...(input.branch && !input.fork
+      ? [
+          and(
+            eq(builds.branch, input.branch),
+            gte(builds.createdAt, sql`now() - make_interval(days => ${PULL_REQUEST_BRANCH_DAYS})`),
+          ),
+        ]
+      : []),
   ]
   if (matches.length === 0) return 0
+  const defaultBranch = db
+    .select({ name: projects.defaultBranch })
+    .from(projects)
+    .where(eq(projects.id, input.projectId))
   const rows = await db
     .update(builds)
     .set({ prNumber: input.prNumber })
-    .where(and(eq(builds.projectId, input.projectId), isNull(builds.prNumber), or(...matches)))
+    .where(
+      and(
+        eq(builds.projectId, input.projectId),
+        isNull(builds.prNumber),
+        or(...matches),
+        sql`${builds.branch} is distinct from (${defaultBranch})`,
+      ),
+    )
     .returning({ id: builds.id })
   return rows.length
+}
+export namespace linkBuildsToPullRequest {
+  export interface Input {
+    projectId: string
+    prNumber: number
+    /** The pull request's newest commit. */
+    commitSha?: string
+    /** Its source branch. */
+    branch?: string
+    /** The source branch is in another repository. */
+    fork?: boolean
+  }
 }
 
 /**

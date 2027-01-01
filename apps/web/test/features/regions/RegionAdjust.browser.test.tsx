@@ -67,6 +67,7 @@ async function show(canManage: boolean, failWith?: string, hold?: Promise<unknow
   return { patches, image }
 }
 
+const overlayBox = () => page.getByTestId('region-overlay').element().getBoundingClientRect()
 const boxes = () => [...document.querySelectorAll<HTMLElement>('[data-adjustable]')]
 const box = () => {
   const [first] = boxes()
@@ -163,8 +164,10 @@ describe('adjusting ignore regions on the baseline page', () => {
     await expect.element(dialog).toBeVisible()
     const inDialog = dialog.element().querySelector<HTMLElement>('[data-adjustable]')
     if (!inDialog) throw new Error('no region in the dialog')
+    // The dialog opens before its image has a size, and a region of no size can't be dragged.
+    await vi.waitFor(() => expect(overlayBox().width).toBeGreaterThan(0))
     const from = centerOf(inDialog)
-    const overlay = page.getByTestId('region-overlay').element().getBoundingClientRect()
+    const overlay = overlayBox()
     // Half a region's width to the right, as a share of the dialog's image.
     await pointerDrag(inDialog, from, { x: from.x + overlay.width * 0.1, y: from.y })
     await vi.waitFor(() => expect(patches).toHaveLength(1), { timeout: 3000 })

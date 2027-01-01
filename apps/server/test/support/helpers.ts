@@ -10,6 +10,7 @@ import {
 import type { Database } from '@circi/db'
 import { listProjects } from '@circi/db/queries'
 import { addTestProjectMember } from '@circi/db/testing'
+import { outboundFetch } from '@circi/integrations'
 import { type fakeMailer, TEST_AUTH_SECRET } from '@circi/testing'
 import type { FastifyInstance } from 'fastify'
 import { expect } from 'vitest'
@@ -27,6 +28,7 @@ export function createTestAuth(
     secret: TEST_AUTH_SECRET,
     baseURL: ORIGIN,
     ...(mailer ? { mailer } : {}),
+    issuerFetch: outboundFetch({ allowPrivate: extra.allowPrivateIssuers }),
     ...extra,
   })
 }

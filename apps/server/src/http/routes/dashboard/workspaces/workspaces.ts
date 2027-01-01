@@ -5,7 +5,7 @@ import {
   listRefusingWorkspaces,
   getIntegration,
   isFirstRunSetupPending,
-  isInstanceAdmin,
+  isWorkspaceScoped,
 } from '@circi/db/queries'
 import { type SessionMethod } from '@circi/db/repositories'
 import {
@@ -48,16 +48,17 @@ const workspaceParams = z.object({ workspace: z.string() })
  * get the project's CI token once, in the response.
  */
 export const dashboardWorkspaceRoutes: FastifyPluginAsync<Deps.Dashboard> = async (app, deps) => {
-  async function canCreateWorkspace(user: { id: string; method: SessionMethod }): Promise<boolean> {
+  async function canCreateWorkspace(user: {
+    method: SessionMethod
+    instanceAdmin: boolean
+  }): Promise<boolean> {
     // Someone signed in through a workspace's own provider belongs to that workspace only.
-    if (typeof user.method === 'object' && 'scopedTo' in user.method) return false
-    return (
-      (await workspaceCreationOf(deps)) === 'anyone' || (await isInstanceAdmin(deps.db, user.id))
-    )
+    if (isWorkspaceScoped(user.method)) return false
+    return user.instanceAdmin || (await workspaceCreationOf(deps)) === 'anyone'
   }
 
   app.get('/capabilities', async (req) => {
-    const instanceAdmin = await isInstanceAdmin(deps.db, currentUser(req).id)
+    const { instanceAdmin } = currentUser(req)
     return {
       /** Whether this person runs the instance (its admin pages). */
       instanceAdmin,

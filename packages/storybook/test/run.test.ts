@@ -1,5 +1,5 @@
 import { ChildProcess } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -49,6 +49,28 @@ describe('uploadStorybook, before a browser is needed', () => {
   })
 })
 
+describe('uploadStorybook with clean', () => {
+  it("removes the screenshots of earlier runs from its folder, and none of the user's files", async () => {
+    const entry = { type: 'story', id: 'a--b', title: 'A', name: 'B' }
+    await mkdir(join(cwd, 'one-story'))
+    await writeFile(
+      join(cwd, 'one-story/index.json'),
+      JSON.stringify({ v: 5, entries: { 'a--b': entry } }),
+    )
+    const folder = join(cwd, 'mine/storybook')
+    await mkdir(folder, { recursive: true })
+    await writeFile(join(folder, 'helper.ts'), 'x')
+    await writeFile(join(folder, 'logo.png'), 'x')
+    await writeFile(join(folder, 'old.png'), 'x')
+    await writeFile(join(folder, 'old.png.json'), '{"storyId":"old--one"}')
+    // The second shard of a single story has nothing to screenshot, so no browser is needed.
+    const shard = { index: 1, total: 2 }
+    const given = { cwd, staticDir: 'one-story', dir: 'mine', clean: true, shard, env: {} }
+    await uploadStorybook({ ...given, log: () => {} })
+    expect((await readdir(folder)).toSorted()).toEqual(['helper.ts', 'logo.png'])
+  })
+})
+
 describe('tally', () => {
   it('counts a story that skips itself once, however many browsers skip it', () => {
     const stories = [{ id: 'a' }, { id: 'b' }]
@@ -80,11 +102,32 @@ describe('buildStorybook', () => {
     return { calls, spawnImpl }
   }
 
-  it("runs the project's own storybook into the static folder, from the root", async () => {
+  it("runs the project's own storybook with this Node: Windows can't start its .cmd", async () => {
+    const root = join(cwd, 'app')
+    const installed = join(root, 'node_modules/storybook')
+    await mkdir(installed, { recursive: true })
+    await writeFile(
+      join(installed, 'package.json'),
+      JSON.stringify({ name: 'storybook', bin: './dist/bin/dispatcher.js' }),
+    )
+    const { calls, spawnImpl } = fakeSpawn(0)
+    await buildStorybook({ root, staticDir: '/out' }, undefined, () => {}, spawnImpl)
+    expect(calls[0]?.command).toBe(process.execPath)
+    const [script, ...args] = calls[0]?.args ?? []
+    // The real path: a package manager may link the folder.
+    expect(script).toBe(join(await realpath(installed), 'dist/bin/dispatcher.js'))
+    expect(args).toEqual(['build', '--output-dir', '/out'])
+  })
+
+  it('leaves finding it to npx when the package names no script, from the root', async () => {
+    const root = join(cwd, 'no-script')
+    // Found, but without a command: an empty folder would find this repository's own Storybook.
+    await mkdir(join(root, 'node_modules/storybook'), { recursive: true })
+    await writeFile(join(root, 'node_modules/storybook/package.json'), '{"name":"storybook"}')
     const { calls, spawnImpl } = fakeSpawn(0)
     const lines: string[] = []
     await buildStorybook(
-      { root: '/work/app', staticDir: '/work/app/out' },
+      { root, staticDir: '/work/app/out' },
       'config',
       (l) => lines.push(l),
       spawnImpl,
@@ -99,7 +142,7 @@ describe('buildStorybook', () => {
       '--config-dir',
       'config',
     ])
-    expect(calls[0]?.opts).toMatchObject({ cwd: '/work/app' })
+    expect(calls[0]?.opts).toMatchObject({ cwd: root })
     expect(lines).toEqual(['[circi] storybook build → /work/app/out'])
   })
 

@@ -48,7 +48,7 @@ export function IgnoreRegionsEditor({
   const [enlarged, setEnlarged] = useState(false)
   const imageHeading = useId()
 
-  if (error) return <ErrorState error={error} onRetry={() => void refetch()} />
+  if (error && !data) return <ErrorState error={error} onRetry={() => void refetch()} />
   if (!data) return null
 
   const regions = regionsOf(data.regions, name)

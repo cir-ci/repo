@@ -34,7 +34,11 @@ const now = new Date('2026-03-11T12:00:00Z')
 
 async function mainBuild(
   projectId: string,
-  options: { status?: 'complete' | 'error'; baselineSource?: 'none' | 'cli'; branch?: string } = {},
+  options: {
+    status?: 'processing' | 'complete' | 'error'
+    baselineSource?: 'none' | 'cli'
+    branch?: string
+  } = {},
 ) {
   const build = await seedBuild(t.db, projectId, {
     branch: options.branch ?? 'main',
@@ -398,7 +402,7 @@ describe('countOpenTriage stays right as builds and reviews are written', () => 
     await check(0)
 
     // A newer build fails: one failed item, until another completes.
-    const broken = await mainBuild(project.id, { status: 'complete' })
+    const broken = await mainBuild(project.id, { status: 'processing' })
     await setBuildError(t.db, broken.id, 'boom')
     await check(1)
     const fine = await mainBuild(project.id, { status: 'complete' })

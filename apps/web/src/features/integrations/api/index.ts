@@ -67,3 +67,7 @@ export function useRemoveIntegration(workspace: string) {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.integrations(workspace) }),
   })
 }
+
+/** "2 webhooks to change": repositories whose webhook still calls the old shared address. */
+export const webhooksToChangeLabel = (count: number): string =>
+  `${count} ${count === 1 ? 'webhook' : 'webhooks'} to change`

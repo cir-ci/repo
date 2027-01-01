@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { apiMessage, createHttpClient, type HttpFailure, parseJsonSafely } from '#src/http.ts'
+import {
+  apiMessage,
+  createHttpClient,
+  type HttpFailure,
+  parseJsonSafely,
+  retryAfterSeconds,
+} from '#src/http.ts'
 
 interface Seen {
   url: string
@@ -123,6 +129,26 @@ describe('createHttpClient', () => {
       text: '<html>bad gateway</html>',
     })
     expect(seen?.headers.get('retry-after')).toBe('7')
+  })
+
+  it.each([
+    ['seconds', 503, { 'retry-after': '90' }, 90],
+    ['a date', 429, { 'retry-after': new Date(120_000).toUTCString() }, 120],
+    [
+      "GitHub's reset time once no requests are left",
+      403,
+      { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '300' },
+      300,
+    ],
+    [
+      'nothing while requests are left',
+      403,
+      { 'x-ratelimit-remaining': '12', 'x-ratelimit-reset': '300' },
+      undefined,
+    ],
+    ['nothing without a header', 502, {}, undefined],
+  ])('reads how long to wait from %s', (_what, status, headers, seconds) => {
+    expect(retryAfterSeconds(status, new Headers(headers), 0)).toBe(seconds)
   })
 
   it('answers undefined data for a success body that is empty or not JSON', async () => {

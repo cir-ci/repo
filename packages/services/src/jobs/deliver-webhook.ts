@@ -1,8 +1,9 @@
 import { lookup } from 'node:dns/promises'
 
-import { isPrivateAddress, signWebhook, webhookUrlProblem } from '@circi/core/node'
+import { mayConnect, signWebhook, webhookUrlProblem } from '@circi/core/node'
 import { type Database, type Job } from '@circi/db'
 import { getWebhook, recordWebhookDelivery } from '@circi/db/queue'
+import { outboundFetch } from '@circi/integrations'
 
 /** The `webhook` job: one signed delivery of one event to one receiver (PLAN §7.4). */
 
@@ -74,7 +75,7 @@ export async function deliverWebhook(
     const problem = webhookUrlProblem(webhook.url)
     const host = new URL(webhook.url).hostname.replace(/^\[|\]$/g, '')
     const addresses = problem ? [] : await (deps.resolve ?? resolveAll)(host)
-    if (problem || addresses.some(isPrivateAddress)) {
+    if (problem || addresses.some((address) => !mayConnect(host, address))) {
       await record({ statusCode: null, error: 'The address is on a private network' })
       return { status: 'skipped', reason: 'webhook address is on a private network' }
     }
@@ -94,9 +95,12 @@ export async function deliverWebhook(
     ...link,
     ...data,
   })
+  const timeoutMs = deps.timeoutMs ?? 10_000
+  const send =
+    deps.fetch ?? outboundFetch({ allowPrivate: deps.allowPrivate, timeoutMs, statusOnly: true })
   let response: Response
   try {
-    response = await (deps.fetch ?? fetch)(webhook.url, {
+    response = await send(webhook.url, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -108,7 +112,7 @@ export async function deliverWebhook(
       body,
       // A redirect could send the signed body somewhere the owner never configured.
       redirect: 'manual',
-      signal: AbortSignal.timeout(deps.timeoutMs ?? 10_000),
+      signal: AbortSignal.timeout(timeoutMs),
     })
   } catch (err) {
     await record({ statusCode: null, error: err instanceof Error ? err.message : String(err) })

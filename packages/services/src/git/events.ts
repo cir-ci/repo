@@ -1,6 +1,6 @@
-import { REVIEW_SOURCES, reviewability } from '@circi/core'
+import { canRerun, REVIEW_SOURCES, reviewability } from '@circi/core'
 import { openSecret } from '@circi/core/node'
-import { ConflictError, type Build, type Database } from '@circi/db'
+import { ConflictError, type Build, type Database, UploadIncompleteError } from '@circi/db'
 import { getProjectById } from '@circi/db/queries'
 import {
   clearInstallationNeedsAttention,
@@ -41,6 +41,11 @@ export namespace handleGitEvents {
     definition: IntegrationDefinition
     ctx: IntegrationDefinition.Context
     events: readonly IntegrationDefinition.GitEvent[]
+    /**
+     * The integration whose webhook reported this: only its projects are touched. Absent for a host
+     * with one webhook for the instance (an App).
+     */
+    integrationId?: string
     log: {
       info(obj: object, msg: string): void
       warn(obj: object, msg: string): void
@@ -56,14 +61,19 @@ async function reviewVerdict(
   db: Database,
   build: Build,
   settings: { autoApproveNoChanges: boolean },
-): Promise<reviewability.Verdict | 'unreadable'> {
+): Promise<reviewability.Verdict | 'unreadable' | 'upload_incomplete'> {
   const verdict = reviewability(build, settings)
+  // The answer to a failed build is to re-run it, which one with half an upload can't be.
+  if (verdict === 'failed' && build.status === 'error' && !canRerun(build)) {
+    return 'upload_incomplete'
+  }
   if (verdict !== 'reviewable' || build.conclusion !== 'changes_detected') return verdict
   return (await listChangedSnapshotNames(db, build.id)).length === 0 ? 'unreadable' : verdict
 }
 
 /** Why a command's review failed, as the reason the person is told. */
 function failureReason(err: unknown): CommandIgnoredReason {
+  if (err instanceof UploadIncompleteError) return 'upload_incomplete'
   return err instanceof ConflictError ? 'conflict' : 'error'
 }
 
@@ -88,6 +98,10 @@ async function memberOf(db: Database, projectId: string, kind: string, accountId
 
 export async function handleGitEvents(db: Database, input: handleGitEvents.Input): Promise<void> {
   for (const event of input.events) {
+    // An integration speaks for the repositories of its projects, nothing instance-wide.
+    if (input.integrationId && (event.type === 'connection' || event.type === 'check_action')) {
+      continue
+    }
     // oxlint-disable-next-line no-await-in-loop -- events of one delivery are handled in order
     if (event.type === 'pull_request') await onPullRequest(db, input, event)
     // oxlint-disable-next-line no-await-in-loop
@@ -115,9 +129,15 @@ async function onPullRequest(
   event: Of<'pull_request'>,
 ) {
   const kind = input.definition.id
-  const projects = await findGitProjects(db, kind, event.repo.connection, event.repo.ref)
+  const projects = await findGitProjects(
+    db,
+    kind,
+    event.repo.connection,
+    event.repo.ref,
+    input.integrationId,
+  )
   for (const project of projects) {
-    const { sha, branch } = event.head ?? {}
+    const { sha, branch, fork } = event.head ?? {}
     if (sha || branch) {
       // eslint-disable-next-line no-await-in-loop -- one repository rarely feeds several projects
       await linkBuildsToPullRequest(db, {
@@ -125,6 +145,7 @@ async function onPullRequest(
         prNumber: event.number,
         ...(sha ? { commitSha: sha } : {}),
         ...(branch ? { branch } : {}),
+        ...(fork ? { fork } : {}),
       })
     }
     if (event.author) {
@@ -155,6 +176,7 @@ async function onPullRequestClosed(
     input.definition.id,
     event.repo.connection,
     event.repo.ref,
+    input.integrationId,
   )
   for (const project of projects) {
     // eslint-disable-next-line no-await-in-loop -- one repository rarely feeds several projects
@@ -187,7 +209,13 @@ async function onWorkflowRun(
 ) {
   const kind = input.definition.id
   if (!input.definition.capabilities.runArtifacts) return
-  const projects = await findGitProjects(db, kind, event.repo.connection, event.repo.ref)
+  const projects = await findGitProjects(
+    db,
+    kind,
+    event.repo.connection,
+    event.repo.ref,
+    input.integrationId,
+  )
   for (const linked of projects) {
     // eslint-disable-next-line no-await-in-loop -- one repository rarely feeds several projects
     const project = await getProjectById(db, linked.id)
@@ -226,9 +254,16 @@ async function onConnection(db: Database, input: handleGitEvents.Input, event: O
 async function onCommand(db: Database, input: handleGitEvents.Input, event: Of<'command'>) {
   const { definition, ctx } = input
   const kind = definition.id
-  const projects = await findGitProjects(db, kind, event.repo.connection, event.repo.ref)
+  const projects = await findGitProjects(
+    db,
+    kind,
+    event.repo.connection,
+    event.repo.ref,
+    input.integrationId,
+  )
   let acted = false
   let refused = false
+  let undecided = false
   let reason: CommandIgnoredReason = 'no_build'
   let credentials: string | undefined
   let externalId = 'externalId' in event.repo.connection ? event.repo.connection.externalId : ''
@@ -253,7 +288,8 @@ async function onCommand(db: Database, input: handleGitEvents.Input, event: Of<'
       try {
         if (event.command === 'rerun') {
           // eslint-disable-next-line no-await-in-loop -- few builds per commit
-          await requeueBuild(db, build.id)
+          const rerun = await requeueBuild(db, build.id)
+          undecided ||= rerun.undecided
         } else {
           // eslint-disable-next-line no-await-in-loop
           const verdict = await reviewVerdict(db, build, {
@@ -285,6 +321,7 @@ async function onCommand(db: Database, input: handleGitEvents.Input, event: Of<'
     event,
     outcome: acted ? 'acted' : refused ? 'refused' : 'ignored',
     ...(acted || refused ? {} : { reason }),
+    ...(undecided ? { undecided } : {}),
     connection: { externalId, credentials },
   })
 }

@@ -1,6 +1,7 @@
 import { createECDH, randomBytes } from 'node:crypto'
 
 import { isValidVapidKeys } from '@circi/core/node'
+import * as schema from '@circi/db/schema'
 import { afterAll, describe, expect, it } from 'vitest'
 
 import { startDashboard } from '#test/support/dashboard-fixture.ts'
@@ -56,6 +57,26 @@ describe('push routes', () => {
     expect(again.json().devices).toHaveLength(1)
     expect((await client.get('/api/push/devices')).json().devices).toHaveLength(1)
     expect((await rivalClient.get('/api/push/devices')).json().devices).toEqual([])
+  })
+
+  it("doesn't turn a browser on for a session that opens one workspace", async () => {
+    const body = { endpoint: 'https://push.example.com/send/scoped', keys: keys() }
+    const rows = await fx.db.select().from(schema.sessionMethods)
+    const [ws] = await fx.db.select({ id: schema.workspace.id }).from(schema.workspace).limit(1)
+    await fx.db
+      .update(schema.sessionMethods)
+      .set({ method: 'workspace-oidc', scopeWorkspaceId: ws?.id ?? '' })
+    try {
+      const res = await client.send('POST', '/api/push/subscribe', body)
+      expect(res.statusCode).toBe(403)
+      expect((await client.get('/api/push/devices')).json().devices).toEqual([])
+      const [device] = await fx.db.select().from(schema.pushSubscriptions)
+      await client.send('DELETE', `/api/push/devices/${device?.id}`)
+      expect(await fx.db.select().from(schema.pushSubscriptions)).toHaveLength(1)
+    } finally {
+      await fx.db.delete(schema.sessionMethods)
+      if (rows.length > 0) await fx.db.insert(schema.sessionMethods).values(rows)
+    }
   })
 
   it('refuses a bad body, a private address and a non-https one', async () => {

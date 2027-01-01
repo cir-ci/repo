@@ -4,7 +4,7 @@ import { page, userEvent } from 'vitest/browser'
 import { useSingleKeyStore } from '#lib/stores/single-key-store.ts'
 import { settled } from '#test/support/settled.ts'
 
-import { detail, fakeBuildApi, renderBuild } from './fake-build-api.tsx'
+import { detail, fakeBuildApi, renderBuild, shot } from './fake-build-api.tsx'
 
 // The build review reads the session (avatar, reviewer picker): the fake client, signed in as
 // Ada, so better-auth's own session store never refetches outside a test's fake.
@@ -379,5 +379,36 @@ describe('zoom and stepping', () => {
     await page.getByRole('button', { name: 'Next screenshot' }).click()
     await expect.element(viewerTitle()).toHaveTextContent('checkout / address')
     await expect.element(page.getByRole('button', { name: 'Previous screenshot' })).toBeEnabled()
+  })
+})
+
+describe("a changed screenshot whose baseline's image is lost", () => {
+  const LOST =
+    "The baseline image is missing from storage or damaged, so this screenshot couldn't be compared. Review it by eye: once approved, it's the new baseline."
+
+  it('says why there is nothing to compare, shows this build alone and takes a decision', async () => {
+    const api = fakeBuildApi(
+      detail(
+        {},
+        {
+          diffs: [
+            shot('home', 'changed', {
+              diff: null,
+              score: null,
+              changedPixels: null,
+              errorMessage: LOST,
+            }),
+          ],
+        },
+      ),
+    )
+    await renderBuild()
+    await expect.element(page.getByText(LOST)).toBeVisible()
+    await expect.element(page.getByRole('img', { name: 'This build: home' })).toBeVisible()
+    expect(page.getByRole('img', { name: 'Baseline: home' }).elements()).toHaveLength(0)
+    expect(page.getByRole('button', { name: 'Slider' }).elements()).toHaveLength(0)
+    await userEvent.keyboard('a')
+    await expect.poll(() => api.reviews).toHaveLength(1)
+    expect(api.reviews[0]).toContain('"approved"')
   })
 })

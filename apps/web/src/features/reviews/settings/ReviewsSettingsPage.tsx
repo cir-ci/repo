@@ -8,6 +8,7 @@ import { ProjectSettingsFrame } from '#features/project-settings/ProjectSettings
 import { projectMembersQuery } from '#features/projects/api/members.ts'
 import { ErrorState } from '#lib/ErrorState.tsx'
 import { QuerySkeleton } from '#lib/QueryBoundary.tsx'
+import { keepsData, RefreshNotice } from '#lib/RefreshNotice.tsx'
 
 import { rulesQuery } from './api.ts'
 import { ReviewsForm } from './ReviewsForm.tsx'
@@ -54,13 +55,17 @@ function Reviews({ workspace, project, settings, rules, addRequests }: Reviews.P
     name: m.name,
     image: m.image,
   }))
-  if (rules.error) return <ErrorState error={rules.error} onRetry={() => void rules.refetch()} />
+  const { error } = rules
+  if (error && !keepsData(error, Boolean(rules.data))) {
+    return <ErrorState error={error} onRetry={() => void rules.refetch()} />
+  }
   if (!rules.data) {
     return <QuerySkeleton />
   }
   const data = rules.data
   return (
     <>
+      {error ? <RefreshNotice onRetry={() => void rules.refetch()} /> : null}
       <RulesSection
         workspace={workspace}
         project={project}
@@ -72,6 +77,7 @@ function Reviews({ workspace, project, settings, rules, addRequests }: Reviews.P
         addRequests={addRequests}
       />
       <ReviewsForm
+        key={`${workspace}/${project}`}
         workspace={workspace}
         project={project}
         settings={settings.settings}

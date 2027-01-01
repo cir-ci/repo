@@ -17,6 +17,7 @@ import { useSaveWorkspaceSettings } from '#features/members/api.ts'
 import { useDocumentTitle } from '#lib/document-title.ts'
 import { numberOf, textOf } from '#lib/number-field.ts'
 import { toast } from '#lib/toast.ts'
+import { useDraft } from '#lib/use-draft.ts'
 
 import {
   dayCount,
@@ -44,7 +45,7 @@ export function WorkspaceStoragePage() {
     <Frame
       workspace={{ slug: workspace, name: general.data?.name ?? workspace }}
       page="Storage and retention"
-      loading={!data && !error}
+      loading={!data}
       error={error}
       onRetry={() => void refetch()}
       notFound="This workspace doesn't exist"
@@ -126,7 +127,7 @@ export function WorkspaceStoragePage() {
           </SettingsSection>
 
           <RetentionSection
-            key={data.defaultRetentionDays}
+            key={workspace}
             workspace={workspace}
             saved={data.defaultRetentionDays}
             canManage={data.canManage}
@@ -139,7 +140,8 @@ export function WorkspaceStoragePage() {
 
 function RetentionSection({ workspace, saved, canManage }: RetentionSection.Props) {
   const save = useSaveWorkspaceSettings(workspace)
-  const [text, setText] = useState(String(saved))
+  const draft = useDraft({ days: String(saved) })
+  const text = draft.values.days
   const [showProblem, setShowProblem] = useState(false)
   const problem = showProblem ? retentionProblem(text) : null
   const dirty = retentionDirty(saved, text)
@@ -148,7 +150,16 @@ function RetentionSection({ workspace, saved, canManage }: RetentionSection.Prop
     e.preventDefault()
     setShowProblem(true)
     if (retentionProblem(text) || !dirty) return
-    save.mutate({ retentionDays: Number(text.trim()) }, { onSuccess: () => toast('Saved') })
+    save.mutate(
+      { retentionDays: Number(text.trim()) },
+      {
+        onSuccess: () => {
+          draft.settle(draft.values)
+          setShowProblem(false)
+          toast('Saved')
+        },
+      },
+    )
   }
 
   return (
@@ -171,7 +182,7 @@ function RetentionSection({ workspace, saved, canManage }: RetentionSection.Prop
             value={numberOf(text)}
             disabled={!canManage}
             error={problem ?? undefined}
-            onValueChange={(next) => setText(textOf(next))}
+            onValueChange={(next) => draft.edit({ days: textOf(next) })}
           />
         </SettingsRow>
         <SettingsRow
@@ -190,7 +201,7 @@ function RetentionSection({ workspace, saved, canManage }: RetentionSection.Prop
             variant="ghost"
             disabled={!dirty || save.isPending}
             onClick={() => {
-              setText(String(saved))
+              draft.discard()
               setShowProblem(false)
               save.reset()
             }}

@@ -83,7 +83,7 @@ async function world(
 async function command(
   input: { definition: IntegrationDefinition },
   who: { repoRef: string; accountId: string },
-  verb: 'approve' | 'reject',
+  verb: 'approve' | 'reject' | 'rerun',
   db = t.db,
 ) {
   await handleGitEvents(db, {
@@ -112,6 +112,49 @@ describe('/circi approve and reject', () => {
     expect(fake.answers.map((a) => a.outcome)).toEqual(['acted'])
     const [row] = await t.db.select().from(schema.builds).where(eq(schema.builds.id, buildId))
     expect(row?.reviewStatus).toBe('approved')
+  })
+
+  it("acts on the pull request's own builds, not on the merge queue's", async () => {
+    const { buildId, ...seeded } = await world(complete, { changed: ['home'], failed: [] })
+    const [own] = await t.db.select().from(schema.builds).where(eq(schema.builds.id, buildId))
+    const queued = await createBuild(t.db, {
+      projectId: own?.projectId ?? '',
+      commitSha: 'fedc4321',
+      branch: 'gh-readonly-queue/main/pr-7-0123abc',
+      prNumber: 7,
+    })
+    await command(recorder(), seeded, 'approve')
+    const rows = await t.db.select().from(schema.builds)
+    expect(rows.find((r) => r.id === buildId)?.reviewStatus).toBe('approved')
+    expect(rows.find((r) => r.id === queued.id)?.reviewStatus).toBe('pending')
+  })
+
+  it('refuses to rerun a build whose upload never finished, and says why', async () => {
+    const stalled = { status: 'error' as const, finalizedAt: null }
+    const { buildId, ...seeded } = await world(stalled, { changed: [], failed: [] })
+    const fake = recorder()
+    await command(fake, seeded, 'rerun')
+    await command(fake, seeded, 'approve')
+    expect(fake.answers).toMatchObject([
+      { outcome: 'ignored', reason: 'upload_incomplete' },
+      { outcome: 'ignored', reason: 'upload_incomplete' },
+    ])
+    const [row] = await t.db.select().from(schema.builds).where(eq(schema.builds.id, buildId))
+    expect(row?.status).toBe('error')
+  })
+
+  it('says when a rerun drops a decision, and only then', async () => {
+    const { buildId, ...seeded } = await world(complete, { changed: ['home'], failed: [] })
+    const fake = recorder()
+    await command(fake, seeded, 'rerun')
+    await t.db.update(schema.builds).set(complete).where(eq(schema.builds.id, buildId))
+    await command(fake, seeded, 'approve')
+    await command(fake, seeded, 'rerun')
+    expect(fake.answers.map((a) => [a.outcome, a.undecided ?? false])).toEqual([
+      ['acted', false],
+      ['acted', false],
+      ['acted', true],
+    ])
   })
 
   it('does not report success on a build whose only changes are unreadable', async () => {

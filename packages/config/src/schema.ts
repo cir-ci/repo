@@ -45,6 +45,7 @@ export const envSchema = z.object({
   SMTP_FROM: z.preprocess(emptyToUndefined, z.string().optional()),
   AUTH_EMAIL_ENABLED: z.preprocess(emptyToUndefined, bool.optional()),
   WEBHOOK_ALLOW_PRIVATE_ADDRESSES: z.preprocess(emptyToUndefined, bool.optional()),
+  WEBHOOK_ALLOWED_PRIVATE_HOSTS: z.preprocess(emptyToUndefined, z.string().optional()),
   GITHUB_APP_ID: z.preprocess(emptyToUndefined, z.string().optional()),
   GITHUB_APP_PRIVATE_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
   GITHUB_APP_WEBHOOK_SECRET: z.preprocess(emptyToUndefined, z.string().optional()),

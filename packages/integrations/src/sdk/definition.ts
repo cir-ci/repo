@@ -29,6 +29,8 @@ export namespace IntegrationDefinition {
       /** Give up on one API request after this long; default 15 s. */
       timeoutMs?: number
     }
+    /** The same as `Context.allowPrivateAddresses`, for every part that shares this object (the worker's jobs). */
+    allowPrivateAddresses?: boolean
   }
 
   /** What a definition's functions get: the instance, never a database. */
@@ -180,7 +182,12 @@ export namespace IntegrationDefinition {
         /** Its author, as the host says. */
         author: { login: string; accountId?: string } | null
         /** The source commit and branch, for hosts whose builds learn their pull request this way. */
-        head?: { sha?: string; branch?: string }
+        head?: {
+          sha?: string
+          branch?: string
+          /** The source branch is in another repository. */
+          fork?: boolean
+        }
       }
     | {
         /** A pull or merge request was closed, merged or not: its review requests no longer matter. */
@@ -244,6 +251,8 @@ export namespace IntegrationDefinition {
     outcome: 'acted' | 'refused' | 'ignored'
     /** Why nothing applied (with `ignored`). */
     reason?: CommandIgnoredReason
+    /** A re-run (with `acted`) dropped a person's decision, so the pull request needs a new one. */
+    undecided?: boolean
     /** The pull request, when the event itself does not carry it (a check action's build). */
     prNumber?: number
     /** The connection's external id and opened credentials (`undefined` for a connection without any). */
@@ -259,10 +268,27 @@ export namespace IntegrationDefinition {
     /** The events a verified delivery's JSON body means; empty for any the host sends that CirCI ignores. */
     events(headers: GitProvider.WebhookHeaders, payload: Record<string, unknown>): GitEvent[]
     /**
-     * The secret to put on the host's webhook, for owners and admins to read: derived from the
-     * instance secret. Null where it is configured elsewhere (the GitHub App's own).
+     * For a host whose webhook people add by hand: every integration has a webhook address and a
+     * random secret of its own, shown to owners and admins. Absent where one webhook serves the
+     * instance and its secret is configured elsewhere (the GitHub App's own).
      */
-    secret?(ctx: Context): string | null
+    perIntegration?: PerIntegrationWebhook
+  }
+
+  export interface PerIntegrationWebhook {
+    /** Whether a delivery to the integration's own address carries its secret. */
+    verify(secret: string, rawBody: Buffer, headers: GitProvider.WebhookHeaders): boolean
+    /**
+     * Webhooks set up before integrations had their own use one address and one secret for all of
+     * them (`GitProvider.verifyWebhook`). What such a delivery is about is read from the host, with
+     * the integration's own credentials: this returns the event as the host has it, or null when it
+     * has none (or a command is no longer recent). Throws when the host can't say.
+     */
+    confirm(
+      event: GitEvent,
+      connection: { externalId: string; credentials: string },
+      ctx: Context,
+    ): Promise<GitEvent | null>
   }
 
   /**
@@ -422,6 +448,13 @@ export namespace IntegrationDefinition {
     available?(ctx: Context): boolean
     /** Connects with the form's values: verifies against the provider and names the account. */
     connect?(input: z.infer<S>, ctx: Context): Promise<ConnectResult>
+    /** The address of the account's server, from its credentials, when people type it in. */
+    serverAddress?(credentials: string): string | undefined
+    /**
+     * For an account that `connect` only names (the instance's own app holds the credentials): whether a person administers it on the provider, by the accounts
+     * there they linked to their sign-in. Without this, giving the credentials is the proof.
+     */
+    isAdministeredBy?(externalId: string, accountIds: string[], ctx: Context): Promise<boolean>
     /** Connects through the provider's OAuth install. */
     oauth?: OAuth
     /**

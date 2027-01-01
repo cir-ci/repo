@@ -19,6 +19,8 @@ export namespace WorkspaceIntegration {
     needsAttentionReason: string | null
     createdAt: Date
     projectCount: number
+    /** Projects whose host still reports through the shared webhook address. */
+    sharedWebhookCount: number
   }
 }
 
@@ -36,6 +38,7 @@ export async function listIntegrations(
       needsAttentionReason: integrations.needsAttentionReason,
       createdAt: integrations.createdAt,
       projectCount: sql<number>`count(${integrationProjects.id})::int`,
+      sharedWebhookCount: sql<number>`(count(*) filter (where ${integrationProjects.sharedWebhookAt} is not null and ${integrationProjects.ownWebhookAt} is null))::int`,
     })
     .from(integrations)
     .leftJoin(integrationProjects, eq(integrationProjects.integrationId, integrations.id))
@@ -62,7 +65,12 @@ export namespace listWorkspaceProjectMappings {
     slug: string
     name: string
     /** The project's mapping on the integration; null when it has none. */
-    mapping: { externalRef: string; extra: Record<string, unknown> } | null
+    mapping: {
+      externalRef: string
+      extra: Record<string, unknown>
+      /** The host still reports about it through the shared webhook address, not the integration's own. */
+      usesSharedWebhook: boolean
+    } | null
   }
 }
 
@@ -80,6 +88,8 @@ export async function listWorkspaceProjectMappings(
       name: projects.name,
       externalRef: integrationProjects.externalRef,
       extra: integrationProjects.extra,
+      ownWebhookAt: integrationProjects.ownWebhookAt,
+      sharedWebhookAt: integrationProjects.sharedWebhookAt,
     })
     .from(projects)
     .leftJoin(
@@ -99,7 +109,14 @@ export async function listWorkspaceProjectMappings(
   return rows.map((r) => ({
     slug: r.slug,
     name: r.name,
-    mapping: r.externalRef === null ? null : { externalRef: r.externalRef, extra: r.extra ?? {} },
+    mapping:
+      r.externalRef === null
+        ? null
+        : {
+            externalRef: r.externalRef,
+            extra: r.extra ?? {},
+            usesSharedWebhook: r.sharedWebhookAt !== null && r.ownWebhookAt === null,
+          },
   }))
 }
 

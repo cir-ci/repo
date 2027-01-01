@@ -1,4 +1,4 @@
-import { and, eq, gt, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, sql } from 'drizzle-orm'
 
 import {
   member,
@@ -91,6 +91,11 @@ export function instanceAuthMethods(input: {
   }
 }
 
+/** Whether the session came through a workspace's own identity provider, which opens only that one. */
+export const isWorkspaceScoped = (
+  method: SessionMethod | undefined,
+): method is SessionMethod.WorkspaceScoped => typeof method === 'object' && 'scopedTo' in method
+
 interface MethodRow {
   method: string | null | undefined
   scope: string | null | undefined
@@ -105,6 +110,23 @@ function toSessionMethod(row: MethodRow | undefined): SessionMethod | undefined 
     return { oidcProvider: row.provider }
   }
   return method === 'password' || method === 'email' || method === 'oidc' ? method : undefined
+}
+
+/** Whether a session came through a workspace's provider, without that workspace on record. */
+const lostWorkspace = (row: MethodRow | undefined): boolean =>
+  row?.method === 'workspace-oidc' && !row.scope
+
+/** The same for one session (see `getSessionAccess`, which treats it as gone). */
+export async function hasLostWorkspace(db: Database, sessionId: string): Promise<boolean> {
+  const [row] = await db
+    .select({
+      method: sessionMethods.method,
+      scope: sessionMethods.scopeWorkspaceId,
+      provider: sessionMethods.provider,
+    })
+    .from(sessionMethods)
+    .where(eq(sessionMethods.sessionId, sessionId))
+  return lostWorkspace(row)
 }
 
 /** How a session signed in; `undefined` for sessions that predate the record. */
@@ -127,9 +149,11 @@ export async function getSessionMethod(
  * What a dashboard request needs to know about its session, in one query: that the session still
  * exists and has not expired (so signing out, revoking or banning ends it at once even while
  * better-auth's cookie cache still vouches for it), how it signed in (`getSessionMethod`; a
- * session from before the record is `'unknown'`) and whether the user is an instance admin.
- * Instance admins are never locked out by a workspace's GitHub or Google switch, so for them such
- * a session counts as plain single sign-on. `undefined` when the session is gone.
+ * session from before the record is `'unknown'`) and whether it may act as an instance admin.
+ * A session through a workspace's own identity provider opens that workspace only, so it never has
+ * the instance admin's rights. Instance admins are never locked out by a workspace's GitHub or Google switch, so for them such
+ * a session counts as plain single sign-on. `undefined` when the session is gone,
+ * or came through a workspace's provider without a workspace on record.
  */
 export async function getSessionAccess(
   db: Database,
@@ -152,9 +176,9 @@ export async function getSessionAccess(
         gt(session.expiresAt, new Date()),
       ),
     )
-  if (!row) return undefined
-  const instanceAdmin = (row.role ?? '').split(',').includes('admin')
+  if (!row || lostWorkspace(row)) return undefined
   let method: SessionMethod = toSessionMethod(row) ?? 'unknown'
+  const instanceAdmin = !isWorkspaceScoped(method) && (row.role ?? '').split(',').includes('admin')
   if (typeof method === 'object' && 'oidcProvider' in method && instanceAdmin) method = 'oidc'
   return { method, instanceAdmin }
 }
@@ -237,4 +261,18 @@ export async function hasWorkspaceSso(db: Database): Promise<boolean> {
     .where(sql`${ssoProvider.workspaceId} is not null`)
     .limit(1)
   return row !== undefined
+}
+
+/** Every workspace's identity provider, with the workspace it belongs to. */
+export async function listAllSsoProviders(
+  db: Database,
+): Promise<{ providerId: string; issuer: string; workspaceId: string | null }[]> {
+  return db
+    .select({
+      providerId: ssoProvider.providerId,
+      issuer: ssoProvider.issuer,
+      workspaceId: ssoProvider.workspaceId,
+    })
+    .from(ssoProvider)
+    .orderBy(asc(ssoProvider.providerId))
 }

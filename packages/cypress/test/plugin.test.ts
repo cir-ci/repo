@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
@@ -91,13 +91,32 @@ describe('circi()', () => {
 
   it('skips a screenshot whose name has nothing usable, and says so', async () => {
     const { cypress, lines } = setup()
-    await expect(screenshot(cypress, { name: '首页' })).resolves.toEqual({})
     await expect(screenshot(cypress, { name: '!!' })).resolves.toEqual({})
-    expect(lines).toEqual([
-      '[circi] skipped screenshot "首页": "首页" is not a usable screenshot name',
-      '[circi] skipped screenshot "!!": "!!" is not a usable screenshot name',
-    ])
+    expect(lines).toEqual(['[circi] skipped screenshot "!!": "!!" is not a usable screenshot name'])
     expect(existsSync(join(temp.root(), '.circi'))).toBe(false)
+  })
+
+  it('keeps names in other scripts, and refuses two names for one file', async () => {
+    const { cypress, uploads } = setup()
+    await screenshot(cypress, { name: '首页' })
+    expect(existsSync(join(temp.root(), '.circi/screenshots/cypress/home.cy.ts/首页.png'))).toBe(
+      true,
+    )
+    await screenshot(cypress, { name: 'price: 5' })
+    await expect(screenshot(cypress, { name: 'price: $5' })).rejects.toThrow(
+      '"price: 5" and "price: $5" would both be saved as price-5.png',
+    )
+    // Whatever Cypress makes of that throw, the run fails.
+    await expect(cypress.fire('after:run', { totalFailed: 0 })).rejects.toThrow('price-5.png')
+    expect(uploads).toHaveLength(0)
+    // The next run starts over.
+    await cypress.fire('before:run', {})
+    await expect(screenshot(cypress, { name: 'price: $5' })).resolves.toEqual({})
+  })
+
+  it('stops the run before its tests when CIRCI_SHARD is wrong', async () => {
+    const { cypress } = setup({ env: { CIRCI_SHARD: '0/4' } })
+    await expect(cypress.fire('before:run', {})).rejects.toThrow(/CIRCI_SHARD.*1\/4/)
   })
 
   it("empties and uploads only its own folder, never another tool's under the same dir", async () => {
@@ -161,12 +180,15 @@ describe('circi()', () => {
     expect(await readFile(file, 'utf8')).toBe('second')
   })
 
-  it('empties the folder when a run starts, unless told not to', async () => {
+  it("removes earlier captures when a run starts, unless told not to, and never the user's files", async () => {
     const kept = join(temp.root(), '.circi/screenshots/cypress/old.cy.ts')
     await mkdir(kept, { recursive: true })
     await writeFile(join(kept, 'old.png'), 'x')
+    await writeFile(join(kept, 'old.png.json'), '{"spec":"old.cy.ts"}')
+    await writeFile(join(kept, '../mine.png'), 'x')
     await setup().cypress.fire('before:run', {})
-    expect(existsSync(join(kept, 'old.png'))).toBe(false)
+    expect(existsSync(kept)).toBe(false)
+    expect(existsSync(join(kept, '../mine.png'))).toBe(true)
 
     await mkdir(kept, { recursive: true })
     await writeFile(join(kept, 'old.png'), 'x')
@@ -175,6 +197,20 @@ describe('circi()', () => {
   })
 
   describe('when the run ends', () => {
+    it('hands over when the run started, so images from before it are named', async () => {
+      const { cypress, uploads, lines } = setup()
+      const mine = join(temp.root(), '.circi/screenshots/cypress/logo.png')
+      await mkdir(join(mine, '..'), { recursive: true })
+      await writeFile(mine, 'x')
+      const before = new Date(Date.now() - 60_000)
+      await utimes(mine, before, before)
+      await cypress.fire('before:run', {})
+      await screenshot(cypress, { name: 'a' })
+      await cypress.fire('after:run', { totalFailed: 0 })
+      expect(uploads).toHaveLength(1)
+      expect(lines.join()).toMatch(/1 image in the folder isn't from this run.*screenshots.cypress/)
+    })
+
     it('uploads the folder as one build named cypress, with the CI settings', async () => {
       const { cypress, uploads } = setup()
       await screenshot(cypress, { name: 'a' })
@@ -245,6 +281,33 @@ describe('circi()', () => {
       await cypress.fire('after:run', { status: 'failed', failures: 1, message: 'no specs' })
       expect(lines).toEqual([])
       expect(uploads).toEqual([])
+    })
+
+    it('uploads nothing after a run with failed tests or a broken spec, unless told to', async () => {
+      const failed = setup()
+      await screenshot(failed.cypress, { name: 'a' })
+      await failed.cypress.fire('after:run', { totalFailed: 1, runs: [{ error: null }] })
+      expect(failed.uploads).toEqual([])
+      expect(failed.lines.join()).toContain('nothing uploaded: tests failed')
+
+      const broken = setup()
+      await screenshot(broken.cypress, { name: 'a' })
+      await broken.cypress.fire('after:run', { totalFailed: 0, runs: [{ error: 'no bundle' }] })
+      expect(broken.uploads).toEqual([])
+
+      const anyway = setup({ uploadOnFailure: true })
+      await screenshot(anyway.cypress, { name: 'a' })
+      await anyway.cypress.fire('after:run', { totalFailed: 1, runs: [] })
+      expect(anyway.uploads).toHaveLength(1)
+    })
+
+    it('with wait, fails the run when the upload fails or nothing was captured', async () => {
+      const down = setup({ uploadImpl: failing, wait: true })
+      await screenshot(down.cypress, { name: 'a' })
+      await expect(down.cypress.fire('after:run', { runs: [] })).rejects.toThrow('exit code 1')
+      await expect(setup({ wait: true }).cypress.fire('after:run', { runs: [] })).rejects.toThrow(
+        'exit code 1',
+      )
     })
 
     it('logs a failed upload and leaves the run alone, unless strict', async () => {

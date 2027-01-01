@@ -467,6 +467,8 @@ describe('health', () => {
       expect.arrayContaining(['dns', 'sessions', 'sign-in-redirects', 'git-webhooks', 'ci']),
     )
     expect(body.steps.find((s) => s.id === 'dns')?.values).toContain(`PUBLIC_URL=${ORIGIN}`)
+    // Each integration has its own webhook address, on its page: none is given here.
+    expect(body.steps.find((s) => s.id === 'git-webhooks')?.values).toEqual([])
     expect(body.steps.some((s) => s.id === 'github-app')).toBe(false)
     // No move is in progress: PREVIOUS_PUBLIC_URLS is not set.
     expect(body.previousHosts).toEqual([])

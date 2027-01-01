@@ -3,6 +3,7 @@ import { updateWorkspace } from '@circi/auth'
 import {
   ValidationError,
   WORKSPACE_PICTURE_MAX_BYTES,
+  WORKSPACE_PICTURE_TYPE,
   WORKSPACE_PICTURE_TYPES,
   workspacePictureUrl,
 } from '@circi/core'
@@ -62,9 +63,10 @@ export const dashboardWorkspacePictureRoutes: FastifyPluginAsync<Deps.Dashboard>
         versioned ? 'private, max-age=31536000, immutable' : 'private, max-age=0, must-revalidate',
       )
       .header('x-content-type-options', 'nosniff')
+      .header('content-security-policy', "sandbox; default-src 'none'")
     if (req.headers['if-none-match'] === etag) return reply.code(304).send()
     return reply
-      .header('content-type', picture.contentType)
+      .header('content-type', WORKSPACE_PICTURE_TYPE)
       .send(await deps.storage.get(picture.storageKey))
   })
 

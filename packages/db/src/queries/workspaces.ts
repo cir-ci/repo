@@ -1,4 +1,9 @@
-import { workspacePictureSha, workspacePictureUrl } from '@circi/core'
+import {
+  WORKSPACE_PICTURE_SIZE,
+  WORKSPACE_PICTURE_TYPE,
+  workspacePictureSha,
+  workspacePictureUrl,
+} from '@circi/core'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 
 import { files, member, userPreferences, workspace } from '#schema/index.ts'
@@ -105,12 +110,15 @@ export namespace getWorkspacePicture {
   export interface Result {
     sha256: string
     storageKey: string
-    contentType: string
     size: number | null
   }
 }
 
-/** The stored picture of a workspace (the file its `logo` names), or undefined when it has none. */
+/**
+ * The stored picture of a workspace (the file its `logo` names), or undefined when it has none.
+ * Only a file stored as a picture counts: the square PNG made from an upload, which is the kind of
+ * file whose size in pixels is recorded.
+ */
 export async function getWorkspacePicture(
   db: Database,
   workspaceId: string,
@@ -125,12 +133,20 @@ export async function getWorkspacePicture(
     .select({
       sha256: files.sha256,
       storageKey: files.storageKey,
-      contentType: files.contentType,
       size: files.size,
     })
     .from(files)
-    .where(and(eq(files.sha256, sha), eq(files.status, 'verified')))
-  return file ? { ...file, contentType: file.contentType ?? 'image/png' } : undefined
+    .where(
+      and(
+        eq(files.sha256, sha),
+        eq(files.status, 'verified'),
+        eq(files.kind, 'asset'),
+        eq(files.contentType, WORKSPACE_PICTURE_TYPE),
+        eq(files.width, WORKSPACE_PICTURE_SIZE),
+        eq(files.height, WORKSPACE_PICTURE_SIZE),
+      ),
+    )
+  return file
 }
 
 /**

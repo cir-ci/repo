@@ -45,6 +45,13 @@ describe('connectNote', () => {
       text: 'Slack is connected. Choose what each project uses.',
     })
     expect(connectNote('denied', 'Slack')?.text).toContain('canceled')
+    expect(connectNote('denied', 'GitHub', 'not-administrator')?.text).toContain(
+      'only someone who administers the account',
+    )
+    expect(connectNote('denied', 'GitHub', 'needs-instance-admin')?.text).toContain(
+      'Ask an instance admin to connect it',
+    )
+    expect(connectNote('denied', 'GitHub', 'other')?.text).toContain('canceled')
     expect(connectNote('failed', 'Slack')?.tone).toBe('danger')
     expect(connectNote(undefined, 'Slack')).toBeNull()
     expect(connectNote('other', 'Slack')).toBeNull()
@@ -211,8 +218,8 @@ describe('repositoryRows', () => {
 
   it("lists the host's repositories with their projects, mapped ones first", () => {
     expect(repositoryRows([project('web', 'acme/web'), project('www')], targets)).toEqual([
-      { ref: 'acme/web', label: 'acme/web', project: 'web', broken: false },
-      { ref: 'acme/www', label: 'acme/www', project: null, broken: false },
+      { ref: 'acme/web', label: 'acme/web', project: 'web', broken: false, oldWebhook: false },
+      { ref: 'acme/www', label: 'acme/www', project: null, broken: false, oldWebhook: false },
     ])
   })
 
@@ -223,9 +230,10 @@ describe('repositoryRows', () => {
       label: 'acme/gone',
       project: 'old',
       broken: true,
+      oldWebhook: false,
     })
     expect(repositoryRows(projects, null)).toEqual([
-      { ref: 'acme/gone', label: 'acme/gone', project: 'old', broken: false },
+      { ref: 'acme/gone', label: 'acme/gone', project: 'old', broken: false, oldWebhook: false },
     ])
   })
 })

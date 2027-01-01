@@ -2,7 +2,9 @@ import type { Database } from '@circi/db'
 import {
   autoAssignAllProjects,
   expireStalledBuilds,
+  failAbandonedBuilds,
   pruneFinishedJobs,
+  refreshStaleChecks,
   runExclusive,
   runRetention,
 } from '@circi/services'
@@ -46,7 +48,7 @@ function every(everyMs: number, pass: () => Promise<boolean>, onError: (err: unk
 
 /**
  * The interval-based sweeps: builds that stopped uploading are failed, retention expires old
- * builds and collects files, overdue review requests are announced, finished jobs are pruned.
+ * builds and collects files, merge checks that fell behind are reported again, overdue review requests are announced, finished jobs are pruned.
  * Every worker process starts them, but each sweep runs on one process at a time (a Postgres
  * try-lock) and never overlaps itself. Returns the function that stops them.
  */
@@ -84,6 +86,15 @@ export function startSweeps(deps: startWorker.Deps): () => void {
       }),
       (err) => logger.error({ err }, 'review sweep failed'),
     ),
+    // A git host that was down for longer than a job is retried leaves a merge check out of date.
+    every(
+      deps.staleCheckIntervalMs ?? 5 * 60_000,
+      exclusiveSweep(db, 'stale-checks', async () => {
+        const n = await refreshStaleChecks(db)
+        if (n > 0) logger.warn({ builds: n }, 'reporting builds whose git check is out of date')
+      }),
+      (err) => logger.error({ err }, 'could not look for out-of-date git checks'),
+    ),
     // The handover (Mondays) and snoozes that ended: items nobody has go to the person on triage.
     every(
       deps.triageAssignIntervalMs ?? 5 * 60_000,
@@ -93,12 +104,15 @@ export function startSweeps(deps: startWorker.Deps): () => void {
       }),
       (err) => logger.error({ err }, 'triage auto-assignment failed'),
     ),
-    // A job whose worker keeps dying is failed once its attempts are used, and gives up.
+    // A job whose worker keeps dying is failed once its attempts are used, and gives up; a build whose
+    // job failed before its give-up could run is failed too.
     every(
       deps.leaseSweepIntervalMs ?? 30_000,
       exclusiveSweep(db, 'expired-leases', async () => {
         const n = await giveUpExpiredJobs(deps)
         if (n > 0) logger.warn({ jobs: n }, 'failed jobs whose lease expired too many times')
+        const builds = await failAbandonedBuilds(db)
+        if (builds > 0) logger.warn({ builds }, 'failed builds no job was processing any more')
       }),
       (err) => logger.error({ err }, 'could not fail expired jobs'),
     ),

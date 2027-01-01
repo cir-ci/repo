@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ConflictError } from '#src/index.ts'
 import {
   getWorkspaceAuthSettings,
+  getSessionAccess,
   getSessionMethod,
   listRefusingWorkspaces,
   workspaceAcceptsSession,
@@ -94,6 +95,10 @@ describe('session methods', () => {
     const unscoped = await seedSession(t.db, owner.id)
     await recordSessionMethod(t.db, unscoped.id, 'workspace-oidc')
     expect(await getSessionMethod(t.db, unscoped.id)).toBeUndefined()
+    // Without its workspace the session opens nothing: it counts as gone.
+    const access = (sessionId: string) => getSessionAccess(t.db, { sessionId, userId: owner.id })
+    expect(await access(s.id)).toMatchObject({ method: { scopedTo: workspace.id } })
+    expect(await access(unscoped.id)).toBeUndefined()
   })
 })
 

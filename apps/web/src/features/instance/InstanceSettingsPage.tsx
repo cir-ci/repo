@@ -16,6 +16,7 @@ import { type ReactNode, useState } from 'react'
 
 import { useDocumentTitle } from '#lib/document-title.ts'
 import { toast } from '#lib/toast.ts'
+import { useDraft } from '#lib/use-draft.ts'
 
 import { AdminFrame } from './AdminFrame.tsx'
 import {
@@ -63,14 +64,11 @@ export function InstanceSettingsPage() {
   return (
     <AdminFrame
       title="Instance settings"
-      loading={!data && !error}
+      loading={!data}
       error={error}
       onRetry={() => void refetch()}
     >
-      {data ? (
-        // Keyed by what is saved, so a save (or a change elsewhere) resets the draft.
-        <SettingsForm key={JSON.stringify(data.config)} settings={data} />
-      ) : null}
+      {data ? <SettingsForm settings={data} /> : null}
       <GithubAppSection result={search.githubApp} />
     </AdminFrame>
   )
@@ -79,20 +77,25 @@ export function InstanceSettingsPage() {
 function SettingsForm({ settings }: { settings: InstanceAdmin.Settings }) {
   const { config } = settings
   const save = useSaveInstanceConfig()
-  const [draft, setDraft] = useState<ConfigDraft>(() => draftOf(config))
+  const { values: draft, edit, discard, settle } = useDraft<ConfigDraft>(draftOf(config))
   const [shown, setShown] = useState(false)
   const problems = configProblems(config, draft)
   const dirty = isDirty(config, draft)
 
   const update = (change: (d: ConfigDraft) => ConfigDraft) => {
-    setDraft(change(draft))
+    edit(change(draft))
     if (save.isError) save.reset()
   }
 
   function submit() {
     setShown(true)
     if (!dirty || Object.keys(problems).length > 0) return
-    save.mutate(saveRequests(config, draft))
+    save.mutate(saveRequests(config, draft), {
+      onSuccess: () => {
+        settle(draft)
+        setShown(false)
+      },
+    })
   }
 
   return (
@@ -127,7 +130,7 @@ function SettingsForm({ settings }: { settings: InstanceAdmin.Settings }) {
           variant="ghost"
           disabled={!dirty || save.isPending}
           onClick={() => {
-            setDraft(draftOf(config))
+            discard()
             setShown(false)
             save.reset()
           }}

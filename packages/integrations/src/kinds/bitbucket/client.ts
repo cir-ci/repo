@@ -15,7 +15,7 @@ import { createHttpClient } from '#src/http.ts'
 export interface BitbucketOptions {
   /** Default `https://api.bitbucket.org/2.0`. */
   apiUrl?: string
-  /** What Bitbucket signs deliveries with (`X-Hub-Signature`), for `verifyWebhook`. */
+  /** The secret of the shared webhook address (`X-Hub-Signature`), for `verifyWebhook`. */
   webhookSecret?: string
   /** Replaceable in tests. */
   fetch?: typeof fetch
@@ -111,11 +111,11 @@ export class BitbucketCloud implements GitProvider {
       ...(this.#options.fetch ? { fetch: this.#options.fetch } : {}),
       headers: { accept: 'application/json', authorization },
       // 401: the token is wrong, expired or revoked. Retrying cannot help.
-      fail: ({ status, data }) =>
+      fail: ({ status, data, retryAfter }) =>
         new ProviderApiError(
           status,
           `Bitbucket ${method} ${path}: ${text(obj(obj(data).error).message) ?? `HTTP ${status}`}`,
-          { revoked: status === 401 },
+          { revoked: status === 401, retryAfter },
         ),
     }).request(method, path, body === undefined ? {} : { body })
     return res.data
@@ -267,6 +267,29 @@ export class BitbucketCloud implements GitProvider {
     const id = text(obj(data).id)
     if (!id) throw new ProviderApiError(502, 'Bitbucket returned no comment id')
     return id
+  }
+
+  /** A comment on a pull request as Bitbucket has it. */
+  readComment(
+    repo: string,
+    prNumber: number,
+    commentId: string,
+    credentials?: string,
+  ): Promise<unknown> {
+    return this.#call(
+      credentials,
+      'GET',
+      `/repositories/${repoPath(repo)}/pullrequests/${prNumber}/comments/${encodeURIComponent(commentId)}`,
+    )
+  }
+
+  /** A pull request as Bitbucket has it. */
+  readPullRequest(repo: string, prNumber: number, credentials?: string): Promise<unknown> {
+    return this.#call(
+      credentials,
+      'GET',
+      `/repositories/${repoPath(repo)}/pullrequests/${prNumber}`,
+    )
   }
 
   /**

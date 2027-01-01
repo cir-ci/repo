@@ -236,19 +236,31 @@ describe('GitHub', () => {
     expect(webhook.events({ 'x-github-event': 'push' }, {})).toEqual([])
     expect(webhook.deliveryId({ 'x-github-delivery': 'd-1' }, Buffer.alloc(0))).toBe('d-1')
     expect(webhook.deliveryId({}, Buffer.alloc(0))).toBeNull()
-    // The App's own secret is configured on GitHub: nothing to show.
-    expect('secret' in webhook).toBe(false)
+    // One webhook for the App, with the secret configured on GitHub: nothing to show.
+    expect('perIntegration' in webhook).toBe(false)
   })
 })
 
 describe('GitLab', () => {
-  it('derives its webhook secret from the instance secret', () => {
-    const secret = gitOf(gitlab).webhook.secret?.(ctx())
-    expect(secret).toBe(derivedWebhookSecret('instance-secret', 'gitlab'))
+  it('keeps the secret of the shared webhook address, for webhooks set up with it', () => {
+    const secret = derivedWebhookSecret('instance-secret', 'gitlab')
     expect(secret).toBe(
       createHmac('sha256', 'instance-secret').update('circi:gitlab-webhook').digest('hex'),
     )
-    expect(gitOf(bitbucket).webhook.secret?.(ctx())).not.toBe(secret)
+    expect(derivedWebhookSecret('instance-secret', 'bitbucket')).not.toBe(secret)
+  })
+
+  it("verifies a delivery to an integration's own address with that integration's secret", () => {
+    const own = gitOf(gitlab).webhook.perIntegration
+    const body = Buffer.from('{}')
+    expect(own?.verify('mine', body, { 'x-gitlab-token': 'mine' })).toBe(true)
+    expect(own?.verify('mine', body, { 'x-gitlab-token': 'theirs' })).toBe(false)
+    expect(own?.verify('mine', body, {})).toBe(false)
+    const signature = (secret: string) =>
+      `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`
+    const signed = gitOf(bitbucket).webhook.perIntegration
+    expect(signed?.verify('mine', body, { 'x-hub-signature': signature('mine') })).toBe(true)
+    expect(signed?.verify('mine', body, { 'x-hub-signature': signature('theirs') })).toBe(false)
   })
 
   it('verifies the webhook token through its provider', () => {
@@ -308,6 +320,22 @@ describe('GitLab', () => {
   })
 })
 
+/** A pull request as `confirm` reads it from Bitbucket, coming from `repository`. */
+const readFrom = (repository: object) =>
+  gitOf(bitbucket).webhook.perIntegration?.confirm(
+    {
+      type: 'pull_request',
+      repo: { ref: 'acme/web', connection: { externalId: 'acme' } },
+      number: 4,
+      author: null,
+      head: {},
+    },
+    { externalId: 'acme', credentials: JSON.stringify({ token: 't' }) },
+    ctx({
+      fetch: async () => Response.json({ id: 4, source: { branch: { name: 'main' }, repository } }),
+    }),
+  )
+
 describe('Bitbucket', () => {
   it('turns pull request hooks into events with the source commit and branch', () => {
     const { webhook } = gitOf(bitbucket)
@@ -332,8 +360,27 @@ describe('Bitbucket', () => {
         head: { sha: 'abc123', branch: 'feature' },
       },
     ])
+    const headOf = (repository: object | null) =>
+      webhook.events(
+        { 'x-event-key': 'pullrequest:updated' },
+        {
+          repository: { full_name: 'acme/Web', workspace: { slug: 'acme' } },
+          pullrequest: { id: 4, source: { branch: { name: 'main' }, repository } },
+        },
+      )[0]
+    expect(headOf({ full_name: 'acme/web' })).toMatchObject({ head: { branch: 'main' } })
+    expect(headOf({ full_name: 'acme/web' })).not.toMatchObject({ head: { fork: true } })
+    expect(headOf({ full_name: 'ann/web' })).toMatchObject({ head: { fork: true } })
+    // The fork was deleted.
+    expect(headOf(null)).toMatchObject({ head: { fork: true } })
     expect(webhook.deliveryId({ 'x-request-uuid': 'r1' }, Buffer.alloc(0))).toBe('bitbucket:r1')
     expect(webhook.deliveryId({}, Buffer.alloc(0))).toBeNull()
+  })
+
+  it('knows a fork of a pull request read from Bitbucket, not only of one in a delivery', async () => {
+    expect(await readFrom({ full_name: 'ann/web' })).toMatchObject({ head: { fork: true } })
+    expect(await readFrom({ full_name: 'acme/web' })).toMatchObject({ head: { branch: 'main' } })
+    expect(await readFrom({ full_name: 'acme/web' })).not.toMatchObject({ head: { fork: true } })
   })
 
   it('wants a workspace id, lowercases it, and takes an optional username', () => {

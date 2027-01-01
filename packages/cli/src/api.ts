@@ -196,14 +196,19 @@ export class ApiClient {
     return this.json('GET', '/v1/project')
   }
 
+  /**
+   * With the `key` of an earlier call, the server answers with the build that one made and new links
+   * for the files it still lacks.
+   */
   createBuild(
     body: Record<string, unknown>,
+    key: string = randomUUID(),
   ): Promise<{ build: ApiClient.Build; uploads: ApiClient.UploadInstruction[] }> {
     // One key per call, the same on every resend: when an answer is lost (a gateway timing out
     // after the server committed) the resend gets the build the first request made, not another.
     return this.json('POST', '/v1/builds', body, {
       safe: true,
-      headers: { 'idempotency-key': randomUUID() },
+      headers: { 'idempotency-key': key },
     })
   }
 

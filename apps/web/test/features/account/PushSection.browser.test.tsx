@@ -4,6 +4,7 @@ import { page } from 'vitest/browser'
 import { NotificationsPage } from '#features/account/NotificationsPage.tsx'
 import { AddToHomeScreenSheet } from '#features/pwa/AddToHomeScreenSheet.tsx'
 import { usePwaStore } from '#lib/stores/pwa-store.ts'
+import { mockAuthClient } from '#test/support/auth-client.ts'
 import { fixedClock } from '#test/support/clock.ts'
 import { fakePushEnv, SUBSCRIPTION } from '#test/support/push-env.ts'
 import { renderPage } from '#test/support/render.tsx'
@@ -149,6 +150,22 @@ describe('Push notifications in settings', () => {
       .element(page.getByText(/Allow them in your browser's or device's settings/))
       .toBeVisible()
     await expect.element(here()).toBeDisabled()
+  })
+
+  it("says why a sign-in that covers one workspace can't turn this device on, but lets it turn off", async () => {
+    await page.viewport(1000, 900)
+    fakePushEnv({ permission: 'granted' })
+    mockAuthClient({
+      listSessions: async () => ({ data: null, error: { code: 'WORKSPACE_SESSION' } }),
+    })
+    await renderPage(<NotificationsPage />, {
+      api: { ...API, 'GET /api/push/devices': { body: { devices: [] } } },
+      beforeRender: () => usePwaStore.setState({ pushPermission: 'granted', pushEndpoint: null }),
+    })
+    await expect.element(page.getByText(/To get notifications on this device/)).toBeVisible()
+    await expect.element(here()).toBeDisabled()
+    usePwaStore.setState({ pushEndpoint: SUBSCRIPTION.endpoint })
+    await expect.element(here()).toBeEnabled()
   })
 
   it('removes another device with Remove, and keeps this one', async () => {

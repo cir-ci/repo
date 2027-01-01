@@ -55,12 +55,19 @@ describe('linkProjectToGithub', () => {
     const { ctx, asked } = githubFake(['42'])
     expect(await getProjectLink(t.db, project.id, integrationRegistry.gitKinds())).toBeUndefined()
 
-    await linkProjectToGithub(t.db, project.id, { installationId: '42', repoRef: 'Acme/Web' }, ctx)
+    await linkProjectToGithub(
+      t.db,
+      project.id,
+      { installationId: '42', repoRef: 'Acme/Web' },
+      ctx,
+      'operator',
+    )
     await linkProjectToGithub(
       t.db,
       second.project.id,
       { installationId: '42', repoRef: 'acme/api' },
       ctx,
+      'operator',
     )
     expect(asked).toEqual(['42', '42'])
     expect(await getProjectLink(t.db, project.id, integrationRegistry.gitKinds())).toEqual({
@@ -85,7 +92,13 @@ describe('linkProjectToGithub', () => {
     const { ctx } = githubFake([])
     const before = (await t.db.select().from(schema.integrations)).length
     await expect(
-      linkProjectToGithub(t.db, project.id, { installationId: '777', repoRef: 'a/b' }, ctx),
+      linkProjectToGithub(
+        t.db,
+        project.id,
+        { installationId: '777', repoRef: 'a/b' },
+        ctx,
+        'operator',
+      ),
     ).rejects.toMatchObject({ code: 'unreachable' })
     expect((await t.db.select().from(schema.integrations)).length).toBe(before)
     expect(await getProjectLink(t.db, project.id, integrationRegistry.gitKinds())).toBeUndefined()
@@ -100,9 +113,16 @@ describe('linkProjectToGithub', () => {
       theirs.project.id,
       { installationId: '888', repoRef: 'o/x' },
       ctx,
+      'operator',
     )
     await expect(
-      linkProjectToGithub(t.db, mine.project.id, { installationId: '888', repoRef: 'o/y' }, ctx),
+      linkProjectToGithub(
+        t.db,
+        mine.project.id,
+        { installationId: '888', repoRef: 'o/y' },
+        ctx,
+        'operator',
+      ),
     ).rejects.toMatchObject({ code: 'conflict' })
     expect(
       await getProjectLink(t.db, mine.project.id, integrationRegistry.gitKinds()),
@@ -118,24 +138,48 @@ describe('linkProjectToGithub', () => {
     const { project } = await seedProject(t.db)
     const { ctx, asked } = githubFake(['1'])
     await expect(
-      linkProjectToGithub(t.db, project.id, { installationId: 'abc', repoRef: 'a/b' }, ctx),
+      linkProjectToGithub(
+        t.db,
+        project.id,
+        { installationId: 'abc', repoRef: 'a/b' },
+        ctx,
+        'operator',
+      ),
     ).rejects.toMatchObject({ code: 'invalid_input' })
     expect(asked).toEqual([])
     const bare: IntegrationDefinition.Context = { ...ctx, gitProviders: {} }
     await expect(
-      linkProjectToGithub(t.db, project.id, { installationId: '1', repoRef: 'a/b' }, bare),
+      linkProjectToGithub(
+        t.db,
+        project.id,
+        { installationId: '1', repoRef: 'a/b' },
+        bare,
+        'operator',
+      ),
     ).rejects.toMatchObject({ code: 'invalid_input' })
   })
 
   it('clears a needs-attention mark, as saying "I reinstalled the App" does', async () => {
     const { project } = await seedProject(t.db)
     const { ctx } = githubFake(['555'])
-    await linkProjectToGithub(t.db, project.id, { installationId: '555', repoRef: 'a/one' }, ctx)
+    await linkProjectToGithub(
+      t.db,
+      project.id,
+      { installationId: '555', repoRef: 'a/one' },
+      ctx,
+      'operator',
+    )
     await markInstallationNeedsAttention(t.db, 'github', '555', 'gone')
     expect(
       await getProjectGitAttention(t.db, project.id, integrationRegistry.gitKinds()),
     ).toBeDefined()
-    await linkProjectToGithub(t.db, project.id, { installationId: '555', repoRef: 'a/one' }, ctx)
+    await linkProjectToGithub(
+      t.db,
+      project.id,
+      { installationId: '555', repoRef: 'a/one' },
+      ctx,
+      'operator',
+    )
     expect(
       await getProjectGitAttention(t.db, project.id, integrationRegistry.gitKinds()),
     ).toBeUndefined()
@@ -149,6 +193,7 @@ describe('linkProjectToGithub', () => {
         '00000000-0000-0000-0000-000000000000',
         { installationId: '1', repoRef: 'a/b' },
         ctx,
+        'operator',
       ),
     ).rejects.toBeInstanceOf(NotFoundError)
   })
@@ -157,7 +202,13 @@ describe('linkProjectToGithub', () => {
     const { project } = await seedProject(t.db)
     const { ctx } = githubFake(['9'])
     await seedGitLink(t.db, project.id, { kind: 'gitlab', externalId: 'h#1', repoRef: 'g/h' })
-    await linkProjectToGithub(t.db, project.id, { installationId: '9', repoRef: 'a/b' }, ctx)
+    await linkProjectToGithub(
+      t.db,
+      project.id,
+      { installationId: '9', repoRef: 'a/b' },
+      ctx,
+      'operator',
+    )
     expect(
       (await listProjectIntegrations(t.db, project.id, integrationRegistry.gitKinds())).map(
         (i) => i.kind,

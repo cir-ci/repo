@@ -10,6 +10,11 @@ export const buildChecks = pgTable('build_checks', {
     .primaryKey()
     .references(() => builds.id, { onDelete: 'cascade' }),
   checkRunId: text('check_run_id').notNull(),
+  /**
+   * The state of the build the check last showed (`buildStateKey`), to find checks that fell behind.
+   * Null when a release before this column reported it.
+   */
+  reportedState: text('reported_state'),
   /** When the check run was first created; shown in the build's activity. */
   createdAt: createdAt(),
 })

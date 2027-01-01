@@ -27,6 +27,12 @@ export const integrations = pgTable(
     externalId: text('external_id').notNull(),
     /** Sealed with `sealSecret` (`@circi/core`); never sent to the dashboard. */
     encryptedCredentials: text('encrypted_credentials'),
+    /**
+     * The secret of this integration's own webhook address, sealed like the credentials; made the
+     * first time an owner or admin opens the page that shows it. Only for the git hosts whose
+     * webhook people add by hand (GitLab, Bitbucket).
+     */
+    encryptedWebhookSecret: text('encrypted_webhook_secret'),
     needsAttention: boolean('needs_attention').notNull().default(false),
     needsAttentionReason: text('needs_attention_reason'),
     /** When it first needed attention (kept while it keeps failing); null while it works. */
@@ -55,6 +61,13 @@ export const integrationProjects = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
     externalRef: text('external_ref').notNull(),
+    /**
+     * When the host first reported about this repository through the integration's own webhook
+     * address, and when it last did through the address all integrations of a kind shared before.
+     * Once the first is set, the shared address no longer speaks for the repository.
+     */
+    ownWebhookAt: timestamp('own_webhook_at', { withTimezone: true }),
+    sharedWebhookAt: timestamp('shared_webhook_at', { withTimezone: true }),
     extra: jsonb('extra').$type<Record<string, unknown>>().notNull().default({}),
     createdAt: createdAt(),
   },

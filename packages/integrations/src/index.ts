@@ -6,6 +6,7 @@
 export { defineIntegration, definitionProblems } from '#src/sdk/define.ts'
 export type { EventsField, IntegrationDefinition } from '#src/sdk/definition.ts'
 export {
+  AdminCheckIncompleteError,
   IntegrationConflictError,
   IntegrationError,
   type IntegrationErrorCode,
@@ -14,6 +15,13 @@ export {
   InvalidCredentialsError,
   InvalidInputError,
 } from '#src/sdk/errors.ts'
+export {
+  AnswerTooLargeError,
+  outboundFetch,
+  PrivateAddressError,
+  privateHostOf,
+} from '#src/outbound-fetch.ts'
+export { isPrivateServerReason } from '#src/outbound.ts'
 export { derivedWebhookSecret } from '#src/git/support.ts'
 export {
   mappedEvents,
