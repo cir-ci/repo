@@ -176,7 +176,7 @@ describe('ProjectsPage', () => {
     })
     await show()
     await expect.element(page.getByText('Connect a CI job')).toBeVisible()
-    await expect.element(page.getByText('npx circi upload ./screenshots --wait')).toBeVisible()
+    await expect.element(page.getByText('npx @circi/cli upload ./screenshots --wait')).toBeVisible()
   })
 
   it('hides the Connect a CI job panel once any project has a build', async () => {

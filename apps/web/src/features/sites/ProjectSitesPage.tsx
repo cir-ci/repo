@@ -26,7 +26,7 @@ import { CustomDomainSection } from './CustomDomainSection.tsx'
 import styles from './ProjectSitesPage.module.css'
 
 const UPLOAD_EXAMPLE =
-  'CIRCI_TOKEN=… CIRCI_API_URL=… \\\n  npx circi storybook upload ./storybook-static'
+  'CIRCI_TOKEN=… CIRCI_API_URL=… \\\n  npx @circi/cli storybook upload ./storybook-static'
 
 /**
  * A project's hosted sites: each branch's current address, and recent uploads by commit. The

@@ -187,7 +187,7 @@ describe('New project dialog', () => {
     const writeText = stubClipboard()
     await dialog.getByRole('button', { name: 'Copy Other example' }).click()
     await expect.poll(() => writeText.mock.calls.length).toBe(1)
-    expect(writeText.mock.calls[0]?.[0]).toContain('npx circi upload ./screenshots --wait')
+    expect(writeText.mock.calls[0]?.[0]).toContain('npx @circi/cli upload ./screenshots --wait')
     await expect
       .element(dialog.getByRole('button', { name: 'Copy Other example' }))
       .toHaveTextContent('Copied')

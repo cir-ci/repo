@@ -156,7 +156,7 @@ export function ProjectsPage() {
                       Each project gets a token. Upload screenshots after your tests run and CirCI
                       compares them with the default branch.
                     </Text>
-                    <pre className={styles.code}>npx circi upload ./screenshots --wait</pre>
+                    <pre className={styles.code}>npx @circi/cli upload ./screenshots --wait</pre>
                   </section>
                 )}
               </>

@@ -21,7 +21,7 @@ Then, in CI, with `CIRCI_API_URL` and `CIRCI_TOKEN` set:
 
 ```sh
 npx storybook build
-npx circi-storybook upload --wait
+npx @circi/storybook upload --wait
 ```
 
 Or let it build first with `--build`. Without the token, or without `CIRCI_API_URL`, the screenshots are written to `.circi/screenshots/storybook` and nothing is uploaded, as with `@circi/vitest`.
@@ -39,7 +39,7 @@ Before the screenshot the page has to be still: Storybook has reported the story
 
 ## Options
 
-All of them are optional. In `circi({ … })` they are `circi.Options`; `circi-storybook upload` takes them as flags, which override the config.
+All of them are optional. In `circi({ … })` they are `circi.Options`; `npx @circi/storybook upload` takes them as flags, which override the config.
 
 | Option                                                                  | Flag                                          | Meaning                                                                                                                                  |
 | ----------------------------------------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |

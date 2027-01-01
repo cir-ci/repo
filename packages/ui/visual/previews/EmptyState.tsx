@@ -67,7 +67,7 @@ export const FirstRunCommand = () => (
       action={
         <CommandBlock
           command={
-            'CIRCI_TOKEN=… CIRCI_API_URL=https://ci.example.com \\\n  npx circi upload ./screenshots --wait'
+            'CIRCI_TOKEN=… CIRCI_API_URL=https://ci.example.com \\\n  npx @circi/cli upload ./screenshots --wait'
           }
         />
       }

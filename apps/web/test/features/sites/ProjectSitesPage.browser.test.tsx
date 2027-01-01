@@ -119,7 +119,7 @@ describe('ProjectSitesPage', () => {
       body: 'Upload a built Storybook or report from CI.',
       action: 'Copy',
     })
-    await expect.element(page.getByText(/npx circi storybook upload/)).toBeVisible()
+    await expect.element(page.getByText(/npx @circi\/cli storybook upload/)).toBeVisible()
     // Settings aren't linked from an app page.
     expect(root.querySelector('a')).toBeNull()
     expect(root.textContent).not.toMatch(/settings/i)

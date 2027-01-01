@@ -5,7 +5,7 @@ export { uploadStorybook } from './run.ts'
 
 /**
  * The CirCI addon for Storybook: list it in `.storybook/main.ts`, where its options live. The
- * `circi-storybook upload` command reads them from there; flags override them.
+ * `npx @circi/storybook upload` command reads them from there; flags override them.
  *
  * ```ts
  * addons: [circi({ name: 'storybook', browsers: ['chromium'] })]

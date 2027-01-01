@@ -311,7 +311,7 @@ function ScopedBuilds({
                   scoped ? (
                     <CommandBlock
                       onCopy={copiedToast('Command')}
-                      command={`CIRCI_TOKEN=… CIRCI_API_URL=${window.location.origin} \\\n  npx circi upload ./screenshots --wait`}
+                      command={`CIRCI_TOKEN=… CIRCI_API_URL=${window.location.origin} \\\n  npx @circi/cli upload ./screenshots --wait`}
                     />
                   ) : undefined
                 }

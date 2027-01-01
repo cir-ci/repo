@@ -151,7 +151,7 @@ describe('CommandBlock', () => {
   it('wraps a long command in mono 12 and copies it', async () => {
     const writeText = stubClipboard()
     const command =
-      'CIRCI_TOKEN=… CIRCI_API_URL=https://ci.example.com \\\n  npx circi upload ./screenshots --wait'
+      'CIRCI_TOKEN=… CIRCI_API_URL=https://ci.example.com \\\n  npx @circi/cli upload ./screenshots --wait'
     await render(
       <div style={{ width: 800 }}>
         <CommandBlock command={command} />

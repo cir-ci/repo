@@ -202,7 +202,9 @@ describe('ProjectPage', () => {
       action: 'Copy',
       centred: true,
     })
-    await expect.element(page.getByText(/npx circi upload \.\/screenshots --wait/)).toBeVisible()
+    await expect
+      .element(page.getByText(/npx @circi\/cli upload \.\/screenshots --wait/))
+      .toBeVisible()
     await expect.element(page.getByText(/CIRCI_TOKEN=…/)).toBeVisible()
   })
 
@@ -271,7 +273,7 @@ describe('ProjectPage', () => {
       announcer: true,
     })
     await expectEmptyState('No older builds')
-    expect(page.getByText(/npx circi upload/).elements()).toHaveLength(0)
+    expect(page.getByText(/npx @circi\/cli upload/).elements()).toHaveLength(0)
   })
 
   it("says the project doesn't exist for a 404", async () => {
