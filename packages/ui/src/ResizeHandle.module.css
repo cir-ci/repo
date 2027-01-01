@@ -30,7 +30,7 @@
 .root[data-active]::after {
   left: 3px;
   width: 3px;
-  border-radius: 4px;
+  border-radius: var(--circi-radius-inline);
   background: var(--circi-accent-text);
 }
 

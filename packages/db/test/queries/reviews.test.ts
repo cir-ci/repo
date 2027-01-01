@@ -54,7 +54,23 @@ describe('listReviewRequests', () => {
           and(eq(schema.screenshotDiffs.buildId, build.id), eq(schema.screenshotDiffs.name, name)),
         )
     }
+    await t.db
+      .update(schema.builds)
+      .set({ prTitle: 'Redesign' })
+      .where(eq(schema.builds.id, build.id))
+    await t.db
+      .update(schema.screenshotDiffs)
+      .set({ footprint: '1'.repeat(360) })
+      .where(eq(schema.screenshotDiffs.name, 'a'))
     const [item] = await listReviewRequests(t.db, { userId: owner.id, tab: 'for-you', now })
+    expect(item?.build).toMatchObject({
+      title: 'Redesign',
+      preview: [
+        { name: 'a', status: 'changed', footprint: '1'.repeat(360) },
+        { name: 'b', status: 'changed', footprint: null },
+        { name: 'c', status: 'changed', footprint: null },
+      ],
+    })
     expect(item?.changes).toEqual({ changed: 3, added: 1, removed: 0, unchanged: 1, failed: 0 })
     // The project's threshold comes along: the size groups start from it.
     expect(item?.project.diffThreshold).toBe(0)

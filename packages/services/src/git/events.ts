@@ -20,7 +20,11 @@ import {
 import type { IntegrationDefinition } from '@circi/integrations'
 import type { CommandIgnoredReason } from '@circi/integrations/git'
 
-import { recordPullRequestAuthor, requeueBuild } from '#src/builds/lifecycle.ts'
+import {
+  recordPullRequestAuthor,
+  recordPullRequestTitle,
+  requeueBuild,
+} from '#src/builds/lifecycle.ts'
 import { reviewBuild } from '#src/reviews/reviews.ts'
 
 /**
@@ -122,7 +126,7 @@ type Of<T extends IntegrationDefinition.GitEvent['type']> = Extract<
   { type: T }
 >
 
-/** The pull request's author replaces the login CI sent on every build of that pull request. */
+/** The pull request's author and title replace what CI sent on every build of that pull request. */
 async function onPullRequest(
   db: Database,
   input: handleGitEvents.Input,
@@ -156,6 +160,15 @@ async function onPullRequest(
         login: event.author.login,
         providerId: event.author.accountId ?? null,
         provider: kind,
+      })
+    }
+    if (event.title) {
+      // eslint-disable-next-line no-await-in-loop
+      await recordPullRequestTitle(db, {
+        projectId: project.id,
+        prNumber: event.number,
+        title: event.title,
+        updatedAt: event.titleUpdatedAt,
       })
     }
   }

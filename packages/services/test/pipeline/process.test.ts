@@ -1,4 +1,4 @@
-import { getBuild, getFile } from '@circi/db/queries'
+import { getBuild, getBuildDetail, getFile, listBuildsForProject } from '@circi/db/queries'
 import {
   createBuild,
   listBuildDiffs,
@@ -76,6 +76,7 @@ function fakeDiff(unreadable: string[] = []) {
         score: 0.001,
         changed: true,
         diffPng: Buffer.from(`diff:${base.toString()}:${head.toString()}`),
+        where: { footprint: '9'.padEnd(360, '0'), areas: [[0, 0, 0.5, 0.25]] },
         ignoredChangedPixels: 0,
         ignoredRegions: [],
       }
@@ -124,6 +125,50 @@ async function uploadBuild(
   })
   return created
 }
+
+describe('where a screenshot changed', () => {
+  it('is stored with the diff, and lists show the first three changed screenshots', async () => {
+    const { project, owner } = await seedProject(t.db)
+    const names = ['a', 'b', 'c', 'd', 'same', 'zgone']
+    const shots = (v: string) =>
+      Object.fromEntries(names.map((n) => [n, n === 'same' ? n : `${n}:${v}`]))
+    const first = await uploadBuild(
+      project.id,
+      { commitSha: 'aaa1001', branch: 'main' },
+      shots('one'),
+    )
+    await processBuild({ db: t.db, storage, diff: fakeDiff().diff }, first.id)
+    await reviewBuild(t.db, { buildId: first.id, userId: owner.id, state: 'approved' })
+    const { zgone: _gone, ...second } = shots('two')
+    const next = await uploadBuild(
+      project.id,
+      { commitSha: 'aaa1002', branch: 'fix', ancestorShas: ['aaa1001'] },
+      { ...second, aa: 'new' },
+    )
+    await processBuild({ db: t.db, storage, diff: fakeDiff().diff }, next.id)
+
+    const footprint = '9'.padEnd(360, '0')
+    const [listed, before] = await listBuildsForProject(t.db, project.id, { limit: 2 })
+    expect(listed?.preview).toEqual([
+      { name: 'a', status: 'changed', footprint },
+      { name: 'aa', status: 'added', footprint: null },
+      { name: 'b', status: 'changed', footprint },
+    ])
+    expect(before?.preview.map((p) => p.status)).toEqual(['added', 'added', 'added'])
+    const detail = await getBuildDetail(t.db, project.id, next.number)
+    const where = detail?.diffs.map((d) => [d.name, d.footprint, d.changedAreas])
+    const changed = [footprint, [[0, 0, 0.5, 0.25]]]
+    expect(where).toEqual([
+      ['a', ...changed],
+      ['aa', null, null],
+      ['b', ...changed],
+      ['c', ...changed],
+      ['d', ...changed],
+      ['same', null, null],
+      ['zgone', null, null],
+    ])
+  })
+})
 
 describe('processBuild image work', () => {
   it('does no image work for screenshots whose files were already processed', async () => {

@@ -20,6 +20,12 @@ function isPickerIcon(file: BuiltFile): boolean {
   return file.moduleIds.every((id) => LUCIDE_ICON.test(id))
 }
 
+/**
+ * The next design's fonts and the small script and stylesheet that declare them
+ * (`lib/next-fonts.ts`): behind a switch that is off, so only a page that has it on fetches them.
+ */
+const NEXT_DESIGN = /(^|\/)(next-fonts|anybody|libre-franklin)-/
+
 const isCode = (name: string) => /\.(js|css)$/.test(name)
 
 /**
@@ -30,6 +36,7 @@ const isCode = (name: string) => /\.(js|css)$/.test(name)
 export function precacheEntries(files: readonly BuiltFile[]): string[] {
   const picked = files.filter((file) => {
     if (!file.fileName.startsWith('assets/') || file.fileName.endsWith('.map')) return false
+    if (NEXT_DESIGN.test(file.fileName)) return false
     if (/\.woff2?$/.test(file.fileName)) return file.fileName.includes('-latin-')
     return !isPickerIcon(file)
   })

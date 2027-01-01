@@ -5,6 +5,7 @@ import { webhookUrlProblem } from '@circi/core/node'
 import { z } from 'zod'
 
 import { headerValue } from '#src/git/provider.ts'
+import { titled } from '#src/git/pull-request-title.ts'
 import { ignoredReply, parseCommand, RERUN_UNDECIDED_REPLY } from '#src/git/render.ts'
 import {
   connectFailure,
@@ -73,8 +74,22 @@ function events(
   const repo = repoOf(p)
   if (event === 'Merge Request Hook') {
     const attrs = asRecord(p.object_attributes)
-    if (attrs.action !== 'open' && attrs.action !== 'reopen') return []
     const iid = Number(attrs.iid)
+    const title = str(attrs.title)
+    // An update matters only when it changed the title; its user is whoever did it, not the author.
+    if (attrs.action === 'update' && 'title' in asRecord(p.changes)) {
+      if (!repo || !title || !Number.isInteger(iid)) return []
+      return [
+        {
+          type: 'pull_request',
+          repo,
+          number: iid,
+          author: null,
+          ...titled(title, attrs.updated_at),
+        },
+      ]
+    }
+    if (attrs.action !== 'open' && attrs.action !== 'reopen') return []
     // The user of an open or reopen event is the one who did it; they are the author on open.
     const user = asRecord(p.user)
     const login = str(user.username)
@@ -86,6 +101,7 @@ function events(
         repo,
         number: iid,
         author: { login, ...(accountId ? { accountId } : {}) },
+        ...titled(title, attrs.updated_at),
       },
     ]
   }
@@ -126,6 +142,7 @@ async function confirm(
       host.readMergeRequest(event.repo.ref, event.number, credentials),
     )
     const author = asRecord(asRecord(found).author)
+    const title = str(asRecord(found).title)
     const login = str(author.username)
     const accountId = str(author.id)
     if (!login || !accountId) return null
@@ -134,6 +151,7 @@ async function confirm(
       repo: event.repo,
       number: event.number,
       author: { login, accountId },
+      ...titled(title, asRecord(found).updated_at),
     }
   }
   if (event.type !== 'command' || !event.commentId) return null

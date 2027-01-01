@@ -32,11 +32,7 @@
   transition:
     opacity 160ms ease-out,
     transform 160ms ease-out;
-}
-
-/* The one shadow in the system: in light, hairlines alone don't lift white off white. */
-:root[data-circi-color-scheme='light'] .root {
-  box-shadow: 0 8px 24px rgb(28 15 12 / 14%);
+  box-shadow: var(--circi-shadow-popup);
 }
 
 .root[data-tone='error'] {
@@ -125,5 +121,101 @@
 @media (max-width: 819.98px) {
   .viewport {
     inset-block-end: calc(72px + env(safe-area-inset-bottom, 0));
+  }
+}
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .viewport {
+    inset-block-end: calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Ink, so it reads apart from the page it lies over. */
+  .root {
+    width: auto;
+    max-width: min(560px, 100%);
+    min-height: 40px;
+    gap: 0;
+    padding: 0;
+    border: 0;
+    background: var(--circi-accent-main);
+    color: var(--circi-accent-on-accent);
+    font-weight: 550;
+    transition: opacity var(--circi-motion-move);
+  }
+
+  .root[data-starting-style],
+  .root[data-ending-style] {
+    transform: none;
+  }
+
+  /* State colors don't hold their contrast on ink: the glyph's shape tells an error. */
+  .icon {
+    margin-inline-start: 14px;
+    color: inherit;
+  }
+
+  /* A failure's octagon, in the toast's own color and not the state's. */
+  .root .icon[data-status] {
+    --status-cut: var(--circi-accent-main);
+
+    color: inherit;
+  }
+
+  .content {
+    padding: 8px 14px 8px 10px;
+  }
+
+  .title {
+    font-weight: 550;
+  }
+
+  .action,
+  .close {
+    align-self: stretch;
+    height: auto;
+    min-height: 40px;
+    border: 0;
+    border-inline-start: 1px solid
+      color-mix(in srgb, var(--circi-accent-on-accent) 25%, transparent);
+    background: transparent;
+    color: inherit;
+  }
+
+  .action {
+    padding-inline: 14px;
+    font-weight: 600;
+  }
+
+  .close {
+    width: 40px;
+  }
+
+  .action:hover,
+  .close:hover {
+    background: color-mix(in srgb, var(--circi-accent-on-accent) 14%, transparent);
+  }
+
+  .action:focus-visible,
+  .close:focus-visible {
+    outline-color: var(--circi-accent-on-accent);
+    outline-offset: -4px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .root {
+      transition: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .root {
+      border: 1px solid CanvasText;
+    }
+
+    .action:focus-visible,
+    .close:focus-visible {
+      outline-color: Highlight;
+    }
   }
 }

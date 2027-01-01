@@ -81,7 +81,10 @@ describe('css modules', () => {
       const outline = rule.declarations.get('outline')
       if (outline === undefined || !/^(none|0)(\s|$)/.test(outline)) continue
       // A replacement: the same rule shows focus another way (border or shadow).
-      const replaced = ['border-color', 'box-shadow'].some((p) => rule.declarations.has(p))
+      // (A popup's own shadow is there with or without focus.)
+      const replaced = ['border-color', 'box-shadow'].some(
+        (p) => rule.declarations.has(p) && rule.declarations.get(p) !== 'var(--circi-shadow-popup)',
+      )
       if (replaced) continue
       if (key(rule) in OUTLINE_ALLOWED) used.add(key(rule))
       else offenders.push(key(rule))

@@ -1,6 +1,13 @@
-import { BUILD_FILTER_REVIEWS, BUILD_FILTER_STATUSES } from '@circi/core'
+import {
+  BUILD_FILTER_REVIEWS,
+  BUILD_FILTER_STATUSES,
+  BUILD_FILTER_WITHOUT,
+  BUILD_STATES,
+} from '@circi/core'
 import type { listBuildsForProject } from '@circi/db/queries'
 import { z } from 'zod'
+
+import { queryText } from './validation.ts'
 
 /**
  * The builds filters, as a zod shape: the query of the builds list and the filter JSON of a
@@ -8,13 +15,15 @@ import { z } from 'zod'
  */
 export const buildFilterShape = {
   status: z.enum(BUILD_FILTER_STATUSES).optional(),
+  state: z.enum(BUILD_STATES).optional(),
+  without: z.enum(BUILD_FILTER_WITHOUT).optional(),
   review: z.enum(BUILD_FILTER_REVIEWS).optional(),
-  branch: z.string().min(1).optional(),
-  branchContains: z.string().min(1).max(255).optional(),
-  q: z.string().min(1).max(100).optional(),
-  author: z.string().min(1).optional(),
-  reviewer: z.string().min(1).optional(),
-  name: z.string().min(1).optional(),
+  branch: queryText.min(1).optional(),
+  branchContains: queryText.min(1).max(255).optional(),
+  q: queryText.min(1).max(100).optional(),
+  author: queryText.min(1).optional(),
+  reviewer: queryText.min(1).optional(),
+  name: queryText.min(1).optional(),
   from: z.iso.datetime().optional(),
   to: z.iso.datetime().optional(),
 }
@@ -28,6 +37,8 @@ export function toBuildFilters(
 ): listBuildsForProject.Filters {
   return {
     ...(q.status ? { status: q.status } : {}),
+    ...(q.state ? { state: q.state } : {}),
+    ...(q.without ? { without: q.without } : {}),
     ...(q.review ? { reviewStatus: q.review } : {}),
     ...(q.branch ? { branch: q.branch } : {}),
     ...(q.branchContains ? { branchContains: q.branchContains } : {}),

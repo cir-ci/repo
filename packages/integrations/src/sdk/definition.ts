@@ -181,6 +181,10 @@ export namespace IntegrationDefinition {
         number: number
         /** Its author, as the host says. */
         author: { login: string; accountId?: string } | null
+        /** Its title, as the host has it: text anyone who can open one wrote. */
+        title?: string
+        /** When the pull request was last changed, as the host says: events can arrive late. */
+        titleUpdatedAt?: string
         /** The source commit and branch, for hosts whose builds learn their pull request this way. */
         head?: {
           sha?: string

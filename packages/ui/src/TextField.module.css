@@ -125,3 +125,34 @@
     height: 36px;
   }
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .control:hover:not([data-disabled], [data-invalid]) {
+    border-color: var(--circi-text-secondary);
+  }
+
+  .control[data-size='lg'] {
+    height: var(--circi-control-large);
+  }
+
+  /* The ring takes the border's place, so joined fields don't overlap. */
+  .control:focus-visible,
+  .control[data-size='lg']:focus-visible {
+    outline: 2px solid var(--circi-accent-main);
+    outline-offset: -1px;
+    box-shadow: none;
+  }
+
+  .description {
+    color: var(--circi-text-secondary);
+  }
+
+  @media (forced-colors: active) {
+    .control[data-disabled] {
+      border-color: GrayText;
+      color: GrayText;
+      opacity: 1;
+    }
+  }
+}

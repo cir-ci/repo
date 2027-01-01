@@ -30,6 +30,7 @@ import {
   type TriageKind,
   type NotificationKind,
 } from '#schema/index.ts'
+import { buildTitleSql } from '#shared/build-title.ts'
 import { containsPattern, prefixPattern, segmentPattern } from '#shared/like.ts'
 import { projectVisibleTo } from '#shared/project-visibility.ts'
 import { workspaceAccepts, type SessionMethod } from '#shared/session-method.ts'
@@ -84,6 +85,8 @@ export namespace searchWorkspace {
     projectName: string
     number: number
     name: string
+    /** What the build is called; null when its pull request and commit said nothing. */
+    title: string | null
     branch: string | null
     prNumber: number | null
     status: BuildStatus
@@ -320,6 +323,7 @@ export async function searchWorkspace(
           projectName: projects.name,
           number: builds.number,
           name: builds.name,
+          title: buildTitleSql,
           branch: builds.branch,
           prNumber: builds.prNumber,
           status: builds.status,
@@ -335,6 +339,7 @@ export async function searchWorkspace(
               sha ? ilike(builds.commitSha, prefixPattern(q)) : undefined,
               // "default" is the name of nearly every build: it says nothing.
               and(ne(builds.name, 'default'), ilike(builds.name, like)),
+              ilike(buildTitleSql, like),
               ilike(builds.authorLogin, like),
               sql`exists (select 1 from ${user} where ${user.id} = ${builds.authorUserId} and ${user.name} ilike ${like})`,
             ) ?? sql`false`,

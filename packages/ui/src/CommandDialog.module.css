@@ -37,14 +37,11 @@
   line-height: 1.5;
   opacity: 1;
   transition: opacity 120ms ease-out;
+  box-shadow: var(--circi-shadow-popup);
 }
 
 .popup[data-wide] {
   width: 880px;
-}
-
-:root[data-circi-color-scheme='light'] .popup {
-  box-shadow: 0 8px 24px rgb(28 15 12 / 14%);
 }
 
 .popup[data-starting-style],

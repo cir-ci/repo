@@ -79,6 +79,14 @@ export const screenshotDiffs = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::text[]`),
+    /**
+     * Where a `changed` screenshot differs (`footprintOf` in `@circi/diff`, made with the diff): a
+     * 24 by 15 grid as 360 digits, 0 for no change, and the boxes around the changed areas as
+     * fractions of the canvas. Null for every other status, for a pair that couldn't be compared,
+     * and for diffs made before these were recorded, which are not made again.
+     */
+    footprint: text('footprint'),
+    changedAreas: jsonb('changed_areas').$type<[number, number, number, number][]>(),
     diffFileSha256: text('diff_file_sha256').references(() => files.sha256, {
       onDelete: 'restrict',
     }),

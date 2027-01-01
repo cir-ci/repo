@@ -15,7 +15,7 @@
   transition: opacity 120ms ease-out;
 }
 
-:root[data-circi-color-scheme='light'] .popup {
+:where(:root[data-circi-color-scheme='light']) .popup {
   box-shadow: 0 4px 12px rgb(28 15 12 / 14%);
 }
 
@@ -27,5 +27,36 @@
 @media (prefers-reduced-motion: reduce) {
   .popup {
     transition: none;
+  }
+}
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .popup {
+    padding: 4px 8px;
+    background: var(--circi-accent-main);
+    color: var(--circi-accent-on-accent);
+    font-weight: 550;
+    line-height: 18px;
+    box-shadow: none;
+    transition: opacity var(--circi-motion-fast);
+  }
+
+  .popup kbd {
+    border-color: currentColor;
+    background: transparent;
+    color: inherit;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .popup {
+      transition: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .popup {
+      border: 1px solid CanvasText;
+    }
   }
 }

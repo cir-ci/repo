@@ -103,14 +103,19 @@ export const viaUi = (ids: string[]): string[] => ids.map((id) => `@circi/ui > $
  * 820px). Component tests run with `prefers-reduced-motion: reduce`, which every motion rule in
  * the design system and the dashboard honors: no test waits out a transition. A test of the motion
  * itself switches it off for its own page with `emulateMotion()` (packages/ui/test/support).
+ * `pinned` also fixes the time zone and language, for screenshots that show dates.
  */
-export function chromium(env?: Record<string, string>, reducedMotion = false) {
+export function chromium(env?: Record<string, string>, reducedMotion = false, pinned = false) {
+  const contextOptions = {
+    ...(reducedMotion ? { reducedMotion: 'reduce' as const } : {}),
+    ...(pinned ? { timezoneId: 'UTC', locale: 'en-US' } : {}),
+  }
   return {
     enabled: true,
     headless: true,
     provider: playwright({
       ...(env ? { launchOptions: { env } } : {}),
-      ...(reducedMotion ? { contextOptions: { reducedMotion: 'reduce' as const } } : {}),
+      contextOptions,
     }),
     viewport: { width: 1000, height: 700 },
     instances: [{ browser: 'chromium' as const }],

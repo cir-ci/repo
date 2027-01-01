@@ -81,3 +81,30 @@
   border: 0;
   border-radius: 0;
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .header {
+    align-items: center;
+    min-height: 44px;
+    box-sizing: border-box;
+    padding-block: 0;
+    padding-inline: 16px;
+  }
+
+  .label {
+    font-weight: 650;
+  }
+
+  .context {
+    font-size: 13px;
+  }
+
+  .body {
+    padding: 16px;
+  }
+
+  .actions {
+    padding-inline: 16px;
+  }
+}

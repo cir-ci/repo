@@ -53,3 +53,51 @@
   background: color-mix(in srgb, var(--circi-state-rejected) 14%, transparent);
   color: var(--circi-state-rejected-text);
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .root,
+  .root[data-shape='tag'] {
+    border: 1px solid var(--circi-line-subtle);
+    border-radius: 0;
+    background: transparent;
+    color: var(--circi-text-secondary);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .root[data-shape='tag'] {
+    font-size: 12px;
+  }
+
+  .root[data-tone='accent'] {
+    border-color: var(--circi-accent-main);
+    background: var(--circi-action-selected);
+    color: var(--circi-text-primary);
+  }
+
+  /* A state is its color and its word, never a tinted fill. */
+  .root[data-state] {
+    border-color: currentColor;
+  }
+
+  .root[data-state='approved'] {
+    color: var(--circi-state-approved-text);
+  }
+
+  .root[data-state='review'] {
+    color: var(--circi-state-review-text);
+  }
+
+  .root[data-state='processing'] {
+    color: var(--circi-state-processing);
+  }
+
+  .root[data-state='failed'] {
+    color: var(--circi-state-failed-text);
+  }
+
+  .root[data-state='rejected'] {
+    color: var(--circi-state-rejected-text);
+  }
+}

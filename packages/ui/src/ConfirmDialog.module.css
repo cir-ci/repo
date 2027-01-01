@@ -19,10 +19,7 @@
   line-height: 1.5;
   opacity: 1;
   transition: opacity 120ms ease-out;
-}
-
-:root[data-circi-color-scheme='light'] .popup {
-  box-shadow: 0 8px 24px rgb(28 15 12 / 14%);
+  box-shadow: var(--circi-shadow-popup);
 }
 
 .popup[data-starting-style],
@@ -93,5 +90,18 @@
   .backdrop,
   .popup {
     transition: none;
+  }
+}
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .title {
+    font-weight: 650;
+  }
+
+  .footer .confirm[data-variant='danger'],
+  .footer .confirm[data-variant='danger']:hover {
+    border-color: var(--circi-state-failed);
+    background: var(--circi-state-failed);
   }
 }

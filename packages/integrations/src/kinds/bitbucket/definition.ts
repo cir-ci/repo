@@ -2,6 +2,7 @@ import { asRecord } from '@circi/core'
 import { z } from 'zod'
 
 import { headerValue } from '#src/git/provider.ts'
+import { titled } from '#src/git/pull-request-title.ts'
 import { ignoredReply, parseCommand, RERUN_UNDECIDED_REPLY } from '#src/git/render.ts'
 import {
   connectFailure,
@@ -63,6 +64,7 @@ function pullRequest(
   const author = asRecord(pr.author)
   const login = str(author.nickname) ?? str(author.display_name)
   const accountId = str(author.uuid)
+  const title = str(pr.title)
   const source = asRecord(pr.source)
   const sha = str(asRecord(source.commit).hash)
   const branch = str(asRecord(source.branch).name)
@@ -74,6 +76,7 @@ function pullRequest(
     repo,
     number,
     author: login ? { login, ...(accountId ? { accountId } : {}) } : null,
+    ...titled(title, pr.updated_on),
     head: { ...(sha ? { sha } : {}), ...(branch ? { branch } : {}), ...(fork ? { fork } : {}) },
   }
 }

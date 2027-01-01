@@ -1,4 +1,4 @@
-import type { BuildConclusion, BuildStatus, ReviewStatus } from './build.ts'
+import type { Build, BuildConclusion, BuildStatus, ReviewStatus } from './build.ts'
 import type { Undo } from './undo.ts'
 
 export type ReviewRequestState = 'open' | 'done' | 'superseded' | 'dismissed'
@@ -66,12 +66,16 @@ export namespace Review {
       number: number
       /** The build's name; "default" for a project's only build per commit. */
       name: string
+      /** What the build is called (see `Build.ListItem.title`). */
+      title?: string | null
       branch: string | null
       prNumber: number | null
       commitSha: string
       status: BuildStatus
       conclusion: BuildConclusion | null
       reviewStatus: ReviewStatus
+      /** See `Build.ListItem.preview`. */
+      preview?: Build.Preview[]
     }
     /** `diffThreshold`: the project's minimum change (0 to 1), where its size groups start. */
     project: { slug: string; name: string; diffThreshold: number }

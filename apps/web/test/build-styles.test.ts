@@ -45,6 +45,20 @@ function initial(): Buffer[] {
 afterAll(() => rmSync(out, { recursive: true, force: true }))
 
 describe('the built dashboard', () => {
+  it("keeps the next design's fonts out of what every page loads, and ships their licenses", () => {
+    expect(readdirSync(join(out, 'assets')).some((f) => f.startsWith('anybody-latin'))).toBe(true)
+    for (const file of initial())
+      expect(file.toString()).not.toMatch(/Franklin Variable['"]?;[^}]*src/)
+    expect(html).not.toMatch(/franklin|anybody/i)
+    expect(readFileSync(join(out, 'sw.js'), 'utf8')).not.toMatch(
+      /next-fonts|libre-franklin|anybody/,
+    )
+    for (const font of ['anybody', 'inter', 'jetbrains-mono', 'libre-franklin'])
+      expect(readFileSync(join(out, `licenses/${font}.txt`), 'utf8')).toContain(
+        'SIL Open Font License',
+      )
+  })
+
   it('defines every token for both colour schemes', () => {
     const attr = COLOR_SCHEME_ATTRIBUTE
     expect(css).toMatch(/:root\{[^}]*--circi-surface-chrome:/)

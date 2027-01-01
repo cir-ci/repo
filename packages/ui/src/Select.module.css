@@ -105,10 +105,7 @@
   transition:
     opacity 120ms ease-out,
     scale 120ms ease-out;
-}
-
-:root[data-circi-color-scheme='light'] .popup {
-  box-shadow: 0 8px 24px rgb(28 15 12 / 14%);
+  box-shadow: var(--circi-shadow-popup);
 }
 
 .popup[data-starting-style],
@@ -189,5 +186,101 @@
   :global([data-form]) .error {
     grid-column: 2;
     grid-row: 3;
+  }
+}
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .trigger {
+    background: var(--circi-surface-panel);
+  }
+
+  .trigger:hover:not([data-disabled], [data-invalid]) {
+    border-color: var(--circi-text-secondary);
+  }
+
+  .trigger:focus-visible {
+    outline: 2px solid var(--circi-accent-main);
+    outline-offset: -1px;
+  }
+
+  .trigger[data-popup-open] {
+    border-color: var(--circi-accent-main);
+  }
+
+  .description {
+    color: var(--circi-text-secondary);
+  }
+
+  .popup {
+    transition: opacity var(--circi-motion-fast);
+  }
+
+  .popup[data-starting-style],
+  .popup[data-ending-style] {
+    scale: 1;
+  }
+
+  .item {
+    height: 30px;
+    font-weight: 500;
+  }
+
+  .item[data-highlighted] {
+    background: var(--circi-action-selected);
+  }
+
+  .item:focus-visible {
+    outline: 1px solid var(--circi-accent-main);
+    outline-offset: -1px;
+  }
+
+  /* A small solid triangle instead of the chevron. */
+  .chevron {
+    width: 16px;
+    justify-content: center;
+    color: inherit;
+  }
+
+  .chevron svg {
+    display: none;
+  }
+
+  .chevron::before {
+    content: '';
+    width: 8px;
+    height: 4px;
+    background: currentColor;
+    clip-path: polygon(0 0, 100% 0, 50% 100%);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .popup {
+      transition: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .chevron::before {
+      background: ButtonText;
+      forced-color-adjust: none;
+    }
+
+    .trigger[data-disabled] .chevron::before {
+      background: GrayText;
+    }
+
+    .item[data-highlighted],
+    .item[data-highlighted]:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+
+    .trigger[data-disabled],
+    .item[data-disabled] {
+      border-color: GrayText;
+      color: GrayText;
+      opacity: 1;
+    }
   }
 }

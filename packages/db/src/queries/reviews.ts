@@ -28,11 +28,13 @@ import {
   type SnoozeKind,
   user,
 } from '#schema/index.ts'
+import { buildTitleSql } from '#shared/build-title.ts'
 import { projectVisibleTo } from '#shared/project-visibility.ts'
 import { workspaceAccepts, type SessionMethod } from '#shared/session-method.ts'
 import type { Database } from '#src/client.ts'
 import type { Build } from '#src/types.ts'
 
+import { type BuildPreview, buildPreviews } from './build-previews.ts'
 import { flakyVerdictsFor } from './flaky.ts'
 
 /**
@@ -79,12 +81,16 @@ export namespace listReviewRequests {
     build: {
       number: number
       name: string
+      /** What the build is called; null when its pull request and commit said nothing. */
+      title: string | null
       branch: string | null
       prNumber: number | null
       commitSha: string
       status: Build['status']
       conclusion: Build['conclusion']
       reviewStatus: Build['reviewStatus']
+      /** See `buildPreviews`. */
+      preview: BuildPreview[]
     }
     /** `diffThreshold`: the project's minimum change (0 to 1), where its size groups start. */
     project: { slug: string; name: string; diffThreshold: number }
@@ -154,6 +160,7 @@ export async function listReviewRequests(
       build: {
         number: builds.number,
         name: builds.name,
+        title: buildTitleSql,
         branch: builds.branch,
         prNumber: builds.prNumber,
         commitSha: builds.commitSha,
@@ -213,6 +220,7 @@ export async function listReviewRequests(
 
   const buildIds = [...new Set(rows.map((r) => r.request.buildId))]
   const { changes, changed } = await loadChanges(db, buildIds)
+  const previews = await buildPreviews(db, buildIds)
   const baselines = await loadBaselines(db, buildIds)
   const flakyChanges = await loadFlakyChanges(
     db,
@@ -241,7 +249,7 @@ export async function listReviewRequests(
       reviewer: r.reviewer,
       requestedBy: askerOf(r.request.requestedById, askers),
       requestedByName: r.request.requestedByName,
-      build: r.build,
+      build: { ...r.build, preview: previews.get(r.request.buildId) ?? [] },
       project: {
         slug: r.project.slug,
         name: r.project.name,

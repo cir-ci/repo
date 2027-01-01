@@ -4,6 +4,7 @@ import type { Auth } from '@circi/auth'
 import { rotateProjectToken } from '@circi/auth'
 import { getBuild, getFile } from '@circi/db/queries'
 import { createTestDb, seedAccount } from '@circi/db/testing'
+import { recordPullRequestTitle } from '@circi/services'
 import { FsStorage, type StorageDriver } from '@circi/storage'
 import { sha256, useTempDir } from '@circi/testing'
 import type { FastifyInstance } from 'fastify'
@@ -85,6 +86,45 @@ describe('build author', () => {
     expect(await getBuild(t.db, plain.json().build.id)).toMatchObject({ authorLogin: null })
     const bad = await createBuild(tenant.token, [png('c')], { author: { login: '' } })
     expect(bad.statusCode).toBe(400)
+  })
+})
+
+const stored = async (res: Awaited<ReturnType<typeof createBuild>>) => {
+  expect(res.statusCode).toBe(201)
+  const { prTitle, commitTitle } = (await getBuild(t.db, res.json().build.id)) ?? {}
+  return [prTitle, commitTitle]
+}
+
+describe('build title', () => {
+  it('is cleaned and cut, never a reason to refuse a build', async () => {
+    const { token } = await seedTenant(betterAuth, t.db)
+    const res = await createBuild(token, [png('a')], {
+      prNumber: 5,
+      prTitle: `\u202e<b>Home</b>\u0000 ${'x'.repeat(5000)}`,
+      commitTitle: 'Fix the menu\n\nbody',
+    })
+    const [prTitle, commitTitle] = await stored(res)
+    expect(prTitle).toMatch(/^<b>Home<\/b> x+…$/)
+    expect(prTitle).toHaveLength(200)
+    expect(commitTitle).toBe('Fix the menu')
+  })
+
+  it('is null for a CLI that sends none', async () => {
+    const { token } = await seedTenant(betterAuth, t.db)
+    expect(await stored(await createBuild(token, [png('a')]))).toEqual([null, null])
+  })
+
+  it("is the one the git host told for a CI that doesn't know it, and only for that pull request", async () => {
+    const { token, project } = await seedTenant(betterAuth, t.db)
+    await createBuild(token, [png('a')], { prNumber: 5 })
+    const told = { title: 'New home', updatedAt: '2026-05-01T10:00:00Z' }
+    await recordPullRequestTitle(t.db, { projectId: project.id, prNumber: 5, ...told })
+    const next = { commitSha: 'abcdef2', prNumber: 5 }
+    expect(await stored(await createBuild(token, [png('a')], next))).toEqual(['New home', null])
+    const other = { commitSha: 'abcdef3', prNumber: 6, commitTitle: 'c' }
+    expect(await stored(await createBuild(token, [png('a')], other))).toEqual([null, 'c'])
+    const none = { commitSha: 'abcdef4', prTitle: 'No pull request' }
+    expect(await stored(await createBuild(token, [png('a')], none))).toEqual([null, null])
   })
 })
 

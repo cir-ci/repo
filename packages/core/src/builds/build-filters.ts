@@ -14,7 +14,27 @@ export const BUILD_FILTER_STATUSES = [
 ] as const
 export const BUILD_FILTER_REVIEWS = ['pending', 'approved', 'rejected'] as const
 
+/** What the dashboard calls a build: one word for its status, conclusion and review. */
+export const BUILD_STATES = [
+  'uploading',
+  'processing',
+  'failed',
+  'expired',
+  'rejected',
+  'no_changes',
+  'approved',
+  'review',
+] as const
+export type BuildStateName = (typeof BUILD_STATES)[number]
+
+/** What the filter `without` can ask for. */
+export const BUILD_FILTER_WITHOUT = ['author', 'branch'] as const
+
 export interface BuildFilterValues {
+  /** What the dashboard calls the build; the keys of its groups by status. */
+  state?: BuildStateName
+  /** Only builds with no known author, or no branch. */
+  without?: (typeof BUILD_FILTER_WITHOUT)[number]
   status?: (typeof BUILD_FILTER_STATUSES)[number]
   review?: (typeof BUILD_FILTER_REVIEWS)[number]
   /** Exactly this branch. */

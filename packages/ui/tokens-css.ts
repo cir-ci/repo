@@ -2,6 +2,13 @@ import { fileURLToPath } from 'node:url'
 
 import type { Plugin } from 'vite'
 
+import {
+  DESIGN_ATTRIBUTE,
+  nextExtras,
+  nextFallbackFont,
+  nextPalettes,
+  nextScale,
+} from './src/next-design.ts'
 import { COLOR_SCHEME_ATTRIBUTE, monoFont, sansFont, tokenVariables } from './src/theme.ts'
 
 const MARKER = '/* @circi-tokens */'
@@ -10,6 +17,26 @@ const block = (selector: string, variables: Record<string, string>) =>
   `${selector} {\n${Object.entries(variables)
     .map(([name, value]) => `  ${name}: ${value};`)
     .join('\n')}\n}\n`
+
+const nextColors = (scheme: 'light' | 'dark') => ({
+  ...tokenVariables(scheme, nextPalettes),
+  ...nextExtras[scheme],
+})
+const pinned = (scheme: string) => `[${COLOR_SCHEME_ATTRIBUTE}='${scheme}']`
+
+/**
+ * The next design's values, only under its switch on `<html>` (see src/next-design.ts). A subtree
+ * that pins its own scheme gets them too.
+ */
+function nextDesignCss(): string {
+  const on = `:root[${DESIGN_ATTRIBUTE}='next']`
+  return [
+    nextFallbackFont,
+    block(on, { ...nextColors('dark'), ...nextScale }),
+    block(`${on}${pinned('dark')},\n${on} ${pinned('dark')}`, nextColors('dark')),
+    block(`${on}${pinned('light')},\n${on} ${pinned('light')}`, nextColors('light')),
+  ].join('\n')
+}
 
 /** The token variables for both schemes plus the font stacks, as CSS. Dark is the default. */
 export function tokensCss(): string {
@@ -46,6 +73,7 @@ export function tokensCss(): string {
       'color-scheme': 'light',
       ...tokenVariables('light'),
     }),
+    nextDesignCss(),
   ].join('\n')
 }
 
@@ -61,13 +89,15 @@ export function circiTokensCss(): Plugin {
       if (!id.split('?')[0]?.endsWith('/global.css')) return null
       return { code: code.replace(MARKER, tokensCss()), map: null }
     },
-    // The tokens come from theme.ts, read when the config loads: a dev server restarts when it
+    // The tokens come from these files, read when the config loads: a dev server restarts when one
     // changes, or the page keeps the old colours until someone restarts it by hand.
     configureServer(server) {
-      const theme = fileURLToPath(new URL('./src/theme.ts', import.meta.url))
-      server.watcher.add(theme)
+      const sources = ['./src/theme.ts', './src/next-design.ts'].map((path) =>
+        fileURLToPath(new URL(path, import.meta.url)),
+      )
+      server.watcher.add(sources)
       server.watcher.on('change', (file) => {
-        if (file === theme) void server.restart()
+        if (sources.includes(file)) void server.restart()
       })
     },
   }

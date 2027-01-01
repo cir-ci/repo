@@ -4,7 +4,7 @@ import { createTestDb, seedAccount, seedProject } from '@circi/db/testing'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { recordPullRequestAuthor, startBuild } from '#src/index.ts'
+import { recordPullRequestAuthor, recordPullRequestTitle, startBuild } from '#src/index.ts'
 
 let t: createTestDb.Result
 beforeAll(async () => {
@@ -99,5 +99,122 @@ describe('build author', () => {
       authorUserId: owner.id,
     })
     expect(rows.find((r) => r.prNumber === 8)?.authorLogin).toBeNull()
+  })
+})
+
+describe('build title', () => {
+  it("is the pull request's, else the commit's, and searching finds it", async () => {
+    const { project } = await seedProject(t.db)
+    const titles = async (text?: string) =>
+      (
+        await listBuildsForProject(t.db, project.id, {
+          limit: 10,
+          order: 'oldest',
+          ...(text ? { filters: { text } } : {}),
+        })
+      ).map((b) => b.title)
+    const start = (n: number, input: object) =>
+      startBuild(t.db, { projectId: project.id, commitSha: sha(n), ...input })
+    await start(11, { prNumber: 7, commitTitle: 'wip' })
+    await start(12, { commitTitle: 'Fix the menu' })
+    await start(13, {})
+    expect(await titles()).toEqual(['wip', 'Fix the menu', null])
+
+    const of7 = { projectId: project.id, prNumber: 7 }
+    expect(await recordPullRequestTitle(t.db, { ...of7, title: 'Redesign home' })).toBe(1)
+    expect(await recordPullRequestTitle(t.db, { ...of7, title: 'Redesign home' })).toBe(0)
+    expect(await recordPullRequestTitle(t.db, { ...of7, title: ' ' })).toBe(0)
+    expect(await titles()).toEqual(['Redesign home', 'Fix the menu', null])
+    expect(await titles('REDESIGN')).toEqual(['Redesign home'])
+  })
+})
+
+/** A minute of one morning, as a git host tells it. */
+const at = (minute: number) => `2026-05-01T10:${String(minute).padStart(2, '0')}:00Z`
+
+/** A project and its pull request 7: builds of it, and what the git host tells about it. */
+const setup = async () => {
+  const { project } = await seedProject(t.db)
+  const of7 = { projectId: project.id, prNumber: 7 }
+  let n = 100
+  return {
+    start: (input: object = {}) => startBuild(t.db, { ...of7, commitSha: sha((n += 1)), ...input }),
+    told: (title: string, updatedAt?: string) =>
+      recordPullRequestTitle(t.db, { ...of7, title, ...(updatedAt ? { updatedAt } : {}) }),
+    titles: async () =>
+      (await listBuildsForProject(t.db, project.id, { limit: 20, order: 'oldest' })).map(
+        (b) => b.title,
+      ),
+  }
+}
+
+describe("a pull request's title from the git host", () => {
+  it('wins over what an old CI job sent again says, and later builds take it', async () => {
+    const { start, told, titles } = await setup()
+    await start({ prTitle: 'Old' })
+    await told('Renamed', at(5))
+    await start({ prTitle: 'Old' })
+    await start()
+    expect(await titles()).toEqual(['Renamed', 'Renamed', 'Renamed'])
+  })
+
+  it('is not replaced by an older event that arrives late', async () => {
+    const { start, told, titles } = await setup()
+    await start()
+    await told('Renamed', at(5))
+    expect(await told('Old', at(1))).toBe(0)
+    expect(await told('No time', undefined)).toBe(0)
+    expect(await titles()).toEqual(['Renamed'])
+    // The same moment counts as news: hosts tell the time in seconds.
+    expect(await told('Renamed again', at(5))).toBe(1)
+    await told('Newest', at(6))
+    expect(await titles()).toEqual(['Newest'])
+  })
+
+  it("gives a build that missed it the newest title, not a late event's", async () => {
+    const { start, told, titles } = await setup()
+    await start()
+    await told('Renamed', at(5))
+    const late = await start()
+    await t.db
+      .update(schema.builds)
+      .set({ prTitle: null, prTitleUpdatedAt: null })
+      .where(eq(schema.builds.id, late.id))
+    expect(await told('Old', at(1))).toBe(1)
+    expect(await titles()).toEqual(['Renamed', 'Renamed'])
+  })
+
+  it('without a time still counts when the host told nothing better', async () => {
+    const { start, told, titles } = await setup()
+    await start({ prTitle: 'From CI' })
+    await told('From the host')
+    await start({ prTitle: 'From CI' })
+    expect(await titles()).toEqual(['From the host', 'From the host'])
+  })
+
+  it('is the only one other builds take: what CI claimed stays on its own build', async () => {
+    const { start, titles } = await setup()
+    await start({ prTitle: 'EVIL', fromFork: true })
+    await start({ commitTitle: 'Fix the menu' })
+    expect(await titles()).toEqual(['EVIL', 'Fix the menu'])
+  })
+})
+
+describe('a parallel build', () => {
+  it('takes the titles its first shard did not know from a later one', async () => {
+    const { project } = await seedProject(t.db)
+    const shard = (input: object) =>
+      startBuild(t.db, {
+        projectId: project.id,
+        commitSha: sha(200),
+        prNumber: 7,
+        parallel: { nonce: 'n', total: 3 },
+        ...input,
+      })
+    const first = await shard({})
+    const second = await shard({ prTitle: 'Redesign', commitTitle: 'wip' })
+    expect(second).toMatchObject({ id: first.id, prTitle: 'Redesign', commitTitle: 'wip' })
+    const third = await shard({ prTitle: 'Other', commitTitle: 'other' })
+    expect(third).toMatchObject({ prTitle: 'Redesign', commitTitle: 'wip' })
   })
 })

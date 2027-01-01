@@ -210,9 +210,12 @@ export const tokens = Object.fromEntries(
 ) as unknown as Tokens
 
 /** The variable declarations for one scheme, e.g. `{ '--circi-surface-panel': '#131110', … }`. */
-export function tokenVariables(scheme: ColorScheme): Record<string, string> {
+export function tokenVariables(
+  scheme: ColorScheme,
+  from: Record<ColorScheme, Palette> = palettes,
+): Record<string, string> {
   const out: Record<string, string> = {}
-  for (const [group, values] of Object.entries(palettes[scheme])) {
+  for (const [group, values] of Object.entries(from[scheme])) {
     for (const [key, value] of Object.entries(values)) out[varName(group, key)] = value
   }
   return out

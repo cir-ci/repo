@@ -17,6 +17,8 @@ export namespace Triage {
     project: { slug: string; name: string }
     build: {
       number: number
+      /** What the build is called (see `Build.ListItem.title`). */
+      title?: string | null
       branch: string | null
       commitSha: string
       status: BuildStatus
@@ -59,6 +61,26 @@ export namespace Triage {
       onTriage: { id: string; name: string; image: string | null } | null
       /** When the turn passes on; null without a rotation. */
       until: string | null
+    }
+  }
+
+  /**
+   * `GET /api/workspaces/:workspace/triage?kind=&project=&snoozed=&cursor=&limit=`: the items of every
+   * project the person may see. By kind (flaky, no baseline, failed), then project, then failed
+   * builds newest first and screenshots A to Z.
+   */
+  export interface WorkspaceList {
+    /** Can hold fewer than `limit` while there are more pages: follow `next`. */
+    items: Item[]
+    /** The `cursor` of the next page; null on the last one. */
+    next: string | null
+    /** Over every page, whatever `kind` and `snoozed` are; `project` narrows `open` and `snoozed`. */
+    counts: {
+      /** Waiting items: neither snoozed nor dismissed. */
+      open: Record<TriageKind | 'total', number>
+      snoozed: number
+      /** The projects with waiting items, by name. */
+      projects: { slug: string; name: string; open: number }[]
     }
   }
 

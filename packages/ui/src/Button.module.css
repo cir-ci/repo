@@ -207,3 +207,151 @@ a.root {
     inset: -4px;
   }
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .root {
+    gap: 7px;
+    border-color: var(--circi-line-strong);
+    background: transparent;
+    font-weight: 600;
+    transition:
+      background-color var(--circi-motion-fast),
+      border-color var(--circi-motion-fast),
+      color var(--circi-motion-fast);
+  }
+
+  .root:hover {
+    background: var(--circi-action-selected);
+  }
+
+  .root[data-size='lg'] {
+    height: var(--circi-control-large);
+    padding-inline: 18px;
+    border-width: 2px;
+    gap: 12px;
+    font-weight: 650;
+  }
+
+  .root[data-variant='primary'] {
+    border-color: var(--circi-accent-main);
+    background: var(--circi-accent-main);
+  }
+
+  .root[data-variant='primary']:hover {
+    background: color-mix(in srgb, var(--circi-accent-main) 84%, var(--circi-surface-panel));
+  }
+
+  .root[data-variant='danger'] {
+    border-color: currentColor;
+  }
+
+  .root[data-variant='ghost'],
+  .root[data-variant='select-trigger'] {
+    border-color: transparent;
+    color: var(--circi-text-primary);
+  }
+
+  .root[data-variant='ghost']:hover,
+  .root[data-variant='select-trigger']:hover {
+    background: var(--circi-action-selected);
+  }
+
+  /* Nothing but the word, so it needs more than its color to read as an action. */
+  .root[data-variant='link'] {
+    gap: 6px;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .root[data-variant='link']:hover {
+    background: transparent;
+  }
+
+  .root[data-variant='filter'] {
+    border-style: solid;
+    border-color: var(--circi-line-subtle);
+    font-weight: 500;
+  }
+
+  .root[data-variant='filter']:hover {
+    border-color: var(--circi-line-strong);
+    background: transparent;
+    color: var(--circi-text-primary);
+  }
+
+  .root[data-variant='filter'][data-active],
+  .root[data-variant='filter'][data-active]:hover {
+    border-color: var(--circi-accent-main);
+    background: var(--circi-action-selected);
+  }
+
+  .root[data-disabled],
+  .root[data-disabled]:hover {
+    background: transparent;
+  }
+
+  .root[data-disabled][data-variant='primary'],
+  .root[data-disabled][data-variant='primary']:hover {
+    background: var(--circi-accent-main);
+  }
+
+  /* The shortcut sits inside the button, in the button's own color. */
+  .root kbd,
+  .root[data-variant='primary'] kbd {
+    min-width: 16px;
+    height: 16px;
+    margin-inline-end: -3px;
+    border-color: currentColor;
+    background: transparent;
+    color: inherit;
+  }
+
+  .root[data-size='lg'] kbd {
+    min-width: 20px;
+    height: 20px;
+    font-size: 12px;
+  }
+
+  @media (min-width: 820px) {
+    .root {
+      font-size: 13px;
+    }
+
+    .root[data-variant='filter'] {
+      padding-inline: 8px;
+      font-size: 12px;
+    }
+
+    .root[data-size='lg'] {
+      font-size: 15px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .root {
+      transition: none;
+    }
+  }
+
+  /* The system drops fills: a filter that is on and a disabled button keep a mark of their own. */
+  @media (forced-colors: active) {
+    .root[data-variant='primary'],
+    .root[data-variant='filter'][data-active] {
+      outline: 1px solid ButtonText;
+      outline-offset: -3px;
+    }
+
+    .root[data-disabled] {
+      border-color: GrayText;
+      color: GrayText;
+      opacity: 1;
+    }
+
+    .root:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
+  }
+}

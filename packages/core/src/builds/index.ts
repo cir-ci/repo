@@ -40,13 +40,17 @@ export {
 export {
   BUILD_FILTER_REVIEWS,
   BUILD_FILTER_STATUSES,
+  BUILD_FILTER_WITHOUT,
   BUILD_ORDERS,
+  BUILD_STATES,
   type BuildFilterValues,
   type BuildOrder,
+  type BuildStateName,
 } from './build-filters.ts'
 export { failureGroup, type FailureTally, tallyFailures } from './failure.ts'
 export { buildOutcome } from './outcome.ts'
 export { reviewability } from './approvable.ts'
+export { buildTitle, MAX_BUILD_TITLE } from './title.ts'
 export { canRerun } from './rerun.ts'
 export {
   bucketsBetween,

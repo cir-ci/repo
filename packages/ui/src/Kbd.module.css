@@ -29,3 +29,13 @@
   font-size: 12px;
   font-weight: 500;
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .root {
+    min-width: 18px;
+    padding-inline: 4px;
+    border-color: var(--circi-line-strong);
+    background: transparent;
+  }
+}

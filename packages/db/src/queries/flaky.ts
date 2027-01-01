@@ -17,8 +17,9 @@ import type { Database } from '#src/client.ts'
  * sidebar, Insights, the merge gate) goes through `loadFlakyHistory`, so they cannot disagree.
  */
 
-/** A default-branch build as the rule sees it, with when it was made (Insights buckets by it). */
+/** A default-branch build as the rule sees it, with what it is called and when it was made (Insights buckets by it). */
 export interface FlakyHistoryBuild extends FlakyBuild {
+  title: string | null
   createdAt: Date
 }
 
@@ -114,6 +115,7 @@ export async function loadFlakyHistory(
     result.get(r.projectId)?.push({
       number: r.number,
       commitSha: r.commitSha,
+      title: r.title,
       createdAt: r.createdAt,
       shots: shotsOf.get(r.id) ?? new Map(),
     })
@@ -126,6 +128,7 @@ interface BuildRef {
   projectId: string
   number: number
   commitSha: string
+  title: string | null
   createdAt: Date
 }
 
@@ -138,10 +141,10 @@ async function recentBuilds(
   since?: Date,
 ): Promise<BuildRef[]> {
   const result: unknown = await db.execute(sql`
-    select b.id, b.project_id, b.number, b.commit_sha, b.created_at
+    select b.id, b.project_id, b.number, b.commit_sha, b.title, b.created_at
     from projects t
     cross join lateral (
-      select id, project_id, number, commit_sha, created_at
+      select id, project_id, number, commit_sha, coalesce(pr_title, commit_title) as title, created_at
       from builds
       where project_id = t.id and branch = t.default_branch and status = 'complete'
         ${options.beforeNumber === undefined ? sql`` : sql`and number < ${options.beforeNumber}`}
@@ -160,11 +163,13 @@ async function recentBuilds(
   if (!Array.isArray(rows)) return []
   return rows.map((row: unknown): BuildRef => {
     const get = (key: string): unknown => Reflect.get(Object(row), key)
+    const title = get('title')
     return {
       id: String(get('id')),
       projectId: String(get('project_id')),
       number: Number(get('number')),
       commitSha: String(get('commit_sha')),
+      title: typeof title === 'string' ? title : null,
       createdAt: new Date(String(get('created_at'))),
     }
   })

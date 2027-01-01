@@ -49,6 +49,7 @@ import { dashboardGithubImportRoutes } from './workspaces/import-repositories.ts
 import { dashboardWorkspacePictureRoutes } from './workspaces/picture.ts'
 import { dashboardWorkspaceSettingsRoutes } from './workspaces/settings.ts'
 import { dashboardWorkspaceSsoRoutes } from './workspaces/sso.ts'
+import { dashboardWorkspaceTriageRoutes } from './workspaces/triage.ts'
 import { dashboardWorkspaceRoutes } from './workspaces/workspaces.ts'
 
 /**
@@ -141,4 +142,5 @@ const sessionApi: FastifyPluginAsync<Deps.Dashboard> = async (api, deps) => {
   await api.register(dashboardSearchRoutes, deps)
   await api.register(dashboardViewRoutes, deps)
   await api.register(dashboardWorkspaceBuildsRoutes, deps)
+  await api.register(dashboardWorkspaceTriageRoutes, deps)
 }

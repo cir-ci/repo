@@ -51,7 +51,7 @@
   border-radius: 0;
 }
 
-:root[data-circi-color-scheme='light'] .popup {
+:where(:root[data-circi-color-scheme='light']) .popup {
   box-shadow: 0 -8px 24px rgb(28 15 12 / 14%);
 }
 
@@ -165,5 +165,12 @@
   .backdrop,
   .popup {
     transition: none;
+  }
+}
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .popup {
+    box-shadow: var(--circi-shadow-popup);
   }
 }

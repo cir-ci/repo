@@ -132,6 +132,21 @@ const comment = (pr: number, body: string, senderId = GITHUB_ID, type = 'User') 
   repository: { full_name: 'acme/web' },
 })
 
+/** GitHub's report about pull request 36. */
+const report = (action: string, title: string, changes?: object, updatedAt?: string) =>
+  deliver('pull_request', {
+    action,
+    ...(changes ? { changes } : {}),
+    pull_request: {
+      number: 36,
+      title,
+      updated_at: updatedAt,
+      user: { id: Number(GITHUB_ID), login: 'ann' },
+    },
+    installation: { id: 99 },
+    repository: { full_name: 'acme/web' },
+  })
+
 const reviewState = async (id: string) => (await getBuild(t.db, id))?.reviewStatus
 
 /** The review states the comment refresh was queued for (`git-notify` dedupe keys end with it). */
@@ -160,6 +175,27 @@ describe('GitHub webhook', () => {
       authorLogin: 'ann',
       authorUserId: acme.owner.id,
     })
+  })
+
+  it("a pull request's title becomes its builds' title, and follows an edit", async () => {
+    n += 1
+    const build = await seedBuild(t.db, acme.project.id, {
+      commitSha: `def${2000 + n}`,
+      branch: 'feature',
+      prNumber: 36,
+      commitTitle: 'wip',
+    })
+    const title = async () => (await getBuild(t.db, build.id))?.prTitle
+    await report('opened', 'Redesign\u0000 home')
+    expect(await title()).toBe('Redesign home')
+    await report('edited', 'Not told apart', { body: { from: 'x' } })
+    expect(await title()).toBe('Redesign home')
+    await report('edited', 'Redesign pricing', { title: { from: 'Redesign home' } })
+    expect(await title()).toBe('Redesign pricing')
+    await report('synchronize', 'Redesign both', undefined, '2026-05-01T10:05:00Z')
+    expect(await title()).toBe('Redesign both')
+    await report('opened', 'Redesign', undefined, '2026-05-01T10:00:00Z')
+    expect(await title()).toBe('Redesign both')
   })
 
   it('refuses a bad signature', async () => {

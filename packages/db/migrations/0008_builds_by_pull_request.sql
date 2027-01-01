@@ -1,0 +1,1 @@
+CREATE INDEX "builds_project_pr_idx" ON "builds" USING btree ("project_id","pr_number") WHERE "builds"."pr_number" is not null;

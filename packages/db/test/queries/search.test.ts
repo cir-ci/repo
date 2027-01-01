@@ -180,3 +180,20 @@ describe('listBuildsForProject filters', () => {
     expect(await numbers({ branch: 'feature', status: 'complete' })).toEqual([2])
   })
 })
+
+describe('the title of a build', () => {
+  it('finds it and is shown', async () => {
+    const { project, workspace, owner } = await seedProject(t.db)
+    await seedBuild(t.db, project.id, { prNumber: 7, prTitle: 'Redesign the basket' })
+    await seedBuild(t.db, project.id, { commitTitle: 'Fix the basket' })
+    const found = await searchWorkspace(t.db, {
+      userId: owner.id,
+      workspaceSlug: workspace.slug,
+      query: 'BASKET',
+    })
+    expect(found?.builds.map((b) => b.title).toSorted()).toEqual([
+      'Fix the basket',
+      'Redesign the basket',
+    ])
+  })
+})

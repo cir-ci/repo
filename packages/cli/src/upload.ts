@@ -123,6 +123,9 @@ export async function upload(options: upload.Options): Promise<upload.Result> {
     ...(options.name ? { name: options.name } : {}),
     branch: ci.branch ?? null,
     prNumber: ci.prNumber ?? null,
+    // What the build is called in the dashboard; a server that predates titles ignores them.
+    ...(ci.prNumber && ci.prTitle ? { prTitle: ci.prTitle } : {}),
+    ...(ci.commitTitle ? { commitTitle: ci.commitTitle } : {}),
     // Its `main` isn't the project's. Left out when unknown; a server that predates it ignores it.
     ...(ci.fromFork ? { fromFork: true } : {}),
     baseBranch: ci.baseBranch ?? (isBaseBranchBuild ? null : project.defaultBranch),

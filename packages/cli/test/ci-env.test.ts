@@ -6,6 +6,17 @@ const noFile = () => {
   throw new Error('no event file')
 }
 
+const githubEvent = (eventName: string, event: object) =>
+  detectCi(
+    { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: eventName, GITHUB_EVENT_PATH: '/e' },
+    () => event,
+  )
+
+const titles = (vars: Record<string, string>) => {
+  const { prTitle, commitTitle } = detectCi(vars, noFile)
+  return [prTitle, commitTitle]
+}
+
 describe('detectCi', () => {
   it('GitHub pull_request: uses the PR head SHA, not the merge commit', () => {
     const event = {
@@ -36,6 +47,43 @@ describe('detectCi', () => {
       fromFork: true,
       jobUrl: 'https://github.com/acme/app/actions/runs/99',
     })
+  })
+
+  it('takes titles from each CI that has them, one line each', () => {
+    const pull = { number: 4, title: ' New home ' }
+    expect(githubEvent('pull_request', { pull_request: pull }).prTitle).toBe('New home')
+    expect(githubEvent('issue_comment', { issue: { ...pull, pull_request: {} } }).prTitle).toBe(
+      'New home',
+    )
+    expect(githubEvent('issue_comment', { issue: pull }).prTitle).toBeUndefined()
+    const run = { head_sha: 'a', head_commit: { message: 'Fix it\n\nWhy' } }
+    expect(githubEvent('workflow_run', { workflow_run: run }).commitTitle).toBe('Fix it')
+    const mr = { CI_MERGE_REQUEST_IID: '4', CI_MERGE_REQUEST_TITLE: 'MR' }
+    // The commit of a merge request pipeline can be one GitLab made: its title is left out.
+    expect(titles({ GITLAB_CI: 'true', ...mr, CI_COMMIT_TITLE: 'Merge' })).toEqual([
+      'MR',
+      undefined,
+    ])
+    expect(titles({ GITLAB_CI: 'true', CI_COMMIT_TITLE: 'c' })).toEqual([undefined, 'c'])
+    expect(titles({ BUILDKITE: 'true', BUILDKITE_MESSAGE: 'c\nd' })).toEqual([undefined, 'c'])
+    expect(titles({ JENKINS_URL: 'x', CHANGE_ID: '4', CHANGE_TITLE: 'PR' })).toEqual([
+      'PR',
+      undefined,
+    ])
+    expect(titles({ TF_BUILD: 'True', BUILD_SOURCEVERSIONMESSAGE: 'c' })).toEqual([undefined, 'c'])
+  })
+
+  it('drops titles that are about another commit or pull request than the one named', () => {
+    const gitlab = {
+      GITLAB_CI: 'true',
+      CI_COMMIT_SHA: 'abc1234',
+      CI_COMMIT_TITLE: 'c',
+      CIRCI_COMMIT: 'def5678',
+    }
+    expect(detectCi(gitlab, noFile).commitTitle).toBeUndefined()
+    const mr = { ...gitlab, CI_MERGE_REQUEST_IID: '4', CI_MERGE_REQUEST_TITLE: 'MR' }
+    expect(detectCi(mr, noFile).prTitle).toBe('MR')
+    expect(detectCi({ ...mr, CIRCI_PR_NUMBER: '5' }, noFile).prTitle).toBeUndefined()
   })
 
   it('GitHub push to a branch', () => {

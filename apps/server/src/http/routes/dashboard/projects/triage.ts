@@ -13,6 +13,7 @@ import { z } from 'zod'
 
 import type { Deps } from '#http/lib/deps.ts'
 import { loadProject } from '#http/lib/project-access.ts'
+import { presentTriageItem } from '#http/lib/triage.ts'
 import { presentUndo } from '#http/lib/undo.ts'
 import { parse } from '#http/lib/validation.ts'
 
@@ -60,12 +61,7 @@ export const dashboardTriageRoutes: FastifyPluginAsync<Deps.Dashboard> = async (
     const found = await loadProject(deps, req)
     const queue = await listTriage(deps.db, { projectId: found.project.id, now: new Date() })
     const payload: Triage.Queue = {
-      items: queue.items.map((i) =>
-        Object.assign({}, i, {
-          build: { ...i.build, createdAt: i.build.createdAt.toISOString() },
-          snoozedUntil: i.snoozedUntil?.toISOString() ?? null,
-        }),
-      ),
+      items: queue.items.map(presentTriageItem),
       rotation: {
         ...queue.rotation,
         until: queue.rotation.until?.toISOString() ?? null,

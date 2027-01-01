@@ -26,6 +26,9 @@ export const createBuildBody = z.object({
   commitSha,
   branch: z.string().max(255).nullish(),
   prNumber: z.number().int().positive().nullish(),
+  /** What the build is called; cut to a title's length when stored, never refused for it. */
+  prTitle: z.string().nullish(),
+  commitTitle: z.string().nullish(),
   /** The pull request comes from a fork: its branch is not one of the project's. */
   fromFork: z.boolean().optional(),
   baseBranch: z.string().max(255).nullish(),

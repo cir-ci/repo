@@ -47,7 +47,7 @@
 .box {
   overflow: hidden;
   border: 1px solid var(--circi-line-subtle);
-  border-radius: 10px;
+  border-radius: var(--circi-radius-panel);
   background: var(--circi-surface-raised);
 }
 

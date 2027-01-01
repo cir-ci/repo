@@ -1,5 +1,6 @@
 import type { Sidebar, View } from '@circi/api'
 import {
+  countBuildsInViews,
   findProjectForMember,
   getSidebar,
   listSavedViews,
@@ -16,7 +17,7 @@ import {
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 
-import { savedFilters } from '#http/lib/build-filters.ts'
+import { savedFilters, toBuildFilters } from '#http/lib/build-filters.ts'
 import type { Deps } from '#http/lib/deps.ts'
 import { parse } from '#http/lib/validation.ts'
 import { loadWorkspace } from '#http/lib/workspace-access.ts'
@@ -55,6 +56,21 @@ export const dashboardViewRoutes: FastifyPluginAsync<Deps.Dashboard> = async (ap
       ).map(wire),
     }
     return payload
+  })
+
+  app.get('/workspaces/:workspace/views/counts', async (req): Promise<View.Counts> => {
+    const found = await loadWorkspace(deps, req)
+    const scope = { userId: found.user.id, workspaceId: found.workspace.id }
+    const views = await listSavedViews(deps.db, scope)
+    const counts = await countBuildsInViews(deps.db, {
+      ...scope,
+      views: views.map((v) => ({
+        id: v.id,
+        projectSlug: v.project?.slug ?? null,
+        filters: toBuildFilters(v.filters),
+      })),
+    })
+    return { counts }
   })
 
   app.post('/workspaces/:workspace/views', async (req, reply) => {

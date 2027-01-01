@@ -103,6 +103,8 @@ describe('diffs', () => {
         ignoredChangedPixels: 0,
         ignoredRegions: i % 3 === 0 ? [`${d.name} #1`, `${d.name} #2`] : [],
         sizeChanged: false,
+        footprint: i % 2 === 0 ? '1'.padEnd(360, '0') : null,
+        changedAreas: i % 2 === 0 ? [[0, 0, 0.1, 0.1]] : null,
         diffFileSha256: null,
         jobStatus: 'done' as const,
         errorMessage: null,
@@ -149,6 +151,8 @@ describe('diffs', () => {
         ignoredChangedPixels: 3,
         ignoredRegions: [],
         sizeChanged: true,
+        footprint: '3'.padEnd(360, '0'),
+        changedAreas: [[0, 0.25, 0.5, 1]],
         diffFileSha256: fakeSha('4'),
         jobStatus: 'done',
         errorMessage: null,
@@ -161,6 +165,8 @@ describe('diffs', () => {
       changedPixels: 12,
       ignoredChangedPixels: 3,
       sizeChanged: true,
+      footprint: '3'.padEnd(360, '0'),
+      changedAreas: [[0, 0.25, 0.5, 1]],
       diffFileSha256: fakeSha('4'),
     })
   })

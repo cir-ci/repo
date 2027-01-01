@@ -1,5 +1,12 @@
 export { Button } from './Button.js'
-export { CirciTheme, useColorScheme } from './CirciTheme.js'
+export { CirciTheme, useColorScheme, useDesign } from './CirciTheme.js'
+export {
+  activeDesign,
+  type Design,
+  DESIGN_ATTRIBUTE,
+  DESIGN_STORAGE_KEY,
+  nextPalettes,
+} from './next-design.js'
 export type { ColorMode, ColorSchemeState } from './color-scheme.js'
 export { ColorSchemeControl } from './ColorSchemeControl.js'
 export { Dialog } from './Dialog.js'

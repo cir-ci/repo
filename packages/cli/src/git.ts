@@ -298,6 +298,23 @@ export async function localHead(git: gitRunner.Runner): Promise<{ sha?: string; 
   }
 }
 
+/** The first line of a commit's message; undefined when the commit isn't in the checkout. */
+export async function commitSubject(
+  git: gitRunner.Runner,
+  sha: string,
+): Promise<string | undefined> {
+  // `--end-of-options`: the commit can come from a variable, and must never read as an option.
+  const subject = await tryRun(git, [
+    'log',
+    '-1',
+    '--no-show-signature',
+    '--format=%s',
+    '--end-of-options',
+    sha,
+  ])
+  return subject?.trim().slice(0, 1000) || undefined
+}
+
 async function hasCommit(git: gitRunner.Runner, sha: string): Promise<boolean> {
   return (await tryRun(git, ['cat-file', '-e', `${sha}^{commit}`])) !== undefined
 }

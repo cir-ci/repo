@@ -6,6 +6,7 @@ import { projectVisibleTo } from '#shared/project-visibility.ts'
 import type { SessionMethod } from '#shared/session-method.ts'
 import type { Database } from '#src/client.ts'
 
+import { countBuildsToReview } from './build-totals.ts'
 import { countUnreadNotifications } from './inbox.ts'
 import { getProjectMemberSummaries } from './project-members.ts'
 import { listReviewRequests } from './reviews.ts'
@@ -23,6 +24,8 @@ export namespace getSidebar {
     pinned: boolean
     /** Triage items waiting (not snoozed, not dismissed). */
     triage: number
+    /** Builds waiting for a decision: what the builds list's "Needs review" filter shows. */
+    needsReview: number
     /** People in the project. */
     memberCount: number
     /** The first few members, by name (up to five). */
@@ -96,7 +99,7 @@ export async function getSidebar(
           )
           .groupBy(projectSites.projectId)
   const siteCounts = new Map(siteRows.map((r) => [r.projectId, r.n]))
-  const [views, inboxUnread, requests, triage, triageAssigned] = await Promise.all([
+  const [views, inboxUnread, requests, triage, triageAssigned, needsReview] = await Promise.all([
     listSavedViews(db, { userId: input.userId, workspaceId: input.workspace.id }),
     countUnreadNotifications(db, {
       userId: input.userId,
@@ -115,6 +118,10 @@ export async function getSidebar(
       projectIds: rows.map((r) => r.id),
       now: input.now,
     }),
+    countBuildsToReview(
+      db,
+      rows.map((r) => r.id),
+    ),
   ])
   return {
     projects: ordered.map((p) => ({
@@ -124,6 +131,7 @@ export async function getSidebar(
       icon: p.icon,
       pinned: rank.has(p.id),
       triage: triage.get(p.id) ?? 0,
+      needsReview: needsReview.get(p.id) ?? 0,
       memberCount: summaries.get(p.id)?.memberCount ?? 0,
       memberPreview: summaries.get(p.id)?.memberPreview ?? [],
       siteCount: siteCounts.get(p.id) ?? 0,

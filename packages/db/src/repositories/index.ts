@@ -1,6 +1,7 @@
 /** Stores and lookups, one aggregate per file; they never queue jobs (that is `queue/`). */
 export * from './auth-settings.ts'
 export * from './build-authors.ts'
+export * from './build-titles.ts'
 export * from './builds-baseline.ts'
 export * from './builds-create.ts'
 export * from './builds-result.ts'

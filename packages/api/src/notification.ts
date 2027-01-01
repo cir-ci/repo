@@ -35,6 +35,8 @@ export namespace Inbox {
       number: number
       /** The build's name; "default" for a project's only build per commit. */
       name: string
+      /** What the build is called (see `Build.ListItem.title`). */
+      title?: string | null
       branch: string | null
       prNumber: number | null
       commitSha: string
