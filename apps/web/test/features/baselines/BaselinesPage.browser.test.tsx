@@ -282,16 +282,12 @@ describe('BaselinesPage on a phone', () => {
     ).toHaveLength(0)
     const rowBox = row.element().getBoundingClientRect()
     expect(rowBox.height).toBeGreaterThanOrEqual(44)
-    const chip = page
-      .getByText('Differed across 2 runs of one commit')
-      .element()
-      .getBoundingClientRect()
+    // The marker comes with an answer of its own, after the rows.
+    const marker = page.getByText('Differed across 2 runs of one commit')
+    await expect.element(marker).toBeInTheDocument()
+    const chip = marker.element().getBoundingClientRect()
     // Two days after the baselines were approved.
-    const age = page
-      .getByText('2d', { exact: true })
-      .first()
-      .element()
-      .getBoundingClientRect()
+    const age = page.getByText('2d', { exact: true }).first().element().getBoundingClientRect()
     // Right after the name and the build, at the row's end, just before the age.
     expect(chip.right).toBeLessThanOrEqual(age.left + 1)
     expect(chip.right).toBeGreaterThan(rowBox.right - 80)
