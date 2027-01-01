@@ -2,6 +2,7 @@ export {
   completeBuild,
   describeStall,
   expireStalledBuilds,
+  failAbandonedBuilds,
   failBuild,
   finalizeBuild,
   matchAuthor,

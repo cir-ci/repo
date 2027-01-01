@@ -81,11 +81,20 @@ export function headerValue(headers: GitProvider.WebhookHeaders, name: string): 
 export class ProviderApiError extends Error {
   readonly status: number
   readonly revoked: boolean
-  constructor(status: number, message: string, options: { revoked?: boolean } = {}) {
+  /** Seconds the host asked to wait before the next call; undefined when it didn't. */
+  readonly retryAfter: number | undefined
+  constructor(status: number, message: string, options: ProviderApiError.Options = {}) {
     super(message)
     this.name = 'ProviderApiError'
     this.status = status
     this.revoked = options.revoked ?? false
+    this.retryAfter = options.retryAfter
+  }
+}
+export namespace ProviderApiError {
+  export interface Options {
+    revoked?: boolean
+    retryAfter?: number | undefined
   }
 }
 

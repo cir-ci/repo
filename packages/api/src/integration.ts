@@ -66,6 +66,8 @@ export namespace Integration {
     attentionReason: string | null
     /** Projects of the workspace that use it (a repository, channel, project or file each). */
     projectCount: number
+    /** How many of them have a webhook to change (`Mapping.usesSharedWebhook`); absent when none, and for members. */
+    webhooksToChange?: number
     createdAt: string
   }
 
@@ -118,6 +120,12 @@ export namespace Integration {
     ref: string
     name: string | null
     extra: Record<string, unknown>
+    /**
+     * The git host still reports about this project through the webhook address that all
+     * integrations of the kind shared; it should be changed to the integration's own
+     * (`MappingPage.webhook`). Only for owners and admins, and absent when there is nothing to do.
+     */
+    usesSharedWebhook?: boolean
   }
 
   export interface MappingProject {
@@ -140,7 +148,7 @@ export namespace Integration {
     }
     definition: CatalogEntry
     /**
-     * The webhook a git host calls: its address, and the secret to put on it (owners and admins
+     * The webhook a git host calls: its address (GitLab, Bitbucket: the integration's own), and the secret to put on it (owners and admins
      * only; null for a host whose webhook secret is configured elsewhere). Null for any other integration.
      */
     webhook: { url: string; secret: string | null } | null

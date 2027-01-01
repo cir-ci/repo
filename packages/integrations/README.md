@@ -203,7 +203,7 @@ git: {
   webhook: {
     deliveryId(headers, rawBody): string | null   // handled once per id (null: refused)
     events(headers, payload): GitEvent[]          // normalised events, below
-    secret?(ctx): string | null                   // shown to owners/admins; absent when configured on the host
+    perIntegration?: { verify, confirm }          // each integration has its own address and secret; absent for an app's one webhook
   }
   respond(answer, ctx): Promise<void>         // a reaction or a reply on the host
 }
@@ -223,20 +223,27 @@ git: {
   definition for its `git.provider(ctx)`, and writes the status and the one summary comment. Which
   kinds are git hosts is `integrationRegistry.gitKinds()`; repository functions that need it take the
   list (`kinds`), the services pass `gitKinds()`.
-- **Webhook ingress.** One route, `POST /api/integrations/:kind/webhook` (and the alias
-  `POST /webhooks/:kind`, the address installed GitHub Apps already point at), looks the definition up,
-  has `git.provider(ctx).verifyWebhook` check the signature or token, claims `deliveryId` once, and
-  gives `git.webhook.events` to `handleGitEvents` (`packages/services/src/git-events.ts`), the one
-  handler for every host. The events (`GitEvent`): `pull_request` (author, and for hosts that learn it
+- **Webhook ingress.** The GitHub App has one address, `POST /webhooks/github` (also
+  `/api/integrations/github/webhook`); a GitLab or Bitbucket integration has its own,
+  `POST /webhooks/:kind/:integration`. The route looks the definition up, checks the signature or token,
+  claims `deliveryId` once, and gives `git.webhook.events` to `handleGitEvents`
+  (`packages/services/src/git/events.ts`), the one handler for every host. A delivery to an integration's
+  address touches that integration's projects only. The events (`GitEvent`): `pull_request` (author, and for hosts that learn it
   this way the source commit and branch), `command` (`/circi approve|reject|rerun` in a comment, with
   the actor's host account id) and `check_action` (Approve or Reject pressed on a GitHub check run).
   The handler remembers authors, links builds to pull requests, reviews or reruns for the member the
   host account belongs to (matched by account id, exactly one member; never by email), and has the
   definition `respond`. A repository is found by `findGitProjects` (the connection by external id, or
   by its prefix for GitLab's `host#`; the repository case-insensitively).
-- **Webhook secret.** GitHub's is the App's, from `GITHUB_APP_WEBHOOK_SECRET` or created by the one-click setup (below). GitLab's and
-  Bitbucket's are derived from the instance secret (`derivedWebhookSecret(authSecret, kind)`), shown
-  with the webhook address on the integration's page to owners and admins.
+- **Webhook secret.** GitHub's is the App's, from `GITHUB_APP_WEBHOOK_SECRET` or created by the one-click setup (below). A
+  GitLab or Bitbucket integration has a random one, sealed in `integrations.encrypted_webhook_secret`, made
+  when an owner or admin first opens the integration's page, which shows it with the address.
+- **The shared address.** Before that, all GitLab integrations shared `POST /webhooks/gitlab` and a secret
+  derived from the instance secret (`derivedWebhookSecret`), and Bitbucket ones likewise. Those webhooks
+  still work, repository by repository, until the repository's first delivery to the integration's own
+  address. Such a delivery only says where to look: `perIntegration.confirm` reads the pull request or
+  comment from the host with the integration's credentials, and that version is acted on. The page marks
+  these projects for owners and admins (`usesSharedWebhook`).
 - **Tests.** A test fakes a host's edge with `Context.gitProviders` (by definition id), or with the
   provider's `fetch`; nothing talks to a real host.
 

@@ -2,6 +2,7 @@ import type sharpModule from 'sharp'
 import type { Metadata } from 'sharp'
 
 import { comparePixels, type DiffEngine } from '#src/engine.ts'
+import { PixelBudget } from '#src/pixel-budget.ts'
 
 export {
   closeDiffPool,
@@ -18,6 +19,12 @@ export {
 
 /** Refuse decompression bombs: 100 megapixels is far beyond any real screenshot. */
 const MAX_INPUT_PIXELS = 100_000_000
+
+/**
+ * Canvas pixels compared at once in this process, over all its builds. Each takes 12 bytes (both
+ * images and the diff), so this is about 700 MB: four full-HD pages of 7,500 px side by side.
+ */
+const comparisons = new PixelBudget(60_000_000)
 
 // sharp is loaded on first use, not on import: its native module costs ~350 ms to load, and most of
 // what imports this package (every service, through the build pipeline) never touches an image.
@@ -117,7 +124,7 @@ export namespace diffImages {
     score: number
     /** `changed` whenever the size differs, otherwise when score > threshold (PLAN §7.3). */
     changed: boolean
-    /** Diff visualisation (PNG); only produced when `changed`. */
+    /** Diff visualisation (PNG); only when `changed`, and not for a canvas that is too large to compare. */
     diffPng?: Buffer
     /**
      * Pixels that differ inside the ignored rectangles (what the mask hid), counted with the
@@ -180,8 +187,43 @@ export async function diffImages(
   headPng: Buffer,
   options: diffImages.Options = {},
 ): Promise<diffImages.Result> {
-  const sharp = await loadSharp()
   const [base, head] = await Promise.all([readPngInfo(basePng), readPngInfo(headPng)])
+  const width = Math.max(base.width, head.width)
+  const height = Math.max(base.height, head.height)
+  // Each image is within the limit, but a very wide one and a very tall one share a canvas many
+  // times that size. Their sizes differ, so the pair has changed whatever the pixels say.
+  if (width * height > MAX_INPUT_PIXELS) return tooLargeToCompare(base, head)
+  return comparisons.run(width * height, () => compare(basePng, headPng, base, head, options))
+}
+
+/** Changed, without a diff image: what only one of the two covers counts as the changed part. */
+function tooLargeToCompare(base: readPngInfo.Info, head: readPngInfo.Info): diffImages.Result {
+  const width = Math.max(base.width, head.width)
+  const height = Math.max(base.height, head.height)
+  const shared = Math.min(base.width, head.width) * Math.min(base.height, head.height)
+  const changedPixels = base.width * base.height + head.width * head.height - 2 * shared
+  return {
+    base,
+    head,
+    width,
+    height,
+    sizeChanged: true,
+    changedPixels,
+    score: changedPixels / (width * height),
+    changed: true,
+    ignoredChangedPixels: 0,
+    ignoredRegions: [],
+  }
+}
+
+async function compare(
+  basePng: Buffer,
+  headPng: Buffer,
+  base: readPngInfo.Info,
+  head: readPngInfo.Info,
+  options: diffImages.Options,
+): Promise<diffImages.Result> {
+  const sharp = await loadSharp()
   const width = Math.max(base.width, head.width)
   const height = Math.max(base.height, head.height)
   const sizeChanged = base.width !== head.width || base.height !== head.height

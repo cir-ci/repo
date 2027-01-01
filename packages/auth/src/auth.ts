@@ -14,13 +14,14 @@ import {
 } from './hooks/email-change.ts'
 import { afterOrganizationRequest } from './hooks/invitations.ts'
 import { requestGuard } from './hooks/request-guard.ts'
-import { onSessionCreated } from './hooks/session-created.ts'
+import { beforeSessionCreate, onSessionCreated } from './hooks/session-created.ts'
 import { beforeUserCreate, beforeUserUpdate } from './hooks/user-create.ts'
 import type { AuthOptions } from './options.ts'
 import { authPlugins } from './plugins/index.ts'
+import { withIssuerCalls } from './plugins/sso/issuer-calls.ts'
 import { reloadSso, socialProviders } from './plugins/sso/plugin.ts'
 import type { SsoProvider } from './plugins/sso/sso.ts'
-import { trustedOriginsFor } from './plugins/sso/trusted-issuers.ts'
+import { isWorkspaceSignIn, trustedOriginsFor } from './plugins/sso/trusted-issuers.ts'
 
 /**
  * Authentication, provided by better-auth (https://better-auth.com):
@@ -45,7 +46,7 @@ export function createAuth(given: AuthOptions) {
     baseURL: options.baseURL,
     basePath: '/api/auth',
     secret: options.secret,
-    trustedOrigins: trustedOriginsFor(options.db),
+    trustedOrigins: trustedOriginsFor(options.db, { allowPrivate: options.allowPrivateIssuers }),
     database: drizzleAdapter(options.db, {
       provider: 'pg',
       // Needed by the workspace single sign-on plugin, which resolves users in a transaction.
@@ -97,7 +98,7 @@ export function createAuth(given: AuthOptions) {
     hooks: { before: requestGuard(options), after: afterOrganizationRequest() },
     databaseHooks: {
       session: {
-        create: { after: onSessionCreated(options) },
+        create: { before: beforeSessionCreate(options), after: onSessionCreated(options) },
         // Signed out or revoked (one session or many): that session's open live stream ends at once.
         delete: {
           after: async (session) => {
@@ -127,6 +128,11 @@ export function createAuth(given: AuthOptions) {
     plugins: authPlugins(options),
   })
   holder.context = auth.$context
+  const { handler } = auth
+  auth.handler = (request) =>
+    isWorkspaceSignIn(request)
+      ? withIssuerCalls(options.issuerFetch, () => handler(request))
+      : handler(request)
   return Object.assign(auth, {
     /** Replaces the single sign-on providers while running (a change in the dashboard). */
     reloadSso: (providers: SsoProvider[]) => reloadSso(auth, liveSso, providers),

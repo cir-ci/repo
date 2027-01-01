@@ -242,11 +242,7 @@ describe('ProjectSettingsPage', () => {
       .toBeChecked()
     await page.getByRole('button', { name: 'Save merge gate' }).click()
     await expect.poll(() => fake.of('PATCH')).toHaveLength(2)
-    expect(fake.of('PATCH')[1]?.body).toEqual({
-      autoApproveDefaultBranch: true,
-      blockMergeOnChanges: true,
-      flakyBlocksMerge: null,
-    })
+    expect(fake.of('PATCH')[1]?.body).toEqual({ autoApproveDefaultBranch: true })
     await page.getByRole('button', { name: 'Save hosted sites' }).click()
     await expect.poll(() => fake.of('PATCH')).toHaveLength(3)
     expect(fake.of('PATCH')[2]?.body).toEqual({ staticHostingEnabled: true })
@@ -958,4 +954,37 @@ describe('ProjectSettingsPage opened at a setting', () => {
       })
       .toBe(true)
   })
+})
+
+describe('a change someone else saves while the page is open', () => {
+  it('leaves what is typed, shows in the other fields, and is not sent back', async () => {
+    const fake = api()
+    const { queryClient } = await show()
+    await field('Diff threshold').fill('2.5')
+    await field('Default branch').fill('trunk')
+    fake.set(`GET ${API}/settings`, {
+      body: response({
+        settings: { ...settings, retentionDays: 90, slug: 'web', blockMergeOnChanges: false },
+      }),
+    })
+    await queryClient.invalidateQueries()
+    await expect.element(field('Keep builds for (days)')).toHaveValue('90')
+    await expect
+      .element(page.getByRole('checkbox', { name: /^Unreviewed changes block merging/ }))
+      .not.toBeChecked()
+    await expect.element(field('Diff threshold')).toHaveValue('2.5')
+    await expect.element(field('Default branch')).toHaveValue('trunk')
+    await page.getByRole('button', { name: 'Save comparison' }).click()
+    await expect.poll(() => fake.of('PATCH').map((c) => c.body)).toEqual([{ diffThreshold: 0.025 }])
+  })
+})
+
+it('stays, with what is typed, when a refresh fails', async () => {
+  const fake = api()
+  const { queryClient } = await show()
+  await field('Default branch').fill('trunk')
+  fake.set(`GET ${API}/settings`, { status: 500, body: { error: 'Restarting' } })
+  await queryClient.invalidateQueries()
+  await expect.element(page.getByText("Couldn't refresh. This may be out of date.")).toBeVisible()
+  await expect.element(field('Default branch')).toHaveValue('trunk')
 })

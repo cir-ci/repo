@@ -116,6 +116,8 @@ export interface FakeApi {
   undos: string[]
   /** Answers the undo POST with this refusal (409) instead. */
   undoRefusal: string | null
+  /** Default-branch builds the next decisions leave as they are (`keptOnDefaultBranch`). */
+  kept: number[]
   /** `GET …/comments`; a POST appends to it. */
   comments: Comment.Item[]
   /** `GET …/activity`. */
@@ -170,6 +172,7 @@ export function fakeBuildApi(build: Build.Detail): FakeApi {
     reviews: [],
     undos: [],
     undoRefusal: null,
+    kept: [],
     comments: [],
     activity: [],
     issues: { issues: [], trackers: [] },
@@ -237,7 +240,11 @@ export function fakeBuildApi(build: Build.Detail): FakeApi {
           ? 'approved'
           : 'pending'
       api.build = { ...api.build, diffs, build: { ...api.build.build, reviewStatus } }
-      return json({ build: { reviewStatus }, undo })
+      return json({
+        build: { reviewStatus },
+        undo,
+        ...(api.kept.length > 0 ? { keptOnDefaultBranch: api.kept } : {}),
+      })
     }
     const undoRoute = /^\/api\/projects\/acme\/web-app\/undo\/([^/]+)$/.exec(url.pathname)
     if (undoRoute && method === 'POST') {
@@ -373,11 +380,12 @@ export async function renderBuild(url = '/acme/web-app/builds/7') {
       <BuildPage />
     </div>
   )
-  const { router } = await renderPage(ui, {
+  const { router, queryClient } = await renderPage(ui, {
     route: '$workspace/$project/builds/$number',
     url,
     announcer: true,
+    otherRoutes: ['/inbox'],
     validateSearch: validateBuildSearch,
   })
-  return { router }
+  return { router, queryClient }
 }

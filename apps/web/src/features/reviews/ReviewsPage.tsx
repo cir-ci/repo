@@ -1,4 +1,4 @@
-import type { Review, Undo } from '@circi/api'
+import type { Review } from '@circi/api'
 import {
   AlarmClockIcon,
   Button,
@@ -10,7 +10,7 @@ import {
   Text,
   Tooltip,
 } from '@circi/ui'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
 
@@ -20,28 +20,27 @@ import { authClient } from '#lib/auth-client.ts'
 import { useDocumentTitle } from '#lib/document-title.ts'
 import { findIn, useFindParam } from '#lib/find.ts'
 import { FindField } from '#lib/FindField.tsx'
-import { focusRow, leavesKeyToFocus, nextAfterRemoval } from '#lib/list-keys.ts'
+import { handFocusTo, leavesKeyToFocus, nextAfterRemoval } from '#lib/list-keys.ts'
 import { crumbsFor, PageHeading } from '#lib/PageHeading.tsx'
 import { PaneHandle, paneVars } from '#lib/PaneHandle.tsx'
 import { QueryBoundary } from '#lib/QueryBoundary.tsx'
 import { RelativeTime } from '#lib/RelativeTime.tsx'
 import { copyLinkItem, menuEntries, openInNewTabItem, snoozeItems } from '#lib/row-menu.ts'
 import { useShortcutHandlers } from '#lib/shortcuts.ts'
+import type { SnoozeChoice } from '#lib/snooze.ts'
 import { SnoozeMenu } from '#lib/SnoozeMenu.tsx'
 import { usePaneWidth } from '#lib/stores/pane-store.ts'
-import type { ToastInput } from '#lib/stores/toast-store.ts'
-import { toast } from '#lib/toast.ts'
-import { refreshAll, withUndo } from '#lib/undo.ts'
+import { useActionTarget } from '#lib/use-action-target.ts'
 import { useClientLink } from '#lib/use-client-link.ts'
 import { useListNavigation } from '#lib/use-list-navigation.ts'
 import { usePhone } from '#lib/use-phone.ts'
+import { useTrackedSelection } from '#lib/use-tracked-selection.ts'
 
 import {
   firstName,
   groupRequests,
   isProcessing,
   isWaitingOnOther,
-  requestName,
   requestFields,
   reviewsQuery,
   useApproveRequest,
@@ -79,7 +78,6 @@ export function ReviewsPage() {
   const { workspace } = useParams({ from: ROUTE })
   const { tab, review } = useSearch({ from: ROUTE })
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
   const clientLink = useClientLink()
   const { data: session } = authClient.useSession()
   const userId = session?.user.id
@@ -93,9 +91,6 @@ export function ReviewsPage() {
     (list?.requests ?? []).filter((r) => r.workspace.slug === workspace).length
   const pending = inWorkspace(tab === 'for-you' ? data : forYou.data)
   const snoozedCount = inWorkspace(tab === 'snoozed' ? data : snoozedList.data)
-
-  const [snoozeOpen, setSnoozeOpen] = useState(false)
-  const [picking, setPicking] = useState(false)
 
   const approve = useApproveRequest()
   const snooze = useSnoozeRequest()
@@ -114,13 +109,6 @@ export function ReviewsPage() {
   // No review in the address: a desktop shows the first one (the pane is never an empty invitation
   // while there is something to read); a phone's list and review take turns, so it shows none.
   const phone = usePhone()
-  const selected = items.find((r) => r.id === review) ?? (review || phone ? undefined : items[0])
-  const waiting = selected !== undefined && isWaitingOnOther(selected, userId)
-  const can = {
-    snooze: tab === 'for-you',
-    unsnooze: tab === 'snoozed',
-  }
-
   const searchFor = (next: { tab?: Review.Tab; review?: string }) => ({
     to: ROUTE,
     params: { workspace },
@@ -130,14 +118,34 @@ export function ReviewsPage() {
       ...(find.trim() ? { q: find.trim() } : {}),
     },
   })
-  const select = (id: string | undefined, replace = true) =>
-    void navigate({ ...searchFor(id ? { review: id } : {}), replace })
+  const select = (id: string | undefined) =>
+    void navigate({ ...searchFor(id ? { review: id } : {}), replace: true })
+
+  // The row goes at once, the address a moment later: the selection doesn't wait for it.
+  const tracked = useTrackedSelection({
+    items,
+    getId: (r) => r.id,
+    chosen: review,
+    onChoose: select,
+    scope: JSON.stringify([workspace, tab, find]),
+    first: review || phone ? undefined : items[0],
+  })
+  const { choose, act } = tracked
+  // On a phone it is the whole page: a request that went away by itself leads back to the list.
+  const selected = phone && tracked.lost ? undefined : tracked.selected
+  const snoozing = useActionTarget(items, (r) => r.id)
+  const asking = useActionTarget(items, (r) => r.id)
+  const waiting = selected !== undefined && isWaitingOnOther(selected, userId)
+  const can = {
+    snooze: tab === 'for-you',
+    unsnooze: tab === 'snoozed',
+  }
 
   const { listRef, rowProps } = useListNavigation({
     items,
     getId: (r) => r.id,
     selectedId: selected?.id,
-    onSelect: (r) => select(r.id),
+    onSelect: (r) => choose(r.id),
   })
 
   const openBuild = (r: Review.Request) =>
@@ -150,71 +158,54 @@ export function ReviewsPage() {
       },
     })
 
-  /** Runs `act` for a request about to leave the list; once done, shows its toast and selects the next. */
-  const settle = (r: Review.Request, act: (done: (input: ToastInput) => void) => void) => {
-    const next = nextAfterRemoval(items, (item) => item.id, r.id)
-    act((input) => {
-      toast.show(input)
-      select(next)
-      if (next) focusRow(document.getElementById('reviews-list'), next)
-    })
+  /**
+   * Selects the request after one about to leave the list, in the same step as the change that
+   * takes it out: by the time the server answers, the reader may be on another tab or page.
+   */
+  const leave = (r: Review.Request) => {
+    const to = nextAfterRemoval(items, (item) => item.id, r.id)
+    choose(to)
+    if (to) handFocusTo(document.getElementById('reviews-list'), to)
   }
   // Approving and snoozing act at once and the toast offers Undo (the server takes them back).
-  const undoable = (r: Review.Request, message: string, undo: Undo.Token | null) =>
-    withUndo(
-      message,
-      undo,
-      { workspace: r.workspace.slug, project: r.project.slug },
-      refreshAll(queryClient),
-    )
-  const doApprove = (r: Review.Request) =>
-    settle(r, (done) =>
-      approve.mutate(r, {
-        onSuccess: (answer) => done(undoable(r, `Approved ${requestName(r)}`, answer.undo)),
-      }),
-    )
-  const doSnooze = (r: Review.Request, choice: Parameters<typeof snooze.mutate>[0]['choice']) =>
-    settle(r, (done) =>
-      snooze.mutate(
-        { request: r, choice },
-        { onSuccess: (answer) => done(undoable(r, `Snoozed ${requestName(r)}`, answer.undo)) },
-      ),
-    )
-  // Dismissing has no Undo: the server keeps nothing to take it back with.
-  const doUnsnooze = (r: Review.Request) =>
-    settle(r, (done) =>
-      unsnooze.mutate(r, {
-        onSuccess: (answer) => done(undoable(r, `Unsnoozed ${requestName(r)}`, answer.undo)),
-      }),
-    )
-  const doDismiss = (r: Review.Request) =>
-    settle(r, (done) =>
-      dismiss.mutate(r, { onSuccess: () => done({ message: `Dismissed ${requestName(r)}` }) }),
-    )
+  const doApprove = (request: Review.Request) => {
+    leave(request)
+    void approve.run({ request })
+  }
+  const doSnooze = (request: Review.Request, choice: SnoozeChoice) => {
+    leave(request)
+    void snooze.run({ request, choice })
+  }
+  const doUnsnooze = (request: Review.Request) => {
+    leave(request)
+    void unsnooze.run({ request })
+  }
+  const doDismiss = (request: Review.Request) => {
+    leave(request)
+    void dismiss.run({ request })
+  }
 
+  const empty = selected === undefined
   useShortcutHandlers({
     // Enter on a row opens the build (the row's own link would only select it); on a button
     // or a link elsewhere it keeps its meaning.
     open: (_action, event) => {
       const inRow = event.target instanceof Element && event.target.closest('[data-row-id]')
-      if ((!inRow && leavesKeyToFocus(event)) || !selected) return false
-      openBuild(selected)
+      if ((!inRow && leavesKeyToFocus(event)) || empty) return false
+      act(openBuild)
       return undefined
     },
     snooze: () => {
-      if (selected && can.snooze) setSnoozeOpen(true)
+      if (can.snooze) act(snoozing.openFor)
     },
     requestReview: () => {
-      if (selected && !waiting) setPicking(true)
+      if (!waiting) act(asking.openFor)
     },
   })
 
   const doNudge = (r: Review.Request) =>
-    nudge.mutate(r, {
-      onSuccess: () => {
-        setNudged((ids) => new Set(ids).add(r.id))
-        toast(`Nudged ${r.reviewer.name}`)
-      },
+    void nudge.run(r).then((made) => {
+      if (made) setNudged((ids) => new Set(ids).add(r.id))
     })
 
   /** A row's right-click menu: the header's buttons and the keys, for that request (the selection stays as it is). */
@@ -273,9 +264,10 @@ export function ReviewsPage() {
                     <RelativeTime iso={selected.createdAt} />
                   </span>
                   <Button
+                    key={selected.id}
                     size="sm"
                     disabled={nudged.has(selected.id)}
-                    loading={nudge.isPending}
+                    loading={nudge.pending}
                     onClick={() => doNudge(selected)}
                   >
                     {nudged.has(selected.id)
@@ -331,7 +323,13 @@ export function ReviewsPage() {
                   </Text>
                 ) : null}
                 {selected ? (
-                  <ReviewDetail request={selected} backHref={back.href} onBack={back.onClick}>
+                  <ReviewDetail
+                    // One per request: a focused button goes with it, and so does an open menu.
+                    key={selected.id}
+                    request={selected}
+                    backHref={back.href}
+                    onBack={back.onClick}
+                  >
                     {can.unsnooze ? (
                       <Button size="sm" onClick={() => doUnsnooze(selected)}>
                         Unsnooze
@@ -339,8 +337,10 @@ export function ReviewsPage() {
                     ) : null}
                     {can.snooze ? (
                       <SnoozeMenu
-                        open={snoozeOpen}
-                        onOpenChange={setSnoozeOpen}
+                        open={snoozing.target === selected}
+                        onOpenChange={(open) =>
+                          open ? snoozing.openFor(selected) : snoozing.close()
+                        }
                         onSnooze={(choice) => doSnooze(selected, choice)}
                         trigger={
                           <TipButton label="Snooze" aria-keyshortcuts="h">
@@ -376,22 +376,13 @@ export function ReviewsPage() {
       </QueryBoundary>
       <MemberPicker
         workspace={workspace}
-        project={selected?.project.slug}
-        open={picking}
-        onOpenChange={setPicking}
+        project={(asking.target ?? selected)?.project.slug}
+        open={asking.target !== undefined}
+        onOpenChange={(open) => {
+          if (!open) asking.close()
+        }}
         onPick={(member) => {
-          if (!selected) return
-          requestReview.mutate(
-            { request: selected, reviewerId: member.id },
-            {
-              onSuccess: (answer) =>
-                toast.show(
-                  answer.requests[0]?.created
-                    ? undoable(selected, `Asked ${member.name} to review`, answer.undo)
-                    : { message: `${member.name} already asked` },
-                ),
-            },
-          )
+          if (asking.target) void requestReview.run({ request: asking.target, reviewer: member })
         }}
       />
     </>

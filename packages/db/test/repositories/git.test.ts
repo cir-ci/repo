@@ -12,6 +12,7 @@ import {
   clearInstallationNeedsAttention,
   markInstallationNeedsAttention,
   latestBuildsForPr,
+  linkBuildsToPullRequest,
   setCheckRunId,
   setPrCommentId,
   unlinkProject,
@@ -136,6 +137,52 @@ describe('bookkeeping', () => {
     expect(await claimDelivery(t.db, 'delivery-1')).toBe(true)
     expect(await claimDelivery(t.db, 'delivery-1')).toBe(false)
     expect(await claimDelivery(t.db, 'delivery-2')).toBe(true)
+  })
+})
+
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000)
+
+describe('linkBuildsToPullRequest', () => {
+  const sha = 'd3022fc0ca3d65c7f6654eea129d6bf0cf0ee08e'
+
+  async function setup() {
+    const { project } = await seedProject(t.db)
+    const seed = async (branch: string, options: Partial<seedBuild.Input> = {}) =>
+      (await seedBuild(t.db, project.id, { branch, createdAt: new Date(), ...options })).id
+    const builds = {
+      main: await seed('main', { commitSha: sha }),
+      olderMain: await seed('main'),
+      feature: await seed('feature'),
+      oldFeature: await seed('feature', { createdAt: daysAgo(30) }),
+      oldCommit: await seed('feature', { commitSha: sha, createdAt: daysAgo(30) }),
+    }
+    const linked = async (input: Omit<linkBuildsToPullRequest.Input, 'projectId' | 'prNumber'>) => {
+      await linkBuildsToPullRequest(t.db, { projectId: project.id, prNumber: 7, ...input })
+      const rows = await t.db.select().from(schema.builds)
+      return Object.entries(builds)
+        .filter(([, id]) => rows.some((r) => r.id === id && r.prNumber === 7))
+        .map(([name]) => name)
+    }
+    return { linked }
+  }
+
+  it('matches the commit, abbreviated as Bitbucket sends it, and recent builds of the branch', async () => {
+    const { linked } = await setup()
+    expect(await linked({ commitSha: sha.slice(0, 12), branch: 'feature' })).toEqual([
+      'feature',
+      'oldCommit',
+    ])
+  })
+
+  it('leaves the default branch alone when it is the source of the pull request', async () => {
+    const { linked } = await setup()
+    expect(await linked({ branch: 'main' })).toEqual([])
+  })
+
+  it("matches only the commit for a fork, whose branches aren't ours", async () => {
+    const { linked } = await setup()
+    expect(await linked({ branch: 'feature', fork: true })).toEqual([])
+    expect(await linked({ commitSha: sha, branch: 'main', fork: true })).toEqual(['oldCommit'])
   })
 })
 

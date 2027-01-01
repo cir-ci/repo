@@ -50,6 +50,9 @@ export class InvalidInputError extends IntegrationError {
   }
 }
 
+/** Whether the person administers the account couldn't be checked in full; the message says who can connect it. */
+export class AdminCheckIncompleteError extends InvalidInputError {}
+
 /** What was named does not exist on the provider (a GitHub App installation id nobody installed). */
 export class IntegrationNotFoundError extends IntegrationError {
   constructor(message: string, options?: ErrorOptions) {

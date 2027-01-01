@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
+import { keys } from '#lib/query-keys.ts'
 import { toastNamed } from '#test/support/toast.ts'
 
 import { decision, detail, fakeBuildApi, renderBuild, shot } from './fake-build-api.tsx'
@@ -225,6 +226,8 @@ describe('approving and rejecting', () => {
     )
     await expect.element(toastNamed('Rejected checkout / payment')).toBeVisible()
     await expect.element(page.getByText('Rejected', { exact: true }).first()).toBeVisible()
+    // An open dialog hides the page from assistive tech, and so from the role queries below.
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
     const row = page
       .getByRole('navigation', { name: 'Screenshots' })
       .getByRole('img', { name: 'Changed, rejected' })
@@ -346,5 +349,201 @@ describe('approving and rejecting', () => {
     await page.getByRole('button', { name: /^Approve all/ }).click()
     await expect.element(page.getByRole('alert')).toHaveTextContent("You can't review this build")
     await expect.element(page.getByRole('button', { name: /^Approve all/ })).toBeEnabled()
+  })
+})
+
+const five = () => detail({}, { diffs: ['a', 'b', 'c', 'd', 'e'].map((n) => shot(n, 'changed')) })
+
+const approved = (name: string) => body({ snapshotNames: [name], decision: 'approved' })
+
+describe('decisions made before the server answers', () => {
+  it('moves on at once, saves every approval, and never pulls the reviewer back', async () => {
+    const api = fakeBuildApi(five())
+    const held = api.holdPost('/snapshots/review')
+    await renderBuild()
+    await expect.element(viewerTitle()).toHaveTextContent('a')
+    await userEvent.keyboard('a')
+    await expect.element(viewerTitle()).toHaveTextContent('b')
+    await userEvent.keyboard('j')
+    await userEvent.keyboard('j')
+    await expect.element(viewerTitle()).toHaveTextContent('d')
+    await userEvent.keyboard('a')
+    await expect.element(viewerTitle()).toHaveTextContent('e')
+    await expect.element(page.getByText('2 of 5 reviewed')).toBeVisible()
+    held.release()
+    await vi.waitFor(() => expect(api.reviews).toEqual([approved('a'), approved('d')]))
+    await expect.element(toastNamed('Approved a')).toBeVisible()
+    await expect.element(toastNamed('Approved d')).toBeVisible()
+    await expect.element(viewerTitle()).toHaveTextContent('e')
+    await expect.element(page.getByText('2 of 5 reviewed')).toBeVisible()
+  })
+
+  it('keeps the reject dialog and its text when an earlier approval is saved', async () => {
+    const api = fakeBuildApi(five())
+    const held = api.holdPost('/snapshots/review')
+    await renderBuild()
+    await expect.element(viewerTitle()).toHaveTextContent('a')
+    await userEvent.keyboard('a')
+    await expect.element(viewerTitle()).toHaveTextContent('b')
+    await userEvent.keyboard('r')
+    const dialog = page.getByRole('dialog', { name: 'Reject b?' })
+    await dialog.getByRole('textbox', { name: /Reason/ }).fill('Too wide')
+    held.release()
+    await expect.element(toastNamed('Approved a')).toBeVisible()
+    await expect.element(dialog.getByRole('textbox', { name: /Reason/ })).toHaveValue('Too wide')
+    await dialog.getByRole('button', { name: 'Reject' }).click()
+    await expect.element(toastNamed('Rejected b')).toBeVisible()
+    await expect.element(dialog).not.toBeInTheDocument()
+  })
+
+  it('offers Undo after the reviewer has left the build', async () => {
+    const api = fakeBuildApi(five())
+    const held = api.holdPost('/snapshots/review')
+    const { router } = await renderBuild()
+    await expect.element(viewerTitle()).toHaveTextContent('a')
+    await userEvent.keyboard('a')
+    await expect.element(viewerTitle()).toHaveTextContent('b')
+    await router.navigate({ to: '/inbox', search: { tab: 'for-you' } })
+    await expect
+      .element(page.getByRole('navigation', { name: 'Screenshots' }))
+      .not.toBeInTheDocument()
+    held.release()
+    await toastNamed('Approved a').getByRole('button', { name: 'Undo' }).click()
+    await vi.waitFor(() => expect(api.undos).toEqual(['undo-1']))
+  })
+})
+
+it('refreshes every list that shows the decision, without waiting for a live event', async () => {
+  fakeBuildApi(detail())
+  const { queryClient } = await renderBuild()
+  await expect.element(page.getByRole('button', { name: 'Approve this screenshot' })).toBeVisible()
+  const lists = [
+    keys.reviews('for-you'),
+    keys.inbox('unread'),
+    keys.sidebar('acme'),
+    keys.workspaceBuilds('acme'),
+    keys.project('acme', 'web-app'),
+  ]
+  for (const key of lists) queryClient.setQueryData(key, {})
+  await userEvent.keyboard('a')
+  await vi.waitFor(() =>
+    expect(lists.filter((key) => !queryClient.getQueryState(key)?.isInvalidated)).toEqual([]),
+  )
+})
+
+const two = () => detail({}, { diffs: [shot('a', 'changed'), shot('b', 'changed')] })
+const reason = () => page.getByRole('dialog').getByRole('textbox', { name: /Reason/ })
+
+describe('the reject dialog', () => {
+  it('rejects the screenshot it was opened for, whatever is selected since', async () => {
+    const api = fakeBuildApi(two())
+    const { router } = await renderBuild()
+    await expect.element(viewerTitle()).toHaveTextContent('a')
+    await userEvent.keyboard('r')
+    await reason().fill('Too wide')
+    await router.navigate({ to: '.', search: { shot: 'b' } })
+    await page
+      .getByRole('dialog', { name: 'Reject a?' })
+      .getByRole('button', { name: 'Reject' })
+      .click()
+    await expect.element(toastNamed('Rejected a')).toBeVisible()
+    expect(JSON.parse(api.reviews[0] ?? '{}')).toMatchObject({ snapshotNames: ['a'] })
+  })
+
+  it('keeps the reason typed while the build is compared again', async () => {
+    const api = fakeBuildApi(two())
+    const { queryClient } = await renderBuild()
+    await expect.element(viewerTitle()).toHaveTextContent('a')
+    await userEvent.keyboard('r')
+    await reason().fill('Too wide')
+    const refetch = () =>
+      queryClient.invalidateQueries({ queryKey: keys.build('acme', 'web-app', 7) })
+    api.build = detail({ status: 'processing', completedAt: null }, { diffs: [] })
+    await refetch()
+    await expect.element(reason()).toHaveValue('Too wide')
+    // The same screenshots, each comparison with a new ID.
+    api.build = two()
+    await refetch()
+    await expect.element(reason()).toHaveValue('Too wide')
+    await page.getByRole('dialog').getByRole('button', { name: 'Reject' }).click()
+    await expect.element(toastNamed('Rejected a')).toBeVisible()
+  })
+
+  it('goes with its build when another build is opened', async () => {
+    fakeBuildApi(two())
+    const { router, queryClient } = await renderBuild()
+    await expect.element(viewerTitle()).toHaveTextContent('a')
+    const other = two()
+    queryClient.setQueryData(keys.build('acme', 'web-app', 8), {
+      ...other,
+      build: { ...other.build, id: 'b8', number: 8 },
+    })
+    await userEvent.keyboard('r')
+    await expect.element(reason()).toBeVisible()
+    queryClient.setDefaultOptions({ queries: { enabled: false } })
+    await router.navigate({ href: '/acme/web-app/builds/8' })
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('stays, with the reason typed, when the server refuses', async () => {
+    const api = fakeBuildApi(two())
+    api.reviewError = 'Not now'
+    await renderBuild()
+    await expect.element(viewerTitle()).toHaveTextContent('a')
+    await userEvent.keyboard('r')
+    await reason().fill('Too wide')
+    await page.getByRole('dialog').getByRole('button', { name: 'Reject' }).click()
+    await expect.element(toastNamed(/Couldn't/)).toBeInTheDocument()
+    await expect.element(reason()).toHaveValue('Too wide')
+    api.reviewError = null
+    await page.getByRole('dialog').getByRole('button', { name: 'Reject' }).click()
+    // By name: an open toast is a dialog too.
+    await expect.element(page.getByRole('dialog', { name: 'Reject a?' })).not.toBeInTheDocument()
+    expect(api.reviews).toHaveLength(1)
+  })
+})
+
+it('moves the focus on with the selection when the focused row is approved', async () => {
+  fakeBuildApi(
+    detail({}, { diffs: [shot('a', 'changed'), shot('b', 'changed'), shot('c', 'changed')] }),
+  )
+  await renderBuild()
+  await expect.element(viewerTitle()).toHaveTextContent('a')
+  await userEvent.keyboard('j')
+  await userEvent.keyboard('a')
+  await expect.element(viewerTitle()).toHaveTextContent('c')
+  await expect
+    .element(
+      page.getByRole('navigation', { name: 'Screenshots' }).getByRole('link', { name: /\bc\b/ }),
+    )
+    .toHaveFocus()
+})
+
+describe('a link to a screenshot', () => {
+  const link = '/acme/web-app/builds/7?shot=c'
+
+  it('selects it once the build has it', async () => {
+    const api = fakeBuildApi(
+      detail({ status: 'processing', completedAt: null }, { diffs: [shot('a', 'changed')] }),
+    )
+    const { queryClient } = await renderBuild(link)
+    await expect.element(viewerTitle()).toHaveTextContent('a')
+    api.build = detail({}, { diffs: ['a', 'b', 'c'].map((name) => shot(name, 'changed')) })
+    await queryClient.invalidateQueries({ queryKey: keys.build('acme', 'web-app', 7) })
+    await expect.element(viewerTitle()).toHaveTextContent('c')
+    await userEvent.keyboard('a')
+    await vi.waitFor(() => expect(api.reviews).toEqual([approved('c')]))
+  })
+
+  it('says why a key does nothing when it never comes, until another is chosen', async () => {
+    const api = fakeBuildApi(two())
+    await renderBuild(link)
+    await expect.element(viewerTitle()).toHaveTextContent('a')
+    await userEvent.keyboard('a')
+    await expect.element(toastNamed(/isn't in this build/)).toBeVisible()
+    expect(api.reviews).toEqual([])
+    await userEvent.keyboard('j')
+    await userEvent.keyboard('a')
+    await vi.waitFor(() => expect(api.reviews).toEqual([approved('b')]))
   })
 })

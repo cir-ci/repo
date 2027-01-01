@@ -1,8 +1,11 @@
 import type { Workspace } from '@circi/api'
 import { createUser } from '@circi/auth'
+import { workspacePictureKey } from '@circi/core'
+import * as schema from '@circi/db/schema'
 import { createTestDb } from '@circi/db/testing'
-import { FsStorage } from '@circi/storage'
-import { imageBytes, useTempDir } from '@circi/testing'
+import { contentKey, FsStorage } from '@circi/storage'
+import { imageBytes, sha256 as sha256Of, useTempDir } from '@circi/testing'
+import { eq } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { pino } from 'pino'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -14,6 +17,7 @@ import { createTestAuth, ORIGIN, seedTenant, signIn, addMember } from '#test/sup
 let t: createTestDb.Result
 const tempDir = useTempDir('circi-picture-route')
 let app: FastifyInstance
+let storage: FsStorage
 let slug: string
 let ownerCookie: string
 let adminCookie: string
@@ -23,10 +27,11 @@ let outsiderCookie: string
 beforeAll(async () => {
   t = await createTestDb()
   const auth = createTestAuth(t.db)
+  storage = new FsStorage({ path: tempDir.path })
   const deps = {
     db: t.db,
     auth,
-    storage: new FsStorage({ path: tempDir.path }),
+    storage,
     publicOrigin: ORIGIN,
   }
   app = buildServer({ logger: pino({ level: 'silent' }), checks: [], dashboard: deps, api: deps })
@@ -100,6 +105,46 @@ describe('workspace picture', () => {
     // Without the version in the address, a browser must ask again.
     const plain = await call('GET', url(), memberCookie)
     expect(plain.headers['cache-control']).toContain('must-revalidate')
+  })
+
+  it('serves it as an image and nothing else, in a sandbox', async () => {
+    const served = await call('GET', url(), memberCookie)
+    expect(served.statusCode).toBe(200)
+    expect(served.headers['content-security-policy']).toBe("sandbox; default-src 'none'")
+    expect(served.headers['x-content-type-options']).toBe('nosniff')
+  })
+
+  it.each([
+    ['text/html', '<p>a page</p>'],
+    ['image/png', 'another file'],
+    ['image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg"/>'],
+  ])('serves only a file stored as a picture (%s)', async (type, text) => {
+    const bytes = Buffer.from(text)
+    const sha256 = sha256Of(bytes)
+    await storage.put(contentKey(sha256), bytes, { contentType: type, expectedSha256: sha256 })
+    await t.db.insert(schema.files).values({
+      sha256,
+      storageKey: contentKey(sha256),
+      kind: 'asset',
+      status: 'verified',
+      verifiedAt: new Date(),
+      size: bytes.length,
+      contentType: type,
+    })
+    const ofWorkspace = eq(schema.workspace.slug, slug)
+    const [before] = await t.db.select().from(schema.workspace).where(ofWorkspace)
+    await t.db
+      .update(schema.workspace)
+      .set({ logo: workspacePictureKey(sha256) })
+      .where(ofWorkspace)
+    try {
+      expect((await call('GET', url(), memberCookie)).statusCode).toBe(404)
+    } finally {
+      await t.db
+        .update(schema.workspace)
+        .set({ logo: before?.logo ?? null })
+        .where(ofWorkspace)
+    }
   })
 
   it('does not show it to people outside the workspace or signed out', async () => {

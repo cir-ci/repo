@@ -28,11 +28,11 @@ export function createToastManager() {
 
 /**
  * Provisional: the context the toasts live in. Toasts close by themselves after 5 seconds
- * (errors after 10, set per toast), pause while hovered or focused, and stack three at most.
+ * (errors after 10, set per toast), pause while hovered or focused, and stack three at most (`limit`).
  */
-export function ToastProvider({ manager, children }: ToastProvider.Props) {
+export function ToastProvider({ manager, limit = 3, children }: ToastProvider.Props) {
   return (
-    <BaseToast.Provider toastManager={manager} timeout={TOAST_MS} limit={3}>
+    <BaseToast.Provider toastManager={manager} timeout={TOAST_MS} limit={limit}>
       {children}
     </BaseToast.Provider>
   )
@@ -41,6 +41,8 @@ export function ToastProvider({ manager, children }: ToastProvider.Props) {
 export namespace ToastProvider {
   export interface Props {
     manager: ToastManager
+    /** How many show at once; older ones are hidden. */
+    limit?: number
     children?: ReactNode
   }
 }

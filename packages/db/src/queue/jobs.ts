@@ -1,7 +1,12 @@
-import { DEFAULT_RETRY_BACKOFF, retryDelayMs, type RetryBackoff } from '@circi/core'
-import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm'
+import {
+  DEFAULT_RETRY_BACKOFF,
+  OUTAGE_MAX_ATTEMPTS,
+  retryDelayMs,
+  type RetryBackoff,
+} from '@circi/core'
+import { and, desc, eq, gte, inArray, lt, notExists, sql } from 'drizzle-orm'
 
-import { jobs } from '#schema/index.ts'
+import { builds, jobs } from '#schema/index.ts'
 import type { Database } from '#src/client.ts'
 import type { Job } from '#src/types.ts'
 
@@ -148,6 +153,50 @@ export async function failExpiredJobs(db: Database, queues?: readonly string[]):
     .returning()
 }
 
+/** The id of the build a `process-build` job is for. */
+const buildIdOfJob = sql<string>`${jobs.payload} ->> 'buildId'`
+
+/**
+ * Builds that are `processing` though no pending or running job will finish them: the job failed for
+ * good and the worker died before it could fail the build too. `error` is what the build's last
+ * job said, when it is still kept.
+ */
+export async function listAbandonedBuilds(
+  db: Database,
+): Promise<{ buildId: string; error: string | null }[]> {
+  const abandoned = await db
+    .select({ id: builds.id })
+    .from(builds)
+    .where(
+      and(
+        eq(builds.status, 'processing'),
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(jobs)
+            .where(
+              and(
+                eq(jobs.queue, QUEUES.processBuild),
+                inArray(jobs.status, ['pending', 'running']),
+                sql`${buildIdOfJob} = ${builds.id}::text`,
+              ),
+            ),
+        ),
+      ),
+    )
+  return Promise.all(
+    abandoned.map(async ({ id }) => {
+      const [last] = await db
+        .select({ error: jobs.lastError })
+        .from(jobs)
+        .where(and(eq(jobs.queue, QUEUES.processBuild), sql`${buildIdOfJob} = ${id}`))
+        .orderBy(desc(jobs.id))
+        .limit(1)
+      return { buildId: id, error: last?.error ?? null }
+    }),
+  )
+}
+
 /** The claim a job was handed out under: its id and claim number (`attempts`). */
 type Claim = Pick<Job, 'id' | 'attempts'>
 
@@ -185,24 +234,55 @@ export async function extendLease(
 }
 
 /**
+ * Puts a held job back to run in `delayMs`, without using up an attempt: it couldn't start because
+ * something it needs exclusively is in use. False when the claim was lost.
+ */
+export async function deferJob(db: Database, job: Job, delayMs: number): Promise<boolean> {
+  const rows = await db
+    .update(jobs)
+    .set({
+      status: 'pending',
+      runAt: sql`now() + make_interval(secs => ${delayMs / 1000})`,
+      lockedUntil: null,
+      maxAttempts: job.maxAttempts + 1,
+      deferrals: job.deferrals + 1,
+    })
+    .where(holds(job))
+    .returning({ id: jobs.id })
+  return rows.length > 0
+}
+
+/**
  * Records a failure of a held claim. Retries with exponential backoff (2s, 4s, 8s, ... capped at
  * 5 min by default) until `max_attempts`, then marks the job `failed`. Resolves to `retried`,
  * `failed`, or `lost` (the claim had been taken over: nothing is written).
+ *
+ * With `outage` (something the job needs is down) the failure doesn't use up one of the job's
+ * attempts, up to `OUTAGE_MAX_ATTEMPTS` in all: `max_attempts` moves along with it. A job that kills
+ * its worker or fails on its own still ends after the attempts it was queued with.
  */
 export async function failJob(
   db: Database,
   job: Job,
   error: string,
   backoff: RetryBackoff = DEFAULT_RETRY_BACKOFF,
+  options: failJob.Options = {},
 ): Promise<'retried' | 'failed' | 'lost'> {
-  const retry = job.attempts < job.maxAttempts
-  const backoffMs = retryDelayMs(job.attempts, backoff)
+  const maxAttempts = options.outage
+    ? Math.max(job.maxAttempts, Math.min(OUTAGE_MAX_ATTEMPTS + job.deferrals, job.maxAttempts + 1))
+    : job.maxAttempts
+  const retry = job.attempts < maxAttempts
+  const backoffMs = Math.max(
+    options.minDelayMs ?? 0,
+    retryDelayMs(job.attempts - job.deferrals, backoff),
+  )
   const rows = await db
     .update(jobs)
     .set(
       retry
         ? {
             status: 'pending',
+            maxAttempts,
             runAt: new Date(Date.now() + backoffMs),
             lockedUntil: null,
             lastError: error.slice(0, 4000),
@@ -220,6 +300,14 @@ export async function failJob(
   // Wake the other workers: one that is idle then sleeps until this retry is due (`msUntilNextJob`).
   if (retry) await notifyJobs(db, job.queue).catch(() => {})
   return retry ? 'retried' : 'failed'
+}
+export namespace failJob {
+  export interface Options {
+    /** The failure was an outage of something the job needs: it gets more attempts. */
+    outage?: boolean
+    /** Wait at least this long (what a host's `Retry-After` asked). */
+    minDelayMs?: number
+  }
 }
 
 /**

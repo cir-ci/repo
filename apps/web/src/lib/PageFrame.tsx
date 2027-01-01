@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { ErrorState } from '#lib/ErrorState.tsx'
 import { PageHeading } from '#lib/PageHeading.tsx'
 import { QuerySkeleton } from '#lib/QueryBoundary.tsx'
+import { keepsData, RefreshNotice } from '#lib/RefreshNotice.tsx'
 import { useScrollToHash } from '#lib/scroll-to-hash.ts'
 
 /**
@@ -46,7 +47,7 @@ export function PageFrame({
       <SettingsPage {...(width ? { width } : {})}>
         {forbidden ? (
           forbidden
-        ) : error ? (
+        ) : error && !keepsData(error, loading === false) ? (
           <ErrorState
             error={error}
             {...(onRetry ? { onRetry } : {})}
@@ -55,7 +56,10 @@ export function PageFrame({
         ) : loading ? (
           <QuerySkeleton />
         ) : (
-          children
+          <>
+            {error ? <RefreshNotice onRetry={onRetry} /> : null}
+            {children}
+          </>
         )}
       </SettingsPage>
     </>
@@ -80,6 +84,7 @@ export namespace PageFrame {
     header?: ReactNode
     /** `wide` is 1040px, for editors that need the room. */
     width?: 'default' | 'wide' | undefined
+    /** There is nothing to show yet. `false` with an `error` means a refresh failed: the page stays, with a notice. */
     loading?: boolean | undefined
     error?: Error | null | undefined
     onRetry?: (() => void) | undefined

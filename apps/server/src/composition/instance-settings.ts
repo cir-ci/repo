@@ -96,8 +96,9 @@ export function addressChecklist(
   steps.push({
     id: 'git-webhooks',
     title: 'GitLab and Bitbucket: update their webhooks',
-    detail: 'Webhooks that CirCI registered keep the old address until they are registered again.',
-    values: [`${origin}/webhooks/gitlab`, `${origin}/webhooks/bitbucket`],
+    detail:
+      "Each integration has a webhook address of its own, now under the new address. Open every GitLab and Bitbucket integration, copy its webhook address, and put it on its repositories' webhooks.",
+    values: [],
   })
   steps.push({
     id: 'integration-redirects',

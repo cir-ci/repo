@@ -30,17 +30,41 @@ describe('QueryBoundary', () => {
     expect(page.getByText('loaded').elements()).toHaveLength(0)
   })
 
-  it('shows the error with a retry that refetches, even when stale data is present', async () => {
+  it('shows the error with a retry that refetches when there is no data', async () => {
     const refetch = vi.fn<() => unknown>()
     await renderPage(
-      <QueryBoundary query={{ data: 'stale', error: new Error('boom'), refetch }}>
-        {(data) => <p>{data}</p>}
+      <QueryBoundary query={{ data: undefined, error: new Error('boom'), refetch }}>
+        {() => null}
       </QueryBoundary>,
     )
     await expect.element(page.getByText('boom')).toBeVisible()
-    expect(page.getByText('stale').elements()).toHaveLength(0)
     await page.getByRole('button', { name: 'Try again' }).click()
     await expect.poll(() => refetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the data when a refresh fails, says so, and offers to try again', async () => {
+    const refetch = vi.fn<() => unknown>()
+    await renderPage(
+      <QueryBoundary query={{ data: 'earlier', error: new Error('boom'), refetch }}>
+        {(data) => <p>{data}</p>}
+      </QueryBoundary>,
+    )
+    await expect.element(page.getByText('earlier')).toBeVisible()
+    await expect.element(page.getByText("Couldn't refresh. This may be out of date.")).toBeVisible()
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect.poll(() => refetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops the data when the server says the person may not see it any more', async () => {
+    await renderPage(
+      <QueryBoundary
+        query={{ data: 'earlier', error: new HttpError(403, 'Not allowed'), refetch: idle }}
+      >
+        {(data) => <p>{data}</p>}
+      </QueryBoundary>,
+    )
+    await expect.element(page.getByText('Not allowed')).toBeVisible()
+    expect(page.getByText('earlier').elements()).toHaveLength(0)
   })
 
   it('says "not found" in the page\'s words for a 404', async () => {

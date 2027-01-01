@@ -12,7 +12,7 @@ import {
 } from '@circi/db/testing'
 import { BitbucketCloud, serializeBitbucketCredentials } from '@circi/integrations/bitbucket'
 import { providerRegistry } from '@circi/integrations/git'
-import { completeBuild } from '@circi/services'
+import { completeBuild, ensureWebhookSecret } from '@circi/services'
 import { eq } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { pino } from 'pino'
@@ -30,6 +30,10 @@ let app: FastifyInstance
 let acme: Tenant
 /** Comments the fake Bitbucket received: [path, body, authorization]. */
 const posted: [string, string, string | null][] = []
+/** What Bitbucket answers a GET with, by path. */
+const onBitbucket = new Map<string, object>()
+/** Acme's integration, and the secret of its own webhook address. */
+let integration = { id: '', secret: '' }
 let n = 0
 
 beforeAll(async () => {
@@ -41,6 +45,17 @@ beforeAll(async () => {
     repoRef: 'acme/Web',
     encryptedCredentials: sealSecret(AUTH_SECRET, serializeBitbucketCredentials({ token: 'tok' })),
   })
+  const [mapped] = await t.db
+    .select({ id: schema.integrationProjects.integrationId })
+    .from(schema.integrationProjects)
+    .where(eq(schema.integrationProjects.projectId, acme.project.id))
+  const id = mapped?.id ?? ''
+  const secret = await ensureWebhookSecret(t.db, {
+    integrationId: id,
+    kind: 'bitbucket',
+    authSecret: AUTH_SECRET,
+  })
+  integration = { id, secret: secret ?? '' }
   // The owner linked their Bitbucket account.
   await seedAccount(t.db, { userId: acme.owner.id, accountId: ANN, providerId: 'bitbucket' })
   const bitbucket = new BitbucketCloud({
@@ -49,7 +64,10 @@ beforeAll(async () => {
     fetch: async (input, init) => {
       const req = new Request(input, init)
       // Lookups find nothing (and `/user` names nobody), so every reply is a new comment.
-      if (req.method !== 'POST') return Response.json({ values: [] })
+      if (req.method !== 'POST') {
+        const { pathname } = new URL(req.url)
+        return Response.json(onBitbucket.get(pathname) ?? { values: [] })
+      }
       posted.push([
         new URL(req.url).pathname,
         String(
@@ -98,20 +116,20 @@ async function changedBuild(pr: number, extra: { branch?: string } = {}) {
 function deliver(
   event: string,
   payload: unknown,
-  options: { id?: string; secret?: string; header?: string } = {},
+  options: { id?: string; secret?: string; header?: string; url?: string } = {},
 ) {
   const body = JSON.stringify(payload)
   n += 1
   return app.inject({
     method: 'POST',
-    url: '/webhooks/bitbucket',
+    url: options.url ?? `/webhooks/bitbucket/${integration.id}`,
     headers: {
       'content-type': 'application/json',
       'x-event-key': event,
       'x-request-uuid': options.id ?? `req-${n}`,
       [options.header ?? 'x-hub-signature']: `sha256=${createHmac(
         'sha256',
-        options.secret ?? SECRET,
+        options.secret ?? integration.secret,
       )
         .update(body)
         .digest('hex')}`,
@@ -121,10 +139,12 @@ function deliver(
 }
 
 const repository = { full_name: 'acme/web', workspace: { slug: 'acme' } }
+// Every comment has an id of its own: a command counts once per comment.
+let lastComment = 1000
 const commentEvent = (pr: number, raw: string, uuid = ANN) => ({
   repository,
   pullrequest: { id: pr },
-  comment: { id: 9, content: { raw }, user: { uuid, nickname: 'ann' } },
+  comment: { id: (lastComment += 1), content: { raw }, user: { uuid, nickname: 'ann' } },
 })
 
 const manual = (value: boolean) =>
@@ -222,6 +242,15 @@ describe('Bitbucket webhook', () => {
     expect(posted[0]?.[2]).toBe('Bearer tok')
   })
 
+  it('says that re-running a decided build needs a new decision', async () => {
+    await changedBuild(81)
+    await deliver('pullrequest:comment_created', commentEvent(81, '/circi approve'))
+    posted.length = 0
+    await deliver('pullrequest:comment_created', commentEvent(81, '/circi rerun'))
+    expect(posted).toHaveLength(1)
+    expect(posted[0]?.[1]).toMatch(/need a new one.*queue again/)
+  })
+
   it('rejects, and ignores comments that are not commands', async () => {
     const build = await changedBuild(52)
     posted.length = 0
@@ -275,5 +304,32 @@ describe('Bitbucket webhook', () => {
     } finally {
       await manual(false)
     }
+  })
+})
+
+const comment = (pr: number, id: number, raw: string) => ({
+  ...commentEvent(pr, raw),
+  comment: { id, content: { raw }, user: { uuid: ANN, nickname: 'ann' } },
+})
+
+describe('the webhook address all Bitbucket integrations shared', () => {
+  const shared = { url: '/webhooks/bitbucket', secret: SECRET }
+  it('acts on what Bitbucket has, for a webhook set up with it', async () => {
+    await t.db
+      .update(schema.integrationProjects)
+      .set({ ownWebhookAt: null })
+      .where(eq(schema.integrationProjects.projectId, acme.project.id))
+    const build = await changedBuild(90)
+    const state = async () => (await getBuild(t.db, build.id))?.reviewStatus
+    await deliver('pullrequest:comment_created', comment(90, 900, '/circi approve'), shared)
+    expect(await state()).toBe('pending')
+    onBitbucket.set('/2.0/repositories/acme/web/pullrequests/90/comments/901', {
+      id: 901,
+      content: { raw: '/circi approve' },
+      user: { uuid: ANN, nickname: 'ann' },
+      created_on: new Date().toISOString(),
+    })
+    await deliver('pullrequest:comment_created', comment(90, 901, '/circi approve'), shared)
+    expect(await state()).toBe('approved')
   })
 })

@@ -1,7 +1,13 @@
 import { reviewDueAt, reviewersForBuild, rotationFor } from '@circi/core'
 import { type Build, type Database, type ReviewRequest, type Project } from '@circi/db'
 import { getProjectById, isProjectMember, listStalledBuilds } from '@circi/db/queries'
-import { enqueueJob, QUEUES, queueGitNotify, queueWebhookEvent } from '@circi/db/queue'
+import {
+  enqueueJob,
+  listAbandonedBuilds,
+  QUEUES,
+  queueGitNotify,
+  queueWebhookEvent,
+} from '@circi/db/queue'
 import {
   closeReviewRequestsForBuild,
   createBuild,
@@ -24,6 +30,7 @@ import { integrationRegistry } from '@circi/integrations'
 import { queueIntegrationEvent } from '#src/integration-admin/events.ts'
 import { emitBuildLive } from '#src/live/index.ts'
 import { notifyFlakyDetected } from '#src/notifications/system-notices.ts'
+import { announceHeirs } from '#src/reviews/heirs.ts'
 import { notifyReviewRequested } from '#src/reviews/reviews.ts'
 import { autoAssignAfterBuild } from '#src/triage/auto-assign.ts'
 
@@ -160,8 +167,8 @@ export async function completeBuild(
   db: Database,
   build: Build,
   result: setBuildResult.Input,
-): Promise<void> {
-  await db.transaction(async (tx) => {
+): Promise<Build> {
+  return db.transaction(async (tx) => {
     // The result refreshes the project's stored flaky list, which reports what it gained.
     const addedFlaky: string[] = []
     const done = await setBuildResult(tx, build, result, addedFlaky)
@@ -186,6 +193,7 @@ export async function completeBuild(
     await queueGitNotify(tx, done, integrationRegistry.gitKinds())
     await emitBuildLive(tx, 'build.updated', done)
     await autoAssignAfterBuild(tx, done)
+    return done
   })
 }
 export namespace completeBuild {
@@ -193,11 +201,19 @@ export namespace completeBuild {
   export type Approval = setBuildResult.Approval
 }
 
-/** Marks a build as failed and tells the git host. */
-export async function failBuild(db: Database, buildId: string, message: string): Promise<void> {
-  await db.transaction(async (tx) => {
+/**
+ * Marks a build as failed and tells the git host. Only a build still in one of the `from` states
+ * (default: any unfinished one) is failed; resolves to whether it was.
+ */
+export async function failBuild(
+  db: Database,
+  buildId: string,
+  message: string,
+  from?: readonly Build['status'][],
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
     const addedFlaky: string[] = []
-    const failed = await setBuildError(tx, buildId, message, addedFlaky)
+    const failed = await setBuildError(tx, buildId, message, addedFlaky, from)
     if (failed) {
       await notifyFlakyDetected(tx, {
         projectId: failed.projectId,
@@ -208,14 +224,19 @@ export async function failBuild(db: Database, buildId: string, message: string):
       await emitBuildLive(tx, 'build.updated', failed)
       await autoAssignAfterBuild(tx, failed)
     }
+    return failed !== undefined
   })
 }
 
-/** Diffs a finished build again from scratch (`/circi rerun`). */
-export async function requeueBuild(db: Database, buildId: string): Promise<void> {
-  await db.transaction(async (tx) => {
+/**
+ * Diffs a finished build again from scratch (`/circi rerun`). `undecided` says that a person's
+ * decision on it no longer counts, so it needs a new one.
+ */
+export async function requeueBuild(db: Database, buildId: string): Promise<{ undecided: boolean }> {
+  return db.transaction(async (tx) => {
     const addedFlaky: string[] = []
-    const build = await resetBuild(tx, buildId, addedFlaky)
+    const { build, withdrawn, undecided } = await resetBuild(tx, buildId, addedFlaky)
+    await announceHeirs(tx, withdrawn)
     await notifyFlakyDetected(tx, {
       projectId: build.projectId,
       buildId: build.id,
@@ -224,6 +245,7 @@ export async function requeueBuild(db: Database, buildId: string): Promise<void>
     await enqueueJob(tx, { queue: QUEUES.processBuild, payload: { buildId } })
     await queueGitNotify(tx, build, integrationRegistry.gitKinds())
     await emitBuildLive(tx, 'build.updated', build)
+    return { undecided }
   })
 }
 
@@ -250,9 +272,24 @@ export function describeStall(build: Build, receivedShards: readonly string[]): 
 export async function expireStalledBuilds(db: Database, cutoff: Date): Promise<number> {
   let failed = 0
   for (const { build, receivedShards } of await listStalledBuilds(db, cutoff)) {
+    const message = describeStall(build, receivedShards)
+    // Its last shard may have arrived since the list was read: then it is processing, not stalled.
     // eslint-disable-next-line no-await-in-loop -- each one is its own transaction
-    await failBuild(db, build.id, describeStall(build, receivedShards))
-    failed += 1
+    if (await failBuild(db, build.id, message, ['pending', 'uploading'])) failed += 1
+  }
+  return failed
+}
+
+/**
+ * Fails builds that would stay `processing` for ever because no job is left to finish them (the
+ * worker died between failing the job and failing the build). Returns how many it failed.
+ */
+export async function failAbandonedBuilds(db: Database): Promise<number> {
+  let failed = 0
+  for (const { buildId, error } of await listAbandonedBuilds(db)) {
+    const message = error ?? 'Processing stopped before it finished. Re-run the comparison.'
+    // eslint-disable-next-line no-await-in-loop -- each one is its own transaction
+    if (await failBuild(db, buildId, message, ['processing'])) failed += 1
   }
   return failed
 }

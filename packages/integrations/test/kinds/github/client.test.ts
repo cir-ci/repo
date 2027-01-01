@@ -37,11 +37,11 @@ const tokenReply = {
   expires_at: new Date(Date.now() + 3600_000).toISOString(),
 }
 
-function appWith(script: Record<string, unknown[]>) {
+function appWith(script: Record<string, unknown[]>, apiUrl = 'https://api.github.test') {
   const fake = fakeHost()
   for (const [route, answers] of Object.entries(script)) fake.script(route, ...answers)
   const app = new GithubApp({
-    apiUrl: 'https://api.github.test',
+    apiUrl,
     appId: '4242',
     privateKey,
     fetch: fake.fetcher,
@@ -373,5 +373,68 @@ describe('GithubApp.appInfo', () => {
     expect(calls).toHaveLength(1)
     expect(calls[0]?.path).toBe('/app')
     expect(calls[0]?.auth).toMatch(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/)
+  })
+})
+
+/** GitHub's answer about account 77's permission on a repository. */
+const allowed = (permission: string, id = 77) => ({ permission, user: { id } })
+/** Installation 99 of an organization, with two repositories. */
+const script = (web: object, api: object) => ({
+  'GET /app/installations/99': [{ account: { id: 1000, type: 'Organization' } }],
+  'POST /app/installations/99/access_tokens': [tokenReply],
+  'GET /installation/repositories?per_page=100&page=1': [
+    { repositories: [{ full_name: 'acme/web' }, { full_name: 'acme/api' }] },
+  ],
+  'GET /user/77': [{ id: 77, login: 'ann' }],
+  'GET /repos/acme/web/collaborators/ann/permission': [web],
+  'GET /repos/acme/api/collaborators/ann/permission': [api],
+})
+
+const ask = (web: object, api: object, ids = ['77'], url = 'https://api.github.com') =>
+  appWith(script(web, api), url).app.isAdministeredBy('99', ids)
+
+/** A full page of an installation's repositories. */
+const fullPage = (page: number) =>
+  Array.from({ length: 100 }, (_, i) => ({ full_name: `acme/r${page}-${i}` }))
+
+describe('who administers an installation', () => {
+  it('is the account it is installed on, or an admin of every repository it was given', async () => {
+    expect(await ask(allowed('none'), allowed('none'), ['1000'])).toBe(true)
+    expect(await ask(allowed('admin'), allowed('admin'))).toBe(true)
+    expect(await ask(allowed('admin'), allowed('write'))).toBe(false)
+    expect(await ask(allowed('read'), allowed('read'))).toBe(false)
+    // The name now belongs to another account.
+    expect(await ask(allowed('admin', 5), allowed('admin', 5))).toBe(false)
+  })
+
+  it('is left open when there are too many repositories, or too little time', async () => {
+    const many: Record<string, object[]> = { ...script({}, {}) }
+    for (let page = 1; page <= 5; page++) {
+      many[`GET /installation/repositories?per_page=100&page=${page}`] = [
+        { repositories: fullPage(page) },
+      ]
+    }
+    await expect(
+      appWith(many, 'https://api.github.com').app.isAdministeredBy('99', ['77']),
+    ).rejects.toThrow(/Too many/)
+    await expect(
+      appWith(
+        script(allowed('admin'), allowed('admin')),
+        'https://api.github.com',
+      ).app.isAdministeredBy('99', ['77'], -1),
+    ).rejects.toThrow(/Too many/)
+  })
+
+  it('is nobody without a linked account, or on another GitHub server than the one signed in with', async () => {
+    expect(await ask(allowed('admin'), allowed('admin'), [])).toBe(false)
+    expect(await ask(allowed('admin'), allowed('admin'), ['not-a-number'])).toBe(false)
+    expect(
+      await ask(
+        allowed('admin'),
+        allowed('admin'),
+        ['77', '1000'],
+        'https://github.acme.test/api/v3',
+      ),
+    ).toBe(false)
   })
 })

@@ -135,6 +135,27 @@ describe('undo of a build decision', () => {
     ])
   })
 
+  it.each(['approved', 'pending'] as const)(
+    'stays rejected when someone else rejected another screenshot since (from %s)',
+    async (before) => {
+      const { project, owner, lou, build } = await setup()
+      const where = { projectId: project.id, buildId: build.id }
+      if (before === 'approved') {
+        await reviewBuild(t.db, { buildId: build.id, userId: owner.id, state: 'approved' })
+      }
+      const reject = { ...where, decision: 'rejected' as const }
+      const { undo } = await reviewSnapshotsUndoable(t.db, {
+        ...reject,
+        userId: owner.id,
+        snapshotNames: ['a'],
+      })
+      await reviewSnapshotsUndoable(t.db, { ...reject, userId: lou.id, snapshotNames: ['b'] })
+      await undoAction(t.db, { id: undo?.id ?? '', userId: owner.id, projectId: project.id })
+      expect(await current(build.id)).toContain('b:rejected:')
+      expect((await buildRow(build.id))?.reviewStatus).toBe('rejected')
+    },
+  )
+
   it('goes back to needs review for a screenshot decision, and reopens the review requests it closed', async () => {
     const { project, owner, lou, build } = await setup()
     await requestReviewsUndoable(t.db, {

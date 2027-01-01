@@ -11,9 +11,11 @@ import {
 } from '@circi/db/repositories'
 import { type LoginMethod } from '@circi/db/schema'
 import * as schema from '@circi/db/schema'
+import { APIError } from 'better-auth/api'
 import { and, eq } from 'drizzle-orm'
 
 import { isTrusted, ssoProviderOf } from '#plugins/sso/sso.ts'
+import { PROVIDER_WITHOUT_WORKSPACE } from '#plugins/workspace-sso.ts'
 import { newSignInMail } from '#src/mail.ts'
 import type { AuthOptions } from '#src/options.ts'
 
@@ -104,6 +106,24 @@ export async function joinByVerifiedDomain(
 }
 
 /**
+ * A workspace's identity provider signs people in to that workspace. One that belongs to no
+ * workspace signs nobody in: there is nothing its sessions could open.
+ */
+export function beforeSessionCreate(options: Pick<AuthOptions, 'db'>) {
+  return async (
+    _session: unknown,
+    context: { path?: string; params?: unknown } | null,
+  ): Promise<void> => {
+    if (loginMethodOf(context?.path) !== 'workspace-oidc') return
+    if (await providerWorkspace(options.db, context)) return
+    throw new APIError('FORBIDDEN', {
+      message: "This sign-in provider doesn't belong to a workspace",
+      code: PROVIDER_WITHOUT_WORKSPACE,
+    })
+  }
+}
+
+/**
  * After a session is created: remember how it signed in (a workspace may refuse some
  * methods), warn about a new device, and join verified email domains.
  */
@@ -112,15 +132,11 @@ export function onSessionCreated(options: AuthOptions) {
     created: { id: string; userId: string; userAgent?: string | null; ipAddress?: string | null },
     context: { path?: string; params?: unknown } | null,
   ) => {
-    let method = loginMethodOf(context?.path)
+    const method = loginMethodOf(context?.path)
     if (!method) return
-    let scopeWorkspaceId: string | undefined
-    if (method === 'workspace-oidc') {
-      // A provider an instance admin registered has no workspace: it behaves like the
-      // instance-wide ones. One a workspace registered opens only that workspace.
-      scopeWorkspaceId = await providerWorkspace(options.db, context)
-      if (!scopeWorkspaceId) method = 'oidc'
-    }
+    // A session through a workspace's provider opens only that workspace.
+    const scopeWorkspaceId =
+      method === 'workspace-oidc' ? await providerWorkspace(options.db, context) : undefined
     const provider = method === 'oidc' ? ssoProviderOf(context) : undefined
     await recordSessionMethod(options.db, created.id, method, scopeWorkspaceId, provider)
     await warnAboutNewDevice(options, created, method)

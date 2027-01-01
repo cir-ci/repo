@@ -31,6 +31,11 @@ export const jobs = pgTable(
     runAt: timestamp('run_at', { withTimezone: true }).notNull().defaultNow(),
     attempts: integer('attempts').notNull().default(0),
     maxAttempts: integer('max_attempts').notNull().default(5),
+    /**
+     * How many of the attempts (and of the maximum) only waited for their turn (`deferJob`).
+     * `attempts` numbers the claims, so it goes up for those too.
+     */
+    deferrals: integer('deferrals').notNull().default(0),
     /** A running job whose lock expired (crashed worker) is picked up again. */
     lockedUntil: timestamp('locked_until', { withTimezone: true }),
     lastError: text('last_error'),

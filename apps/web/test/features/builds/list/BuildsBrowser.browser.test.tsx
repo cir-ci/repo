@@ -15,6 +15,7 @@ import { sidebarModel, sidebarProject, projectInfo } from '#test/support/fixture
 import { pageHeader } from '#test/support/header.ts'
 import { renderPage } from '#test/support/render.tsx'
 import { expectLimitedToSpace, expectResize, parentOf } from '#test/support/resize.ts'
+import { toastNamed } from '#test/support/toast.ts'
 
 const auth = mockAuthClient().organization
 
@@ -872,5 +873,115 @@ describe('right-click menu on a build row', () => {
     await rowOf(8).click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Filter by branch feature/x' }).click()
     await expect.poll(() => router.state.location.search).toEqual({ branch: 'feature/x' })
+  })
+})
+
+const bar = () => page.getByRole('region', { name: 'Bulk actions' })
+
+describe('a bulk decision the server is slow to answer', () => {
+  const PATH = 'POST /api/projects/acme/web/builds/review'
+
+  it('unticks the builds at once and keeps the ones ticked since', async () => {
+    const held = deferred<{ body: unknown }>()
+    const fake = api([build(8), build(7), build(6)], { [PATH]: () => held.promise })
+    await show()
+    await expect.element(rowOf(8)).toBeVisible()
+    await userEvent.keyboard('x')
+    await bar().getByRole('button', { name: 'Approve' }).click()
+    await expect.element(bar()).not.toBeInTheDocument()
+    await userEvent.keyboard('j')
+    await userEvent.keyboard('x')
+    await expect.element(bar().getByText('1 selected')).toBeVisible()
+    held.resolve({ body: { builds: [] } })
+    await expect.element(toastNamed('Approved 1 build')).toBeVisible()
+    await expect.element(bar().getByText('1 selected')).toBeVisible()
+    expect(fake.of('POST')).toHaveLength(1)
+  })
+
+  it('ticks them again when the server refuses, with its reason', async () => {
+    api([build(8), build(7)], {
+      [PATH]: { body: { error: 'Build #8 is processing' }, status: 409 },
+    })
+    await show()
+    await expect.element(rowOf(8)).toBeVisible()
+    await userEvent.keyboard('x')
+    await bar().getByRole('button', { name: 'Approve' }).click()
+    await expect.element(toastNamed(/Build #8 is processing/)).toBeVisible()
+    await expect.element(bar().getByText('1 selected')).toBeVisible()
+  })
+
+  it('says so after the person has left the page', async () => {
+    const held = deferred<{ body: unknown }>()
+    api([build(8), build(7)], { [PATH]: () => held.promise })
+    const { router } = await renderPage(<ProjectPage />, {
+      route: '/$workspace/$project',
+      url: '/acme/web',
+      announcer: true,
+      otherRoutes: ['/inbox'],
+      validateSearch: parseBuildsSearch,
+    })
+    await expect.element(rowOf(8)).toBeVisible()
+    await userEvent.keyboard('x')
+    await bar().getByRole('button', { name: 'Approve' }).click()
+    await router.navigate({ to: '/inbox', search: { tab: 'for-you' } })
+    await expect.element(rowOf(8)).not.toBeInTheDocument()
+    held.resolve({ body: { builds: [] } })
+    await expect.element(toastNamed('Approved 1 build')).toBeVisible()
+  })
+})
+
+describe('switching projects', () => {
+  it("shows none of the old project's builds or ticks while the new one loads", async () => {
+    const held = deferred<{ body: unknown }>()
+    api([build(77), build(76)], {
+      'GET /api/projects/acme/other': () => held.promise,
+      'GET /api/projects/acme/other/flaky': { body: { builds: 10, flaky: [] } },
+    })
+    const { router } = await show()
+    await expect.element(rowOf(77)).toBeVisible()
+    await userEvent.keyboard('x')
+    await expect.element(bar()).toBeVisible()
+    await router.navigate({
+      to: '/$workspace/$project',
+      params: { workspace: 'acme', project: 'other' },
+    })
+    await expect.element(page.getByRole('heading', { name: 'other' }).first()).toBeVisible()
+    await expect.element(rowOf(77)).not.toBeInTheDocument()
+    await expect.element(bar()).not.toBeInTheDocument()
+    held.resolve({
+      body: {
+        project: projectInfo({ id: 'p2', slug: 'other', name: 'Other' }),
+        builds: [build(5)],
+        gitAttention: null,
+      },
+    })
+    await expect.element(rowOf(5)).toHaveAttribute('href', '/acme/other/builds/5')
+    // The next key press ticks a build of this project, and nothing else is ticked.
+    await userEvent.keyboard('x')
+    await expect.element(bar().getByText('1 selected')).toBeVisible()
+  })
+})
+
+describe('a selection with builds nobody can review', () => {
+  it('sends the ones that can be, and says how many it left out', async () => {
+    const fake = api(
+      [
+        build(8),
+        build(7, { status: 'processing', conclusion: null }),
+        build(6, { conclusion: 'no_changes', reviewStatus: 'approved' }),
+      ],
+      { 'POST /api/projects/acme/web/builds/review': { body: { builds: [] } } },
+    )
+    await show()
+    await expect.element(rowOf(8)).toBeVisible()
+    await userEvent.keyboard('jx')
+    await expect.element(bar().getByText("1 can't be reviewed")).toBeVisible()
+    await expect.element(bar().getByRole('button', { name: 'Approve' })).toBeDisabled()
+    await expect.element(bar().getByRole('button', { name: 'Reject' })).toBeDisabled()
+    await userEvent.keyboard('jxkkx')
+    await expect.element(bar().getByText("2 can't be reviewed")).toBeVisible()
+    await bar().getByRole('button', { name: 'Approve' }).click()
+    await expect.element(toastNamed("Approved 1 build; 2 can't be reviewed")).toBeVisible()
+    expect(fake.of('POST').map((c) => c.body)).toEqual([{ buildIds: ['b8'], decision: 'approved' }])
   })
 })

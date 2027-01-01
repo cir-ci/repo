@@ -1,7 +1,9 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
-import { clear, createStore, get, keys as idbKeys } from 'idb-keyval'
+import { clear, createStore, entries, keys as idbKeys, set } from 'idb-keyval'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { patchOf } from '#lib/optimistic.ts'
+import { pendingChanges } from '#lib/pending-changes.ts'
 import {
   forgetQueries,
   type PersistOptions,
@@ -31,14 +33,23 @@ afterEach(async () => {
  */
 const THROTTLE: PersistOptions = { throttleMs: 20 }
 const LATE_WRITE_MS = 100
+/** Everything stored for one person, as text. */
+const textOf = async (userId: string) =>
+  (await entries<string, string>(idb()))
+    .filter(([key]) => key.startsWith(`user:${userId}:`))
+    .map(([, value]) => value)
+    .join('\n')
 async function untilStored(userId: string, marker = 'items') {
   // The first write (the query was added, still empty) can come before the data: wait for the data.
-  await vi.waitFor(
-    async () => expect(await get(`user:${userId}`, idb())).toContain(`"${marker}"`),
-    {
-      timeout: 3000,
-    },
-  )
+  await vi.waitFor(async () => expect(await textOf(userId)).toContain(`"${marker}"`), {
+    timeout: 3000,
+  })
+}
+
+const leaving = () => {
+  const event = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(event)
+  return event.defaultPrevented
 }
 
 describe('the stored query cache', () => {
@@ -95,7 +106,13 @@ describe('the stored query cache', () => {
     first.setQueryData(['inbox', 'for-you'], { items: [{ id: 'early' }] })
     startPersisting(first, 'u1', THROTTLE)
     await untilStored('u1', 'early')
-    expect(await get('user:u1', idb())).toContain('"early"')
+    expect(await textOf('u1')).toContain('"early"')
+  })
+
+  it('drops the one text an earlier version kept everything in', async () => {
+    await set('user:u1', '{"timestamp":1,"buster":"dev","clientState":{"queries":[]}}', idb())
+    await restorePersisted(client(), 'u1', THROTTLE)
+    expect(await stored()).toEqual([])
   })
 
   it("never shows one person another person's data", async () => {
@@ -201,5 +218,17 @@ describe('the stored query cache', () => {
     await vi.waitFor(() => expect(watching.getCurrentResult().data).toEqual({ items: [] }))
     stop()
     stopWatching()
+  })
+
+  it('forgets changes under way, and asks before leaving only while there are any', () => {
+    const mine = client()
+    expect(leaving()).toBe(false)
+    pendingChanges(mine).begin([patchOf<string[]>(['inbox'], () => ['mine'])], [])
+    expect(leaving()).toBe(true)
+    forgetQueries(mine)
+    expect(leaving()).toBe(false)
+    // The next person's data is shown as it is.
+    mine.setQueryData(['inbox'], ['theirs'])
+    expect(mine.getQueryData(['inbox'])).toEqual(['theirs'])
   })
 })

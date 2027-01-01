@@ -2,13 +2,14 @@ import { asRecord, INSTALLATION_ID_RE } from '@circi/core'
 import { z } from 'zod'
 
 import { headerValue } from '#src/git/provider.ts'
-import { ignoredReply, parseCommand } from '#src/git/render.ts'
+import { ignoredReply, parseCommand, RERUN_UNDECIDED_REPLY } from '#src/git/render.ts'
 import { connectFailure, revokedAttention, str, stubbed } from '#src/git/support.ts'
 import { defineIntegration } from '#src/sdk/define.ts'
 import type { IntegrationDefinition } from '#src/sdk/definition.ts'
-import { InvalidInputError } from '#src/sdk/errors.ts'
+import { AdminCheckIncompleteError, InvalidInputError } from '#src/sdk/errors.ts'
 
 import {
+  GithubAdminCheckError,
   GithubApiError,
   GithubApp,
   GithubArtifactTooLargeError,
@@ -24,8 +25,9 @@ import {
  * `/circi` commands and the buttons.
  *
  * Connecting names an installation id, so it is checked with GitHub (a token is minted and the
- * repositories listed: the App must really be installed there, which also keeps one workspace
- * from claiming another's installation), and no other workspace of the instance may use it.
+ * repositories listed: the App must really be installed there), the person connecting it must
+ * administer it on GitHub or be an instance admin (`isAdministeredBy`), and no other workspace of
+ * the instance may use it.
  */
 
 const apps = new WeakMap<object, GithubApp>()
@@ -224,6 +226,23 @@ export const github = defineIntegration({
     }
   },
 
+  async isAdministeredBy(installationId, accountIds, ctx) {
+    try {
+      return (await githubApp(ctx)?.isAdministeredBy(installationId, accountIds)) ?? false
+    } catch (err) {
+      if (err instanceof GithubAdminCheckError) {
+        throw new AdminCheckIncompleteError(
+          'This installation has too many repositories for CirCI to check that you administer them all. Ask an instance admin to connect it.',
+          { cause: err },
+        )
+      }
+      throw connectFailure('GitHub', err, {
+        revoked: "The GitHub App isn't installed with that installation ID",
+        revokedIsNotFound: true,
+      })
+    }
+  },
+
   needsAttention: revokedAttention(REVOKED),
 
   events: [],
@@ -309,6 +328,9 @@ export const github = defineIntegration({
         if (!event.commentId) return
         if (input.outcome === 'acted') {
           await app.react(connection.externalId, repo, event.commentId, '+1')
+          if (input.undecided) {
+            await app.reply(connection.externalId, repo, event.number, RERUN_UNDECIDED_REPLY)
+          }
         } else if (input.outcome === 'refused') {
           await app.reply(connection.externalId, repo, event.number, help)
         } else {

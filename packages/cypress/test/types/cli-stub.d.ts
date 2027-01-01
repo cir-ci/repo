@@ -14,6 +14,9 @@ export declare namespace CirciOptions {
     shard?: { index: number; total: number; nonce?: string }
     log?: (line: string) => void
   }
+  interface TestRun extends Common {
+    uploadOnFailure?: boolean
+  }
 }
 export declare namespace upload {
   interface Options {
@@ -32,6 +35,7 @@ export declare function writeCapture(
   png: Uint8Array,
   metadata?: Record<string, unknown>,
 ): Promise<void>
+export declare function cleanCaptures(dir: string): string[]
 export declare function shardFromEnv(
   env: Record<string, string | undefined>,
 ): { index: number; total: number } | undefined

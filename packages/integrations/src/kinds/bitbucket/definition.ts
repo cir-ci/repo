@@ -2,10 +2,13 @@ import { asRecord } from '@circi/core'
 import { z } from 'zod'
 
 import { headerValue } from '#src/git/provider.ts'
-import { ignoredReply, parseCommand } from '#src/git/render.ts'
+import { ignoredReply, parseCommand, RERUN_UNDECIDED_REPLY } from '#src/git/render.ts'
 import {
   connectFailure,
   derivedWebhookSecret,
+  isId,
+  isRecent,
+  orNullWhenMissing,
   revokedAttention,
   str,
   stubbed,
@@ -13,14 +16,17 @@ import {
 import { defineIntegration } from '#src/sdk/define.ts'
 import type { IntegrationDefinition } from '#src/sdk/definition.ts'
 
-import { BitbucketCloud, serializeBitbucketCredentials } from './client.ts'
+import {
+  BitbucketCloud,
+  bitbucketWebhookVerifier,
+  serializeBitbucketCredentials,
+} from './client.ts'
 
 /**
  * Bitbucket Cloud, through a workspace or repository access token (or an app password with its
  * username). A connection is one workspace (its slug is the external id) with the token sealed as
  * JSON; a project maps to one repository (`workspace/repo`). Builds show as a commit status plus one
- * pull request comment. The webhook is signed with a secret derived from the instance secret and
- * shown to owners and admins. A created or updated pull request gives its builds their pull
+ * pull request comment. The webhook is signed with the integration's own secret. A created or updated pull request gives its builds their pull
  * request number (matched by commit or source branch).
  */
 
@@ -48,6 +54,58 @@ function repoOf(p: Record<string, unknown>): IntegrationDefinition.GitRepo | und
   return ref && workspace ? { ref, connection: { externalId: workspace } } : undefined
 }
 
+/** What a pull request, in a delivery or read from the API, means for its builds. */
+function pullRequest(
+  repo: IntegrationDefinition.GitRepo,
+  number: number,
+  pr: Record<string, unknown>,
+): IntegrationDefinition.GitEvent {
+  const author = asRecord(pr.author)
+  const login = str(author.nickname) ?? str(author.display_name)
+  const accountId = str(author.uuid)
+  const source = asRecord(pr.source)
+  const sha = str(asRecord(source.commit).hash)
+  const branch = str(asRecord(source.branch).name)
+  // A deleted fork is sent as null: not this repository either.
+  const from = str(asRecord(source.repository).full_name)
+  const fork = 'repository' in source && from?.toLowerCase() !== repo.ref.toLowerCase()
+  return {
+    type: 'pull_request',
+    repo,
+    number,
+    author: login ? { login, ...(accountId ? { accountId } : {}) } : null,
+    head: { ...(sha ? { sha } : {}), ...(branch ? { branch } : {}), ...(fork ? { fork } : {}) },
+  }
+}
+
+/** The pull request or command an event names, as Bitbucket has it (see `PerIntegrationWebhook.confirm`). */
+async function confirm(
+  event: IntegrationDefinition.GitEvent,
+  { credentials }: { credentials: string },
+  ctx: IntegrationDefinition.Context,
+): Promise<IntegrationDefinition.GitEvent | null> {
+  const host = providerOf(ctx)
+  if (event.type === 'pull_request') {
+    const found = await orNullWhenMissing(
+      host.readPullRequest(event.repo.ref, event.number, credentials),
+    )
+    return found === null ? null : pullRequest(event.repo, event.number, asRecord(found))
+  }
+  if (event.type !== 'command' || !event.commentId) return null
+  const comment = asRecord(
+    await orNullWhenMissing(
+      host.readComment(event.repo.ref, event.number, event.commentId, credentials),
+    ),
+  )
+  const command = parseCommand(str(asRecord(comment.content).raw) ?? '')
+  const user = asRecord(comment.user)
+  const accountId = str(user.uuid)
+  if (!command || !accountId || comment.deleted === true || !isRecent(comment.created_on)) {
+    return null
+  }
+  return { ...event, command, actor: { accountId, login: str(user.nickname) ?? '' } }
+}
+
 function events(
   headers: Readonly<Record<string, string | string[] | undefined>>,
   p: Record<string, unknown>,
@@ -58,33 +116,21 @@ function events(
   const number = Number(pr.id)
   if (!repo || !Number.isInteger(number)) return []
   if (event === 'pullrequest:created' || event === 'pullrequest:updated') {
-    const author = asRecord(pr.author)
-    const login = str(author.nickname) ?? str(author.display_name)
-    const accountId = str(author.uuid)
-    const source = asRecord(pr.source)
-    const sha = str(asRecord(source.commit).hash)
-    const branch = str(asRecord(source.branch).name)
-    return [
-      {
-        type: 'pull_request',
-        repo,
-        number,
-        author: login ? { login, ...(accountId ? { accountId } : {}) } : null,
-        head: { ...(sha ? { sha } : {}), ...(branch ? { branch } : {}) },
-      },
-    ]
+    return [pullRequest(repo, number, pr)]
   }
   if (event === 'pullrequest:comment_created') {
     const comment = asRecord(p.comment)
     const command = parseCommand(str(asRecord(comment.content).raw) ?? '')
     if (!command) return []
     const user = asRecord(comment.user)
+    const commentId = str(comment.id)
     return [
       {
         type: 'command',
         repo,
         number,
         command,
+        ...(isId(commentId) ? { commentId } : {}),
         actor: { accountId: str(user.uuid) ?? '', login: str(user.nickname) ?? '' },
       },
     ]
@@ -156,18 +202,24 @@ export const bitbucket = defineIntegration({
           return id ? `bitbucket:${id}` : null
         },
         events,
-        secret: (ctx) => derivedWebhookSecret(ctx.authSecret, 'bitbucket'),
+        perIntegration: {
+          verify: (secret, rawBody, headers) =>
+            bitbucketWebhookVerifier(secret).verifyWebhook(rawBody, headers),
+          confirm,
+        },
       },
       async respond(input, ctx) {
         const { event, connection } = input
         if (event.type !== 'command' || !connection.credentials) return
         // Bitbucket has no reactions: answer with a reply.
         const text =
-          input.outcome === 'acted'
-            ? `Done: ${event.command === 'rerun' ? 'rerunning' : event.command === 'approve' ? 'approved' : 'rejected'} the latest CirCI build${event.command === 'rerun' ? 's' : ''}.`
-            : input.outcome === 'refused'
-              ? LINK_HELP(ctx.publicOrigin)
-              : ignoredReply(event.command, input.reason)
+          input.outcome === 'acted' && input.undecided
+            ? RERUN_UNDECIDED_REPLY
+            : input.outcome === 'acted'
+              ? `Done: ${event.command === 'rerun' ? 'rerunning' : event.command === 'approve' ? 'approved' : 'rejected'} the latest CirCI build${event.command === 'rerun' ? 's' : ''}.`
+              : input.outcome === 'refused'
+                ? LINK_HELP(ctx.publicOrigin)
+                : ignoredReply(event.command, input.reason)
         await providerOf(ctx).reply(
           connection.externalId,
           event.repo.ref,

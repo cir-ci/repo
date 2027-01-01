@@ -42,3 +42,13 @@ describe('Build optimistic updates', () => {
     await expect.element(comments.getByText('Spacing looks off')).not.toBeInTheDocument()
   })
 })
+
+it('says that a build of the default branch keeps a decision taken back after the merge', async () => {
+  const api = fakeBuildApi(detail())
+  api.kept = [12]
+  await renderBuild()
+  await page.getByRole('button', { name: 'Approve this screenshot' }).click()
+  await expect
+    .element(toastNamed(/^Approved .+\. Build #12 on the default branch stays as it is$/))
+    .toBeVisible()
+})

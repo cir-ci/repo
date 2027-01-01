@@ -21,6 +21,16 @@ await expect.element(page.getByRole('button')).toMatchScreenshot('button/primary
 
 By default (`local: false`) nothing is compared or stored locally and a test never fails on pixels. With `local: true`, Vitest's normal comparison also runs and the screenshots are uploaded as well.
 
+The plugin uploads whatever `--reporter` or `reporters` say. In a monorepo, put it in the root config (projects inherit it) or in the projects' own configs: the plugins with the same `name` send one build, named by test file from the folder Vitest was started in (`packages/a/src/button.test.ts/primary`), and each other `name` its own.
+
+With several browsers in one run (`instances: [{ browser: 'chromium' }, { browser: 'firefox' }]`), the first keeps the plain names and the others' end with the browser, `primary@firefox`, or with the instance's `name` when the browser is the same. To review each browser as a build of its own, run them apart (`--project firefox`) with a different `name` each.
+
+Two different names that come out as one file (`price: 5` and `price: $5`) fail the test that takes the second.
+
+A run whose tests failed, or that was interrupted, uploads nothing: the screenshots it didn't take would show up in CirCI as removed. Set `uploadOnFailure: true` to upload anyway (it is on by default with `local: true`, where a changed screenshot fails its test).
+
+With `wait: true` the run is a gate: it fails while changes need review, and also when the upload fails, when no screenshot was taken, or when CI has no `CIRCI_TOKEN`. Runs that get no secrets are skipped with a line that says so: a pull request from a fork, Dependabot, or a run inside a GitHub fork. In a monorepo, a project's own `wait` wins over the root's.
+
 To host Vitest's HTML report next to the screenshots, so reviewers can open the run's results, set `site`:
 
 ```ts

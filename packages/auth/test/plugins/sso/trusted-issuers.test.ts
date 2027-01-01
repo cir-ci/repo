@@ -12,7 +12,10 @@ afterAll(async () => {
 })
 
 describe('trustedOriginsFor', () => {
-  it('lists the origins of registered issuers, ignoring malformed ones', async () => {
+  const signIn = new Request('https://ci.acme.io/api/auth/sign-in/sso', { method: 'POST' })
+  const callback = new Request('https://ci.acme.io/api/auth/sso/callback/acme-sso?code=1')
+
+  it('lists the issuers of workspaces that pass the address check, for their sign-ins', async () => {
     const { owner, workspace } = await seedWorkspace(t.db)
     await seedSsoProvider(t.db, {
       workspaceId: workspace.id,
@@ -26,10 +29,30 @@ describe('trustedOriginsFor', () => {
       issuer: 'not a url',
       domain: 'x',
     })
-    expect(await trustedOriginsFor(t.db)()).toEqual(['https://login.acme.io'])
+    await seedSsoProvider(t.db, {
+      workspaceId: workspace.id,
+      userId: owner.id,
+      issuer: 'http://127.0.0.1:4000',
+    })
+    await seedSsoProvider(t.db, {
+      workspaceId: null,
+      userId: owner.id,
+      issuer: 'https://no-workspace.example.com',
+    })
+    expect(await trustedOriginsFor(t.db)(signIn)).toEqual(['https://login.acme.io'])
+    expect(await trustedOriginsFor(t.db)(callback)).toEqual(['https://login.acme.io'])
+    expect((await trustedOriginsFor(t.db, { allowPrivate: true })(signIn)).toSorted()).toEqual([
+      'http://127.0.0.1:4000',
+      'https://login.acme.io',
+    ])
   })
 
-  it('survives a database that has no tables yet (better-auth asks while starting up)', async () => {
+  it('trusts no issuer for any other request, or while starting up', async () => {
+    const other = new Request('https://ci.acme.io/api/auth/sign-in/email', { method: 'POST' })
+    expect(await trustedOriginsFor(t.db)(other)).toEqual([])
+  })
+
+  it('needs no tables while better-auth starts up, before the migrations', async () => {
     const empty = await createTestDb({ empty: true })
     try {
       expect(await trustedOriginsFor(empty.db)()).toEqual([])

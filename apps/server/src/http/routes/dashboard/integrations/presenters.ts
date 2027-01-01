@@ -1,5 +1,4 @@
 import type { Integration } from '@circi/api'
-import { canManage } from '@circi/core'
 import type { IntegrationLink } from '@circi/db/queries'
 import type { IntegrationDefinition } from '@circi/integrations'
 
@@ -21,21 +20,24 @@ export const wireLink = (l: IntegrationLink.Row): Integration.Link => ({
   createdAt: l.createdAt.toISOString(),
 })
 
+/** Whether every integration of the kind has a webhook address and secret of its own. */
+export const hasOwnWebhook = (definition: IntegrationDefinition): boolean =>
+  definition.capabilities.git?.webhook.perIntegration !== undefined
+
 /**
- * The address a git host calls, and the secret to put on it (owners and admins only; a host whose
- * secret is configured elsewhere has none to show). Null for an integration with no webhook.
+ * The address a git host calls, and the secret to put on it (given only for owners and admins; a
+ * host whose secret is configured elsewhere has none to show). Null for an integration with no webhook.
  */
 export function webhookOf(
   definition: IntegrationDefinition,
-  ctx: IntegrationDefinition.Context | undefined,
+  integrationId: string,
   publicOrigin: string,
-  role: string | undefined,
+  secret: string | undefined,
 ): Integration.MappingPage['webhook'] {
-  const git = definition.capabilities.git
-  if (!git) return null
-  const canSee = canManage(role)
+  if (!definition.capabilities.git) return null
+  const shared = `${publicOrigin}/webhooks/${definition.id}`
   return {
-    url: `${publicOrigin}/webhooks/${definition.id}`,
-    secret: canSee && ctx ? (git.webhook.secret?.(ctx) ?? null) : null,
+    url: hasOwnWebhook(definition) ? `${shared}/${integrationId}` : shared,
+    secret: secret ?? null,
   }
 }

@@ -13,6 +13,8 @@ import { integrationRegistry } from '@circi/integrations'
 
 import { notifyFlakyDetected } from '#src/notifications/system-notices.ts'
 
+import { announceHeirs } from './heirs.ts'
+
 /**
  * Taking back what a person did to a build's review (the Undo on the toast). Each function runs in
  * `undoAction`'s transaction and throws `ConflictError` when something newer changed the same thing
@@ -30,6 +32,9 @@ export interface BuildReviewUndo {
   supersededIds: string[]
   previousStatus: 'pending' | 'approved' | 'rejected'
   resultStatus: 'pending' | 'approved' | 'rejected'
+  /** The review it wrote, and what other builds lost by it. Records of older releases have neither. */
+  reviewId?: string | null
+  lost?: { buildId: string; status: 'approved' | 'rejected'; completedAt: string | null }[]
   /** The review requests the decision closed, and the notices it made for others. */
   closedRequestIds: string[]
   noticeIds: string[]
@@ -39,13 +44,18 @@ const STALE = "Someone changed this review since, so it can't be undone"
 
 export async function undoBuildReview(tx: Database, data: BuildReviewUndo): Promise<void> {
   const addedFlaky: string[] = []
-  const { stale, build, changed } = await restoreSnapshotReviews(tx, data, addedFlaky)
+  const { stale, build, changed, withdrawn, restored } = await restoreSnapshotReviews(
+    tx,
+    data,
+    addedFlaky,
+  )
   if (stale) throw new ConflictError(STALE)
   await notifyFlakyDetected(tx, {
     projectId: build.projectId,
     buildId: build.id,
     names: addedFlaky,
   })
+  await announceHeirs(tx, [...withdrawn, ...restored])
   await reopenReviewRequests(tx, data.closedRequestIds)
   await deleteNotificationsById(tx, data.noticeIds)
   // The check run, and any webhook, follow the undo as they followed the decision.

@@ -571,6 +571,9 @@
         },
         "allow_private_addresses": {
           "$ref": "#/definitions/bool"
+        },
+        "allowed_private_hosts": {
+          "type": ["string", "null"]
         }
       }
     },

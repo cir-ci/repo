@@ -10,7 +10,8 @@ import { pageHeader } from '#test/support/header.ts'
 import { expectNoSidewaysScroll } from '#test/support/overflow.ts'
 import { renderPage } from '#test/support/render.tsx'
 import { expectLimitedToSpace, expectResize, parentOf } from '#test/support/resize.ts'
-import { openDialogs, toastNamed } from '#test/support/toast.ts'
+import { settled } from '#test/support/settled.ts'
+import { openDialogs, toastNamed, toasts } from '#test/support/toast.ts'
 
 const BASE = '/api/projects/acme/web'
 
@@ -693,6 +694,18 @@ describe('TriagePage', () => {
     await expect.element(page.getByRole('status').getByText('2 · 1 handled')).toBeVisible()
   })
 
+  it("puts a failed build back with the server's reason when it can't be compared again", async () => {
+    const reason = "Build #9 can't be compared again: its upload never finished"
+    const api = server()
+    api.set(`POST ${BASE}/triage/rerun`, { status: 409, body: { error: reason } })
+    await show()
+    await userEvent.keyboard('j')
+    await userEvent.keyboard('j')
+    await pane().getByRole('button', { name: 'Re-run comparison' }).click()
+    await expect.element(page.getByRole('alert').getByText(reason)).toBeVisible()
+    await expect.element(page.getByRole('list', { name: /^Failed/ })).toBeVisible()
+  })
+
   describe('why it is flaky', () => {
     const both = {
       kind: 'both',
@@ -952,4 +965,217 @@ describe('right-click menu on a triage row', () => {
       key: 'home',
     })
   })
+})
+
+const row = (name: string) => page.getByRole('button', { name: new RegExp(`^Flaky, ${name},`) })
+
+const toThird = async () => {
+  await expect.element(row('one')).toBeVisible()
+  await userEvent.keyboard('j')
+  await userEvent.keyboard('j')
+  await expect.element(row('three')).toHaveFocus()
+}
+
+describe('changes the server is slow to answer', () => {
+  const names = ['one', 'two', 'three', 'four', 'five']
+  /** Five items; every dismissal waits until `answer` (by the item's key) or `refuse`. */
+  function slowServer() {
+    let left = names
+    const waiting = new Map<unknown, (reply: { body: unknown; status?: number }) => void>()
+    const api = fakeApi({
+      [`GET ${BASE}/triage`]: () => ({ body: queue(left.map((n) => item(n))) }),
+      ...Object.fromEntries(
+        names.map((n) => [`GET ${BASE}/snapshots/${n}/history`, { body: history }]),
+      ),
+      [`POST ${BASE}/triage/dismiss`]: (body) =>
+        new Promise((resolve) => waiting.set(field(body, 'key'), resolve)),
+    })
+    return {
+      sent: () => api.of('POST').map((c) => field(c.body, 'key')),
+      answer: (key: string) => {
+        left = left.filter((n) => n !== key)
+        waiting.get(key)?.({
+          body: { undo: { id: `undo-${key}`, expiresAt: '2099-01-01T00:00:00.000Z' } },
+        })
+      },
+      refuse: (key: string) =>
+        waiting.get(key)?.({ body: { error: 'Someone else has it' }, status: 409 }),
+    }
+  }
+
+  it('dismisses the next item with the second key press, and offers Undo for both', async () => {
+    const slow = slowServer()
+    await show()
+    await toThird()
+    await userEvent.keyboard('d')
+    await expect.element(row('four')).toHaveFocus()
+    await userEvent.keyboard('d')
+    await expect.poll(slow.sent).toEqual(['three', 'four'])
+    await expect.element(row('five')).toHaveFocus()
+    slow.answer('three')
+    slow.answer('four')
+    await expect.poll(() => toastNamed('Dismissed').elements().length).toBe(2)
+    expect(toasts().getByRole('button', { name: 'Undo' }).elements()).toHaveLength(2)
+    await expect.element(row('five')).toHaveFocus()
+  })
+
+  it('dismisses one item for one press, however long the key is held', async () => {
+    const slow = slowServer()
+    const { queryClient } = await show()
+    await toThird()
+    await userEvent.keyboard('{d>4/}')
+    await expect.poll(slow.sent).toEqual(['three'])
+    slow.answer('three')
+    await settled(queryClient)
+    expect(slow.sent()).toEqual(['three'])
+  })
+
+  it('puts back only the item the server refused', async () => {
+    const slow = slowServer()
+    await show()
+    await toThird()
+    await userEvent.keyboard('d')
+    await userEvent.keyboard('d')
+    await expect.poll(slow.sent).toHaveLength(2)
+    slow.refuse('three')
+    await expect.element(row('three')).toBeVisible()
+    await expect.element(row('four')).not.toBeInTheDocument()
+    await expect.element(toastNamed(/Someone else has it/)).toBeVisible()
+    slow.answer('four')
+    await expect.element(toastNamed('Dismissed')).toBeVisible()
+  })
+
+  it('says so, with Undo, after the person has left the page', async () => {
+    const slow = slowServer()
+    const { router } = await show()
+    await toThird()
+    await userEvent.keyboard('d')
+    await expect.poll(slow.sent).toHaveLength(1)
+    await router.navigate({
+      to: '/$workspace/$project/builds/$number',
+      params: { workspace: 'acme', project: 'web', number: '12' },
+    })
+    await expect.element(row('one')).not.toBeInTheDocument()
+    slow.answer('three')
+    await expect
+      .element(toastNamed('Dismissed').getByRole('button', { name: 'Undo' }))
+      .toBeVisible()
+  })
+})
+
+/** A queue that others change: `now` is what the server holds, sent by a live refetch. */
+const shared = async (names: string[], search = '') => {
+  let left = names
+  const api = fakeApi({
+    [`GET ${BASE}/triage`]: () => ({ body: queue(left.map((n) => item(n))) }),
+    ...Object.fromEntries(
+      ['zero', ...names].map((n) => [`GET ${BASE}/snapshots/${n}/history`, { body: history }]),
+    ),
+    [`POST ${BASE}/triage/dismiss`]: { body: { undo: null } },
+    [`POST ${BASE}/triage/snooze`]: { body: { undo: null } },
+  })
+  const { queryClient } = await at(search)
+  return {
+    sent: () => api.of('POST').map((c) => field(c.body, 'key')),
+    now: async (next: string[]) => {
+      left = next
+      await queryClient.invalidateQueries({ queryKey: ['triage'] })
+      await settled(queryClient)
+    },
+  }
+}
+
+const HANDLED = 'That item was handled by someone else. Choose an item to go on.'
+const focusDismiss = () => {
+  const button = pane().getByRole('button', { name: 'Dismiss' }).element()
+  if (button instanceof HTMLElement) button.focus()
+}
+
+describe('changes made by somebody else', () => {
+  it('shows the neighbor of a selected item that goes, and waits for a move before D works', async () => {
+    const others = await shared(['one', 'two', 'three', 'four'])
+    await toThird()
+    await others.now(['one', 'two', 'four'])
+    await expect.element(row('four')).toHaveFocus()
+    await expect.element(pane().getByRole('heading', { level: 3, name: 'four' })).toBeVisible()
+    await userEvent.keyboard('d')
+    await userEvent.keyboard('d')
+    await expect.element(toastNamed(HANDLED)).toBeVisible()
+    expect(toastNamed(HANDLED).elements()).toHaveLength(1)
+    expect(others.sent()).toEqual([])
+    await userEvent.keyboard('k')
+    // Chosen again: the message no longer holds, long before it would time out.
+    await expect.element(toastNamed(HANDLED), { timeout: 1000 }).not.toBeInTheDocument()
+    await userEvent.keyboard('d')
+    await expect.poll(others.sent).toEqual(['two'])
+  })
+
+  it('moves the focus each time, also from a button, whose key never reaches the neighbor', async () => {
+    const others = await shared(['one', 'two', 'three', 'four'])
+    await toThird()
+    focusDismiss()
+    await others.now(['one', 'two', 'four'])
+    await expect.element(row('four')).toHaveFocus()
+    focusDismiss()
+    await others.now(['one', 'two'])
+    await expect.element(row('two')).toHaveFocus()
+    await userEvent.keyboard(' ')
+    await settled()
+    expect(others.sent()).toEqual([])
+  })
+
+  it('says the other reason when a linked item came and went again', async () => {
+    const others = await shared(['one', 'two'], '?item=flaky%3Azero')
+    await expect.element(row('one')).toBeVisible()
+    await userEvent.keyboard('d')
+    await expect.element(toastNamed(/isn't in this list/)).toBeVisible()
+    await others.now(['one', 'two', 'zero'])
+    await expect
+      .element(toastNamed(/isn't in this list/), { timeout: 1000 })
+      .not.toBeInTheDocument()
+    await others.now(['one', 'two'])
+    await userEvent.keyboard('d')
+    await expect.element(toastNamed(HANDLED)).toBeVisible()
+  })
+
+  it('selects a linked item when the list gets it, and nothing before', async () => {
+    const others = await shared(['one', 'two'], '?item=flaky%3Azero')
+    await expect.element(row('one')).toBeVisible()
+    await expect.element(pane()).not.toBeInTheDocument()
+    await userEvent.keyboard('d')
+    await others.now(['one', 'two', 'zero'])
+    await expect.element(pane().getByRole('heading', { level: 3, name: 'zero' })).toBeVisible()
+    await userEvent.keyboard('d')
+    await expect.poll(others.sent).toEqual(['zero'])
+  })
+
+  it('keeps the first item selected when a new one arrives above it', async () => {
+    const others = await shared(['one', 'two'])
+    await expect.element(pane().getByRole('heading', { level: 3, name: 'one' })).toBeVisible()
+    await others.now(['zero', 'one', 'two'])
+    await expect.element(row('zero')).toBeVisible()
+    await userEvent.keyboard('d')
+    await expect.poll(others.sent).toEqual(['one'])
+  })
+
+  it('closes the snooze menu when its item goes, instead of snoozing another', async () => {
+    const others = await shared(['one', 'two', 'three', 'four'])
+    await toThird()
+    await userEvent.keyboard('h')
+    await expect.element(page.getByRole('menuitem', { name: 'Tomorrow' })).toBeVisible()
+    await others.now(['one', 'two', 'four'])
+    await expect.element(page.getByRole('menuitem', { name: 'Tomorrow' })).not.toBeInTheDocument()
+    expect(others.sent()).toEqual([])
+  })
+})
+
+it("doesn't offer a comparison again when the server says it can't run", async () => {
+  fakeApi({
+    [`GET ${BASE}/triage`]: {
+      body: queue([item('build:9', { kind: 'failed', snapshotName: null, canRerun: false })]),
+    },
+  })
+  await show()
+  await expect.element(pane().getByRole('button', { name: 'Dismiss' })).toBeVisible()
+  expect(page.getByRole('button', { name: 'Re-run comparison' }).elements()).toHaveLength(0)
 })

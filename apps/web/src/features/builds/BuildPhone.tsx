@@ -1,7 +1,6 @@
 import { Badge, Button, CancelIcon, ImagesIcon, ReviewIcon, Sheet, TaskDoneIcon } from '@circi/ui'
 import type { ReactNode } from 'react'
 
-import { RejectDialog } from './RejectDialog.tsx'
 import type { ReviewControls } from './ReviewActions.tsx'
 
 import styles from './BuildPhone.module.css'
@@ -10,13 +9,11 @@ import styles from './BuildPhone.module.css'
  * The build page's bottom bar on a phone (canvas: Phone, the build page): the screenshot list
  * ("3 / 12"), Comments with its count, Reject and, the one primary, Approve. Each is 44px or
  * taller and the bar clears the home indicator. Approve all and Request review are in the More
- * sheet, not here. It carries the reject dialog (the reason prompt), the same one the desktop
- * buttons use. Reject and Approve show only while they apply, like the desktop buttons.
+ * sheet, not here. Reject and Approve show only while they apply, like the desktop buttons.
  */
 export function PhoneReviewBar({
   review,
   reviewable,
-  snapshotName,
   position,
   comments,
   onShots,
@@ -44,10 +41,10 @@ export function PhoneReviewBar({
       </Button>
       {reviewable && review.canReject ? (
         <Button
+          key={`reject-${review.handovers}`}
           className={styles.decision}
           variant="danger"
           leading={<CancelIcon />}
-          disabled={review.pending}
           onClick={review.askReject}
         >
           Reject
@@ -55,23 +52,15 @@ export function PhoneReviewBar({
       ) : null}
       {reviewable && review.canApprove ? (
         <Button
+          key={`approve-${review.handovers}`}
           className={styles.decision}
           variant="primary"
           leading={<TaskDoneIcon />}
-          disabled={review.pending}
           onClick={review.approve}
         >
           Approve
         </Button>
       ) : null}
-      <RejectDialog
-        open={review.rejecting}
-        subject={review.rejectName ?? snapshotName ?? 'this screenshot'}
-        pending={review.pending}
-        reasonRequired={review.reasonRequired}
-        onCancel={review.cancelReject}
-        onReject={review.confirmReject}
-      />
     </div>
   )
 }
@@ -81,7 +70,6 @@ export namespace PhoneReviewBar {
     review: ReviewControls
     /** The build can be decided on (finished, with changes). */
     reviewable: boolean
-    snapshotName: string | undefined
     /** "3 / 12": which screenshot of how many. */
     position: string
     comments: number

@@ -2,7 +2,7 @@ import { lookup } from 'node:dns/promises'
 
 import {
   encryptPushPayload,
-  isPrivateAddress,
+  mayConnect,
   vapidAuthorization,
   type VapidKeys,
   webhookUrlProblem,
@@ -15,6 +15,7 @@ import {
   pushPreferenceFor,
   touchPushSubscriptions,
 } from '@circi/db/repositories'
+import { outboundFetch } from '@circi/integrations'
 
 import { composePushMessage } from './message.ts'
 import { getVapidKeys } from './vapid.ts'
@@ -77,7 +78,7 @@ export async function deliverPush(
     build: data.build,
   })
   const payload = Buffer.from(JSON.stringify(message))
-  const send = deps.fetch ?? fetch
+  const send = deps.fetch ?? outboundFetch({ allowPrivate: deps.allowPrivate, statusOnly: true })
   type Outcome = 'sent' | 'gone' | 'failed'
   const post = async (sub: (typeof subscriptions)[number]): Promise<Outcome> => {
     try {
@@ -129,7 +130,7 @@ async function onPrivateNetwork(
   if (webhookUrlProblem(endpoint)) return true
   const host = new URL(endpoint).hostname.replace(/^\[|\]$/g, '')
   const addresses = await (resolve ?? resolveAll)(host)
-  return addresses.some(isPrivateAddress)
+  return addresses.some((address) => !mayConnect(host, address))
 }
 
 async function resolveAll(host: string): Promise<string[]> {

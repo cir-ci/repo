@@ -5,6 +5,7 @@ import { useState } from 'react'
 
 import { type useSaveSettings } from '#features/projects/api/index.ts'
 import { toast } from '#lib/toast.ts'
+import { useDraft } from '#lib/use-draft.ts'
 
 import { SectionForm } from './SectionForm.tsx'
 import { branchProblem, detailsPatch, slugProblem } from './settings-patch.ts'
@@ -23,8 +24,8 @@ export function ProjectDetailsSection({
   save,
 }: ProjectDetailsSection.Props) {
   const navigate = useNavigate()
-  const [slug, setSlug] = useState(settings.slug)
-  const [branch, setBranch] = useState(settings.defaultBranch)
+  const draft = useDraft({ slug: settings.slug, defaultBranch: settings.defaultBranch })
+  const { slug, defaultBranch: branch } = draft.values
   const [shown, setShown] = useState(false)
   const dirty = slug.trim() !== settings.slug || branch.trim() !== settings.defaultBranch
   const problems = {
@@ -33,8 +34,7 @@ export function ProjectDetailsSection({
   }
 
   function discard() {
-    setSlug(settings.slug)
-    setBranch(settings.defaultBranch)
+    draft.discard()
     setShown(false)
     save.reset()
   }
@@ -51,8 +51,10 @@ export function ProjectDetailsSection({
       onSave={() => {
         setShown(true)
         if (problems.slug || problems.branch) return
-        save.mutate(detailsPatch({ slug, defaultBranch: branch }, settings), {
+        save.mutate(detailsPatch(draft.values, settings), {
           onSuccess: (result) => {
+            draft.settle(draft.values)
+            setShown(false)
             toast('Details saved')
             // The address in the bar is the old one, which no longer works.
             if (result.settings.slug !== project) {
@@ -76,7 +78,7 @@ export function ProjectDetailsSection({
             disabled={!canManage}
             error={shown ? problems.slug : null}
             onChange={(e) => {
-              setSlug(e.target.value)
+              draft.edit({ slug: e.target.value })
               if (save.isError) save.reset()
             }}
             description={
@@ -106,7 +108,7 @@ export function ProjectDetailsSection({
               disabled={!canManage}
               error={shown ? problems.branch : null}
               onChange={(e) => {
-                setBranch(e.target.value)
+                draft.edit({ defaultBranch: e.target.value })
                 if (save.isError) save.reset()
               }}
               description="Its approved builds are the baselines."

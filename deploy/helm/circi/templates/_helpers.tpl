@@ -133,6 +133,7 @@ packages/config/test/deploy-settings.test.ts holds this list to the server's set
 {{- include "circi.set" (list $e "JOB_RETRY_MAX_SECONDS" .Values.jobs.retry_max_seconds) -}}
 {{- include "circi.set" (list $e "WEBHOOK_TIMEOUT_SECONDS" .Values.webhooks.timeout_seconds) -}}
 {{- include "circi.set" (list $e "WEBHOOK_ALLOW_PRIVATE_ADDRESSES" .Values.webhooks.allow_private_addresses) -}}
+{{- include "circi.set" (list $e "WEBHOOK_ALLOWED_PRIVATE_HOSTS" .Values.webhooks.allowed_private_hosts) -}}
 {{- include "circi.set" (list $e "DATABASE_POOL_MAX" .Values.tuning.database_pool_max) -}}
 {{- include "circi.set" (list $e "CIRCI_DIFF_ENGINE" .Values.tuning.diff_engine) -}}
 {{- include "circi.set" (list $e "CIRCI_DIFF_THREADS" .Values.tuning.diff_threads) -}}

@@ -25,7 +25,7 @@ export function GithubSetupPage() {
   return (
     <Frame
       crumbs={['Integrations', 'Connect GitHub']}
-      loading={!data && !error}
+      loading={!data}
       error={error}
       onRetry={() => void refetch()}
     >

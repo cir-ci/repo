@@ -5,9 +5,9 @@ import { describe, expect, it } from 'vitest'
 import {
   isExcluded,
   isPersistable,
-  parsePersisted,
+  parseStoredQuery,
   PERSIST_MAX_AGE,
-  pruneForStorage,
+  pickForStorage,
 } from '#lib/persist-policy.ts'
 import { keys } from '#lib/query-keys.ts'
 
@@ -16,23 +16,16 @@ const NOW = 1_700_000_000_000
 /** A stored cache holding these queries, built by the library's own `dehydrate` (so the shape is real). */
 function client(
   entries: { key: unknown[]; updatedAt?: number; data?: unknown }[],
-  withMutation = false,
 ): PersistedClient {
   const queryClient = new QueryClient()
   for (const { key, updatedAt = NOW, data = { ok: true } } of entries) {
     queryClient.setQueryData(key, data, { updatedAt })
-  }
-  if (withMutation) {
-    queryClient
-      .getMutationCache()
-      .build(queryClient, { mutationKey: ['x'], mutationFn: () => Promise.resolve() })
   }
   return {
     timestamp: NOW,
     buster: 'b1',
     clientState: dehydrate(queryClient, {
       shouldDehydrateQuery: () => true,
-      shouldDehydrateMutation: () => true,
     }),
   }
 }
@@ -78,62 +71,57 @@ describe('which queries are stored', () => {
   })
 })
 
-describe('pruneForStorage', () => {
-  it('drops excluded keys, anything past the age and every mutation', () => {
-    const input = client(
-      [
-        { key: ['inbox', 'for-you'] },
-        { key: ['token', 'acme', 'web'] },
-        { key: ['build', 'acme', 'web', 1], updatedAt: NOW - PERSIST_MAX_AGE - 1 },
-        { key: ['build', 'acme', 'web', 2], updatedAt: NOW - PERSIST_MAX_AGE },
-      ],
-      true,
-    )
-    expect(input.clientState.mutations).toHaveLength(1)
-    const out = pruneForStorage(input, { now: NOW })
-    expect(out.clientState.queries.map((q) => q.queryKey)).toEqual([
+const sizeOf = (query: unknown) => JSON.stringify(query).length
+
+describe('pickForStorage', () => {
+  it('drops excluded keys and anything past the age', () => {
+    const { queries } = client([
+      { key: ['inbox', 'for-you'] },
+      { key: ['token', 'acme', 'web'] },
+      { key: ['build', 'acme', 'web', 1], updatedAt: NOW - PERSIST_MAX_AGE - 1 },
+      { key: ['build', 'acme', 'web', 2], updatedAt: NOW - PERSIST_MAX_AGE },
+    ]).clientState
+    expect(pickForStorage(queries, { now: NOW, sizeOf }).map((q) => q.queryKey)).toEqual([
       ['inbox', 'for-you'],
       ['build', 'acme', 'web', 2],
     ])
-    expect(out.clientState.mutations).toEqual([])
-    expect(out.buster).toBe('b1')
   })
 
   it('keeps the newest data within the size budget and skips what does not fit', () => {
     const big = 'x'.repeat(400)
-    const input = client([
+    const { queries } = client([
       { key: ['build', 'a', 'b', 1], updatedAt: NOW - 3000, data: big },
       { key: ['build', 'a', 'b', 2], updatedAt: NOW - 1000, data: big },
       { key: ['build', 'a', 'b', 3], updatedAt: NOW - 2000, data: big },
-    ])
+    ]).clientState
     // Room for two of the three entries (each about the same size).
-    const one = JSON.stringify(input.clientState.queries[0]).length
-    const out = pruneForStorage(input, { now: NOW, maxChars: one * 2 + 20 })
-    expect(out.clientState.queries.map((q) => q.queryKey[3])).toEqual([2, 3])
+    const kept = pickForStorage(queries, {
+      now: NOW,
+      sizeOf,
+      maxChars: sizeOf(queries[0]) * 2 + 20,
+    })
+    expect(kept.map((q) => q.queryKey[3])).toEqual([2, 3])
   })
 })
 
-describe('parsePersisted', () => {
+describe('parseStoredQuery', () => {
   it('reads what was written', () => {
-    const written = JSON.stringify(client([{ key: ['inbox', 'for-you'] }]))
-    expect(parsePersisted(written)?.clientState.queries).toHaveLength(1)
+    const query = client([{ key: ['inbox', 'for-you'] }]).clientState.queries[0]
+    expect(parseStoredQuery(JSON.stringify({ buster: 'b', query }))?.query.queryKey).toEqual([
+      'inbox',
+      'for-you',
+    ])
   })
 
-  it('returns nothing for text that is not a stored cache', () => {
-    for (const text of ['', 'not json', 'null', '[]', '{}', '{"timestamp":1,"buster":"b"}']) {
-      expect(parsePersisted(text)).toBeUndefined()
-    }
-  })
-
-  it('drops a query entry that is not shaped like one', () => {
-    const text = JSON.stringify({
-      timestamp: 1,
-      buster: 'b',
-      clientState: {
-        mutations: [],
-        queries: [null, 5, { queryKey: 'x' }, ...client([{ key: ['inbox'] }]).clientState.queries],
-      },
-    })
-    expect(parsePersisted(text)?.clientState.queries).toHaveLength(1)
+  it('returns nothing for text that is not a stored query', () => {
+    for (const text of [
+      '',
+      'not json',
+      'null',
+      '[]',
+      '{}',
+      '{"buster":"b","query":{"queryKey":1}}',
+    ])
+      expect(parseStoredQuery(text)).toBeUndefined()
   })
 })

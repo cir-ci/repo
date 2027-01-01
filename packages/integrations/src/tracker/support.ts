@@ -1,6 +1,10 @@
 import { isConnectionRevoked } from '#src/git/provider.ts'
 import type { IntegrationDefinition } from '#src/sdk/definition.ts'
-import { IntegrationUnreachableError, InvalidCredentialsError } from '#src/sdk/errors.ts'
+import {
+  IntegrationError,
+  IntegrationUnreachableError,
+  InvalidCredentialsError,
+} from '#src/sdk/errors.ts'
 
 import { type IssueTracker } from './tracker.ts'
 
@@ -14,6 +18,7 @@ export async function identifyAccount(
   try {
     return await tracker.identify()
   } catch (err) {
+    if (err instanceof IntegrationError) throw err
     if (isConnectionRevoked(err)) {
       throw new InvalidCredentialsError(`${name} didn't accept those credentials`, { cause: err })
     }

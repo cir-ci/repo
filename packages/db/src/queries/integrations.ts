@@ -25,6 +25,8 @@ export namespace listWorkspaceIntegrations {
     needsAttention: boolean
     attentionReason: string | null
     projectCount: number
+    /** Projects whose webhook still has the shared address; absent when none. */
+    webhooksToChange?: number
     createdAt: Date
   }
 }
@@ -53,6 +55,7 @@ export async function listWorkspaceIntegrations(
       needsAttention: i.needsAttention,
       attentionReason: i.needsAttentionReason,
       projectCount: i.projectCount,
+      ...(i.sharedWebhookCount > 0 ? { webhooksToChange: i.sharedWebhookCount } : {}),
       createdAt: i.createdAt,
     })
   }

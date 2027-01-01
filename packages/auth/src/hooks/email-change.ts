@@ -1,4 +1,10 @@
-import { emailChangeIdentifier, getAccountEmail, isEmailTaken } from '@circi/db/queries'
+import {
+  emailChangeIdentifier,
+  getAccountEmail,
+  getSessionMethod,
+  isEmailTaken,
+  isWorkspaceScoped,
+} from '@circi/db/queries'
 import { APIError, getSessionFromCtx } from 'better-auth/api'
 import type { createAuthMiddleware } from 'better-auth/api'
 
@@ -39,14 +45,18 @@ type Ctx = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0]
  *   hide which addresses exist; here the person is signed in and the field needs to say why, and
  *   anyone who can ask is already inside the instance;
  * - the confirmation link needs the signed-in browser: better-auth would otherwise sign in whoever
- *   opens it, with no password or code. Without a session the link lands on the sign-in page.
+ *   opens it, with no password or code. Without a session the link lands on the sign-in page; one
+ *   through a workspace's own identity provider doesn't manage the account, so it changes nothing.
  */
 export async function guardEmailChange(
   options: Pick<AuthOptions, 'db' | 'mailer'>,
   ctx: Ctx,
 ): Promise<void> {
   if (ctx.path === '/verify-email') {
-    if (!(await getSessionFromCtx(ctx))) throw ctx.redirect('/')
+    const signedIn = await getSessionFromCtx(ctx)
+    if (!signedIn || isWorkspaceScoped(await getSessionMethod(options.db, signedIn.session.id))) {
+      throw ctx.redirect('/')
+    }
     return
   }
   if (ctx.path !== '/change-email') return

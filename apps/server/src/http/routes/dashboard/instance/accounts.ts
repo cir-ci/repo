@@ -11,7 +11,7 @@ import {
 } from '@circi/auth'
 import { ValidationError } from '@circi/core'
 import { ConflictError, NotFoundError } from '@circi/db'
-import { countInstanceAdmins, getAccount, isInstanceAdmin, listAccounts } from '@circi/db/queries'
+import { countInstanceAdmins, getAccount, listAccounts } from '@circi/db/queries'
 import { changeAccountEmail } from '@circi/services'
 import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
@@ -142,7 +142,7 @@ export const dashboardInstanceAccountRoutes: FastifyPluginAsync<Deps.Dashboard> 
     const { id } = parse(idParams, req.params)
     const { email } = parse(emailBody, req.body)
     const { previousEmail } = await changeAccountEmail(deps.db, {
-      actor: { instanceAdmin: await isInstanceAdmin(deps.db, currentUser(req).id) },
+      actor: { instanceAdmin: currentUser(req).instanceAdmin },
       userId: id,
       email,
       apply: (next) =>

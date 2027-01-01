@@ -1,10 +1,12 @@
+import { OUTAGE_MAX_ATTEMPTS } from '@circi/core'
 import { createTestDb } from '@circi/db/testing'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import {
   claimJob,
   completeJob,
+  deferJob,
   deleteFinishedJobs,
   enqueueJob,
   extendLease,
@@ -61,6 +63,78 @@ describe('job queue', () => {
     expect(await failJob(t.db, second, 'boom again')).toBe('failed')
     const [row] = await t.db.select().from(schema.jobs).where(eq(schema.jobs.id, first.id))
     expect(row).toMatchObject({ status: 'failed', lastError: 'boom again' })
+  })
+
+  it('does not use up its attempts on an outage, up to a limit', async () => {
+    await enqueueJob(t.db, { queue: 'qo', payload: {}, maxAttempts: 2 })
+    const job = await claimJob(t.db, 'qo', 60)
+    if (!job) throw new Error('no job')
+    const set = async (values: { attempts: number; maxAttempts: number }) => {
+      await t.db
+        .update(schema.jobs)
+        .set({ ...values, status: 'running' })
+        .where(eq(schema.jobs.id, job.id))
+      return { ...job, ...values }
+    }
+    const last = await set({ attempts: 2, maxAttempts: 2 })
+    expect(await failJob(t.db, last, 'down', undefined, { outage: true })).toBe('retried')
+    const [row] = await t.db.select().from(schema.jobs).where(eq(schema.jobs.id, job.id))
+    expect(row).toMatchObject({ status: 'pending', maxAttempts: 3 })
+    const over = await set({ attempts: OUTAGE_MAX_ATTEMPTS, maxAttempts: OUTAGE_MAX_ATTEMPTS })
+    expect(await failJob(t.db, over, 'down', undefined, { outage: true })).toBe('failed')
+  })
+
+  it('gives a job that waited for its turn the same retries as any other', async () => {
+    await enqueueJob(t.db, { queue: 'qwait', payload: {} })
+    const claim = async () => {
+      const job = await claimJob(t.db, 'qwait', 60)
+      if (!job) throw new Error('no job')
+      return job
+    }
+    for (let i = 0; i < OUTAGE_MAX_ATTEMPTS + 1; i += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one claim after the other
+      await deferJob(t.db, await claim(), 0)
+    }
+    let failures = 0
+    let outcome = 'retried'
+    let firstWait: number | undefined
+    while (outcome === 'retried') {
+      // oxlint-disable-next-line no-await-in-loop
+      const job = await claim()
+      const exact = { baseMs: 1000, maxMs: 300_000 }
+      // oxlint-disable-next-line no-await-in-loop
+      outcome = await failJob(t.db, job, 'down', exact, { outage: true })
+      failures += 1
+      // oxlint-disable-next-line no-await-in-loop
+      firstWait ??= await msUntilNextJob(t.db, 'qwait')
+      // oxlint-disable-next-line no-await-in-loop
+      await t.db
+        .update(schema.jobs)
+        .set({ runAt: sql`now()` })
+        .where(eq(schema.jobs.id, job.id))
+    }
+    expect(failures).toBe(OUTAGE_MAX_ATTEMPTS)
+    expect(firstWait).toBeLessThan(20_000)
+  })
+
+  it('puts a job back without using up an attempt', async () => {
+    await enqueueJob(t.db, { queue: 'qdefer', payload: {}, maxAttempts: 1 })
+    const job = await claimJob(t.db, 'qdefer', 60)
+    if (!job) throw new Error('no job')
+    expect(await deferJob(t.db, job, 0)).toBe(true)
+    const again = await claimJob(t.db, 'qdefer', 60)
+    expect(again).toMatchObject({ id: job.id, attempts: 2, maxAttempts: 2 })
+    // The first claim is over.
+    expect(await deferJob(t.db, job, 0)).toBe(false)
+  })
+
+  it('waits at least as long as the host asked', async () => {
+    await enqueueJob(t.db, { queue: 'qra', payload: {} })
+    const job = await claimJob(t.db, 'qra', 60)
+    if (!job) throw new Error('no job')
+    await failJob(t.db, job, 'limited', undefined, { minDelayMs: 600_000 })
+    const [row] = await t.db.select().from(schema.jobs).where(eq(schema.jobs.id, job.id))
+    expect((row?.runAt.getTime() ?? 0) - Date.now()).toBeGreaterThan(590_000)
   })
 
   it('waits the configured backoff before a retry (the default is 2 s for the first)', async () => {
@@ -255,7 +329,10 @@ describe('job notifications', () => {
       const first = await claimJob(t.db, 'qn4', 60)
       await failJob(t.db, first!, 'boom', { baseMs: 60_000, maxMs: 60_000 })
       await expect.poll(() => received).toEqual(['qn4', 'qn4'])
-      await t.db.update(schema.jobs).set({ runAt: new Date() }).where(eq(schema.jobs.queue, 'qn4'))
+      await t.db
+        .update(schema.jobs)
+        .set({ runAt: sql`now()` })
+        .where(eq(schema.jobs.queue, 'qn4'))
       const second = await claimJob(t.db, 'qn4', 60)
       expect(await failJob(t.db, second!, 'boom again')).toBe('failed')
       await enqueueJob(t.db, { queue: 'qn5', payload: {} })
@@ -272,7 +349,8 @@ describe('msUntilNextJob', () => {
     await enqueueJob(t.db, { queue: 'qm', payload: {}, runAt: new Date(Date.now() + 30_000) })
     const ms = await msUntilNextJob(t.db, 'qm')
     expect(ms).toBeGreaterThan(25_000)
-    expect(ms).toBeLessThanOrEqual(30_000)
+    // The wait is by the database's clock, and Docker's may be some seconds off ours.
+    expect(ms).toBeLessThanOrEqual(35_000)
     await enqueueJob(t.db, { queue: 'qm', payload: {}, runAt: new Date(Date.now() - 1000) })
     expect(await msUntilNextJob(t.db, ['qm'])).toBe(0)
     // Only the listed queues, and only pending jobs.

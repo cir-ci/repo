@@ -38,7 +38,15 @@ describe('shardFromArgs', () => {
 describe('shardFromEnv', () => {
   it('reads CIRCI_SHARD', () => {
     expect(shardFromEnv({ CIRCI_SHARD: '3/5' })).toEqual({ index: 2, total: 5 })
-    expect(shardFromEnv({ CIRCI_SHARD: 'x' })).toBeUndefined()
+    expect(shardFromEnv({ CIRCI_SHARD: '' })).toBeUndefined()
     expect(shardFromEnv({})).toBeUndefined()
+  })
+  it('refuses a wrong one instead of uploading a part as the whole', () => {
+    // Buildkite's job index counts from 0.
+    for (const CIRCI_SHARD of ['0/4', '5/4', 'x']) {
+      expect(() => shardFromEnv({ CIRCI_SHARD })).toThrow(
+        `CIRCI_SHARD (now "${CIRCI_SHARD}") must look like 1/4`,
+      )
+    }
   })
 })

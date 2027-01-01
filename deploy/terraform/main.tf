@@ -63,6 +63,7 @@ locals {
   webhooks = merge({
     timeout_seconds         = null
     allow_private_addresses = null
+    allowed_private_hosts   = null
   }, var.webhooks)
   tuning = merge({
     database_pool_max = null
@@ -288,6 +289,7 @@ resource "docker_container" "circi" {
     JOB_RETRY_MAX_SECONDS           = local.jobs.retry_max_seconds
     WEBHOOK_TIMEOUT_SECONDS         = local.webhooks.timeout_seconds
     WEBHOOK_ALLOW_PRIVATE_ADDRESSES = local.webhooks.allow_private_addresses
+    WEBHOOK_ALLOWED_PRIVATE_HOSTS   = local.webhooks.allowed_private_hosts
     DATABASE_POOL_MAX               = local.tuning.database_pool_max
     CIRCI_DIFF_ENGINE               = local.tuning.diff_engine
     CIRCI_DIFF_THREADS              = local.tuning.diff_threads

@@ -32,7 +32,8 @@ export function ProjectSettingsPage() {
   return (
     <ProjectSettingsFrame workspace={workspace} project={project} page="General">
       {(data, name) => (
-        <SectionFormGroup>
+        // Keyed by project: what is typed in one project's sections is never shown in another's.
+        <SectionFormGroup key={`${workspace}/${project}`}>
           <div className={styles.form}>
             <GitAttentionBanner attention={data.github.link?.attention} />
             <ProjectIdentity
@@ -42,9 +43,7 @@ export function ProjectSettingsPage() {
               appearance={data.appearance}
               canManage={data.canManage}
             />
-            {/* Each section is keyed by its own saved values: saving one never resets what is typed in another. */}
             <ProjectDetailsSection
-              key={`details:${data.settings.slug}:${data.settings.defaultBranch}`}
               workspace={workspace}
               project={project}
               settings={data.settings}
@@ -58,13 +57,11 @@ export function ProjectSettingsPage() {
               link={data.github.link}
             />
             <ComparisonSection
-              key={`comparison:${data.settings.diffThreshold}:${data.settings.retentionDays}`}
               settings={data.settings}
               canManage={data.canManage}
               save={saveComparison}
             />
             <MergeGateSection
-              key={`gate:${data.settings.blockMergeOnChanges}:${data.settings.flakyBlocksMerge}:${data.settings.autoApproveDefaultBranch}`}
               settings={data.settings}
               canManage={data.canManage}
               save={saveGate}
@@ -72,7 +69,6 @@ export function ProjectSettingsPage() {
             />
             {data.sitesConfigured ? (
               <HostedSitesSection
-                key={`sites:${data.settings.staticHostingEnabled}:${data.settings.sitesFromActions}:${data.settings.sitesArtifactName}:${data.settings.sitesArtifactSiteName}`}
                 settings={data.settings}
                 canManage={data.canManage}
                 save={saveSites}

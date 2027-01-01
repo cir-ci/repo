@@ -4,6 +4,7 @@ import { defineConfig } from 'cypress'
 const setupNodeEvents = circi({
   name: 'cypress-fixture',
   wait: process.env.FIXTURE_WAIT === '1',
+  uploadOnFailure: process.env.FIXTURE_UPLOAD_ON_FAILURE === '1',
   strict: process.env.FIXTURE_STRICT === '1',
 })
 

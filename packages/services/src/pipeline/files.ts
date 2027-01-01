@@ -3,8 +3,8 @@ import type { Readable } from 'node:stream'
 
 import { type Database } from '@circi/db'
 import { getFile } from '@circi/db/queries'
-import { upsertServerFile } from '@circi/db/repositories'
-import { contentKey, type StorageDriver } from '@circi/storage'
+import { markFileLost, upsertServerFile } from '@circi/db/repositories'
+import { contentKey, ObjectNotFoundError, type StorageDriver } from '@circi/storage'
 
 /** Reading stored files, and storing the files the worker makes itself. */
 
@@ -21,12 +21,28 @@ export interface RefCountedLoader {
   peak(): number
 }
 
-/** Reads one file's bytes from storage, without keeping them. */
+/** The store no longer has a file's bytes, or has others. The file is `pending` again. */
+export class FileLostError extends Error {
+  readonly sha256: string
+  constructor(sha256: string) {
+    super(`The stored bytes of file ${sha256} are missing or damaged`)
+    this.name = 'FileLostError'
+    this.sha256 = sha256
+  }
+}
+
+/**
+ * Reads one file's bytes from storage, without keeping them. Bytes that are gone or don't match
+ * the hash throw `FileLostError`, and the file is asked for again by the next build that has it.
+ */
 export function createFetcher(db: Database, storage: StorageDriver): Loader {
   return async (sha256) => {
     const file = await getFile(db, sha256)
     if (!file) throw new Error(`file ${sha256} missing from the database`)
-    return readAll(await storage.get(file.storageKey))
+    const bytes = await readStored(storage, file.storageKey)
+    if (bytes && createHash('sha256').update(bytes).digest('hex') === sha256) return bytes
+    if (file.verifiedAt) await markFileLost(db, sha256, file.verifiedAt)
+    throw new FileLostError(sha256)
   }
 }
 
@@ -95,6 +111,15 @@ export async function storeServerFile(
     height: meta.height,
   })
   return sha256
+}
+
+async function readStored(storage: StorageDriver, key: string): Promise<Buffer | undefined> {
+  try {
+    return await readAll(await storage.get(key))
+  } catch (err) {
+    if (err instanceof ObjectNotFoundError) return undefined
+    throw err
+  }
 }
 
 export async function readAll(stream: Readable): Promise<Buffer> {

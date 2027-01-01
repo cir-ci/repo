@@ -16,6 +16,11 @@ export class HttpError extends Error {
   }
 }
 
+/** The connection is why it failed: the request got no answer, and the browser says it is offline. */
+export const isOffline = (error: unknown): boolean =>
+  !(error instanceof HttpError) && 'onLine' in navigator && !navigator.onLine
+export const OFFLINE = "You're offline"
+
 /** `{ field: 'message' }` from a reply's `fields`; anything else is ignored. */
 export function fieldMessages(value: unknown): Record<string, string> {
   const out: Record<string, string> = {}

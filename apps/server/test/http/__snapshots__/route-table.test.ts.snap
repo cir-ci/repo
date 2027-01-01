@@ -187,6 +187,7 @@ POST /api/instance/workspaces/:id/join
 POST /api/instance/workspaces/:id/purge
 POST /api/instance/workspaces/:id/restore
 POST /api/integrations/:kind/webhook
+POST /api/integrations/:kind/webhook/:integration
 POST /api/projects/:workspace/:project/builds/:number/comments
 POST /api/projects/:workspace/:project/builds/:number/issues
 POST /api/projects/:workspace/:project/builds/:number/review
@@ -229,6 +230,7 @@ POST /v1/builds
 POST /v1/builds/:id/finalize
 POST /v1/sites
 POST /webhooks/:kind
+POST /webhooks/:kind/:integration
 PUT /api/inbox/preferences
 PUT /api/instance/health/address-checklist/dismissed
 PUT /api/projects/:workspace/:project/github

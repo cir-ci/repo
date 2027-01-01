@@ -97,11 +97,22 @@ export function WorkspaceSso({ workspace }: WorkspaceSso.Props) {
               : 'Your own OpenID Connect provider (Okta, Entra ID, Keycloak…). Signs people into this workspace only.'
         }
       >
-        {provider ? <StatusChip status="approved">Connected</StatusChip> : null}
+        {provider ? (
+          <StatusChip status={provider.needsAttention ? 'failed' : 'approved'}>
+            {provider.needsAttention ? 'Needs attention' : 'Connected'}
+          </StatusChip>
+        ) : null}
         <Button size="sm" disabled={!data} onClick={() => setConfiguring(true)}>
           Configure
         </Button>
       </SettingsRow>
+      {provider?.needsAttention ? (
+        <SettingsRow>
+          <Banner tone="danger" title={`CirCI can't reach ${provider.issuer}:`}>
+            {provider.needsAttention}
+          </Banner>
+        </SettingsRow>
+      ) : null}
       {data && !provider ? (
         <FormDialog
           open={configuring}

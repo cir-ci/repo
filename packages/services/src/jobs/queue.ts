@@ -63,14 +63,20 @@ export async function extendJobLease(
   return queue.extendLease(db, claim, lockSeconds)
 }
 
+/** Puts a held job back to run in `delayMs` without using up an attempt; false when the lease was lost. */
+export async function deferJob(db: Database, job: Job, delayMs: number): Promise<boolean> {
+  return queue.deferJob(db, job, delayMs)
+}
+
 /** Records a failure; resolves to `retried`, `failed` (out of attempts) or `lost` (the lease was taken over; nothing written). */
 export async function failJob(
   db: Database,
   job: Job,
   error: string,
   backoff?: RetryBackoff,
+  options?: queue.failJob.Options,
 ): Promise<'retried' | 'failed' | 'lost'> {
-  return queue.failJob(db, job, error, backoff)
+  return queue.failJob(db, job, error, backoff, options)
 }
 
 /** Whether the job belongs to a deleted workspace (nothing is sent for those). */

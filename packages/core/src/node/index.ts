@@ -13,7 +13,14 @@ export {
   WEBHOOK_EVENTS,
   type WebhookEvent,
 } from './webhook.ts'
-export { isPrivateAddress, webhookUrlProblem } from './webhook-url.ts'
+export {
+  ALLOWED_HOSTS_SETTING,
+  allowPrivateHosts,
+  isAllowedHost,
+  isPrivateAddress,
+  mayConnect,
+  webhookUrlProblem,
+} from './webhook-url.ts'
 export { openSecret, sealSecret } from './secrets.ts'
 export { signState, verifyState } from './signed-state.ts'
 export {

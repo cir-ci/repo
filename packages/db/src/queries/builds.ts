@@ -1,4 +1,4 @@
-import { ISSUE_LINK_KIND, isSnoozed } from '@circi/core'
+import { canRerun, ISSUE_LINK_KIND, isSnoozed } from '@circi/core'
 import type { BuildOrder } from '@circi/core'
 import { aliasedTable, and, eq, gt, gte, ilike, inArray, lt, or, sql } from 'drizzle-orm'
 
@@ -268,6 +268,8 @@ export namespace getBuildDetail {
       ancestryStatus: AncestryStatus
       baselineSource: BaselineSource | null
       errorMessage: string | null
+      /** Whether it can be compared again; false when its upload never finished. */
+      canRerun: boolean
       completedAt: Date | null
       counts: getBuildCounts.Counts
     }
@@ -407,6 +409,7 @@ export async function getBuildDetail(
       ancestryStatus: build.ancestryStatus,
       baselineSource: build.baselineSource,
       errorMessage: build.errorMessage,
+      canRerun: canRerun(build),
       createdAt: build.createdAt,
       completedAt: build.completedAt,
       counts,

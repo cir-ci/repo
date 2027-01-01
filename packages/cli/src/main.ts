@@ -43,7 +43,11 @@ program
     'who blocks the merge: status (the git host check, exit 0 on unreviewed changes) or exit-code (this job); default: decided by the server',
   )
   .option('--author <login>', 'who made the change (default: the CI actor, e.g. GITHUB_ACTOR)')
-  .option('--timeout <seconds>', 'how long --wait waits', '600')
+  .option(
+    '--timeout <seconds>',
+    'how long --wait waits for the result, once all shards are in',
+    '600',
+  )
   .addOption(apiUrlOption())
   .option('--no-fetch', "don't run git fetch to complete shallow history")
   .option('--json', 'print the result as JSON')

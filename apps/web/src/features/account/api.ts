@@ -1,5 +1,5 @@
 import type { Account, Inbox } from '@circi/api'
-import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { authClient } from '#lib/auth-client.ts'
 import { getJson, send } from '#lib/http.ts'
@@ -15,10 +15,23 @@ export const sessionsQuery = () =>
     queryKey: sessionsKey,
     queryFn: async () => {
       const { data, error } = await authClient.listSessions()
+      // Not a failure: this sign-in covers one workspace, and the account isn't part of it.
+      if (error?.code === 'WORKSPACE_SESSION') return { workspaceOnly: true, sessions: [] }
       if (error || !data) throw new Error("Couldn't load your sessions")
-      return data.toSorted((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
+      return {
+        workspaceOnly: false,
+        sessions: data.toSorted((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)),
+      }
     },
   })
+
+/**
+ * Whether the person signed in through a workspace's own identity provider. Such a session can't
+ * manage the account, so its pages explain that instead of offering what the server refuses. The
+ * server says so only by refusing the list of sessions; undefined until it has answered.
+ */
+export const useWorkspaceOnlySession = (): boolean | undefined =>
+  useQuery(sessionsQuery()).data?.workspaceOnly
 
 export const accountsQuery = () =>
   queryOptions({

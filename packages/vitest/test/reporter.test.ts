@@ -1,3 +1,6 @@
+import { utimes } from 'node:fs/promises'
+import { join } from 'node:path'
+
 import type { upload } from '@circi/cli'
 import { describe, expect, it } from 'vitest'
 
@@ -98,8 +101,51 @@ describe('CirciReporter', () => {
     expect(staged).toEqual(['primary.png'])
   })
 
+  it('uploads nothing after a failed or interrupted run, unless uploadOnFailure is set', async () => {
+    await touch('.circi/screenshots/vitest/a.png')
+    let uploads = 0
+    const end = async (reason: string, errors: unknown[] = [], uploadOnFailure = false) => {
+      const reporter = new CirciReporter({
+        apiUrl: 'https://x',
+        token: 't',
+        root: tmp.root(),
+        uploadOnFailure,
+        uploadImpl: async () => {
+          uploads += 1
+          return result
+        },
+        ...quiet,
+      })
+      await reporter.onTestRunEnd([], errors, reason)
+    }
+    await end('failed')
+    await end('interrupted')
+    // Vitest calls a run "passed" that fails only on an unhandled rejection.
+    await end('passed', [new Error('unhandled')])
+    expect(uploads).toBe(0)
+    await end('failed', [], true)
+    expect(uploads).toBe(1)
+  })
+
+  it("says when images of the user's in its folder are uploaded too", async () => {
+    await touch('.circi/screenshots/vitest/logo.png')
+    const before = new Date(Date.now() - 60_000)
+    await utimes(join(tmp.root(), '.circi/screenshots/vitest/logo.png'), before, before)
+    const lines: string[] = []
+    const reporter = new CirciReporter({
+      ...quiet,
+      apiUrl: 'https://x',
+      token: 't',
+      uploadImpl: () => Promise.resolve({ exitCode: 0 }),
+      log: (line) => void lines.push(line),
+    })
+    reporter.onInit({ config: { root: tmp.root() } })
+    await reporter.onTestRunEnd([], [], 'passed')
+    expect(lines.join()).toMatch(/1 image in the folder isn't from this run.*screenshots.vitest/)
+  })
+
   it('with clean, starts from an empty folder so only this run is uploaded', async () => {
-    await touch('.circi/screenshots/vitest/stale.png')
+    await touch('.circi/screenshots/vitest/old.test.ts/stale.png')
     const names: string[] = []
     const reporter = new CirciReporter({
       apiUrl: 'https://x',
@@ -115,9 +161,9 @@ describe('CirciReporter', () => {
       ...quiet,
     })
     reporter.onInit({ config: { root: tmp.root() } })
-    await touch('.circi/screenshots/vitest/fresh.png')
+    await touch('.circi/screenshots/vitest/old.test.ts/fresh.png')
     await reporter.onTestRunEnd([], [], 'passed')
     // The folder was emptied at init, before the fresh capture was written; stale is gone.
-    expect(names).toEqual(['fresh'])
+    expect(names).toEqual(['old.test.ts/fresh'])
   })
 })

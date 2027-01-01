@@ -2,7 +2,7 @@ import type { InstanceAdmin } from '@circi/api'
 import { addMemberById, createWorkspace } from '@circi/auth'
 import { workspaceDaysLeft } from '@circi/core'
 import { ConflictError, NotFoundError } from '@circi/db'
-import { isInstanceAdmin, listInstanceWorkspaces } from '@circi/db/queries'
+import { listInstanceWorkspaces } from '@circi/db/queries'
 import { joinWorkspace, purgeWorkspace, restoreWorkspace } from '@circi/services'
 import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
@@ -80,7 +80,7 @@ export const dashboardInstanceWorkspaceRoutes: FastifyPluginAsync<Deps.Dashboard
     const { id } = parse(idParams, req.params)
     const userId = currentUser(req).id
     await joinWorkspace(deps.db, {
-      actor: { instanceAdmin: await isInstanceAdmin(deps.db, userId) },
+      actor: { instanceAdmin: currentUser(req).instanceAdmin },
       workspaceId: id,
       userId,
       apply: async (role) => {

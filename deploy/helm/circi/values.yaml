@@ -268,6 +268,7 @@ jobs:
 webhooks:
   timeout_seconds: null # WEBHOOK_TIMEOUT_SECONDS (default 10)
   allow_private_addresses: null # WEBHOOK_ALLOW_PRIVATE_ADDRESSES
+  allowed_private_hosts: null # WEBHOOK_ALLOWED_PRIVATE_HOSTS: names or addresses, separated by commas
 
 tuning:
   database_pool_max: null # DATABASE_POOL_MAX (default 10): per pod, so replicas x this must stay under the database's max_connections

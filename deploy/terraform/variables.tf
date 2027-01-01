@@ -458,12 +458,13 @@ variable "webhooks" {
     Outgoing webhooks.
       timeout_seconds          number  WEBHOOK_TIMEOUT_SECONDS: how long a receiver may take (default 10; locks the dashboard setting)
       allow_private_addresses  bool    WEBHOOK_ALLOW_PRIVATE_ADDRESSES: only if your receivers live on your own network (default false)
+      allowed_private_hosts    string  WEBHOOK_ALLOWED_PRIVATE_HOSTS: only these hosts on your own network, separated by commas
   EOT
   type        = any
   default     = {}
   validation {
-    condition     = var.webhooks == null || try(length(setsubtract(keys(var.webhooks), ["timeout_seconds", "allow_private_addresses"])) == 0, false)
-    error_message = "webhooks takes timeout_seconds, allow_private_addresses: ${join(", ", try(setsubtract(keys(var.webhooks), ["timeout_seconds", "allow_private_addresses"]), ["it must be an object"]))} isn't one."
+    condition     = var.webhooks == null || try(length(setsubtract(keys(var.webhooks), ["timeout_seconds", "allow_private_addresses", "allowed_private_hosts"])) == 0, false)
+    error_message = "webhooks takes timeout_seconds, allow_private_addresses, allowed_private_hosts: ${join(", ", try(setsubtract(keys(var.webhooks), ["timeout_seconds", "allow_private_addresses", "allowed_private_hosts"]), ["it must be an object"]))} isn't one."
   }
   validation {
     condition     = alltrue([for k in ["timeout_seconds"] : can(tonumber(try(var.webhooks[k], null)))])

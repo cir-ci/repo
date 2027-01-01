@@ -57,6 +57,19 @@ export async function findProjectViewersByAccount(
   return rows.map((r) => r.userId)
 }
 
+/** The IDs a person's linked accounts have on a sign-in provider. */
+export async function listLinkedAccountIds(
+  db: Database,
+  userId: string,
+  providerId: string,
+): Promise<string[]> {
+  const rows = await db
+    .select({ accountId: account.accountId })
+    .from(account)
+    .where(and(eq(account.userId, userId), eq(account.providerId, providerId)))
+  return rows.map((r) => r.accountId)
+}
+
 /** The project's workspace members with this verified email (compared case-insensitively). */
 export async function findMembersByVerifiedEmail(
   db: Database,

@@ -33,7 +33,7 @@ export function IgnoreRegionsPage() {
 function Overview({ workspace, project }: Overview.Props) {
   const { data, error, refetch } = useQuery(ignoreRegionsQuery(workspace, project))
   const clientLink = useClientLink()
-  if (error) return <ErrorState error={error} onRetry={() => void refetch()} />
+  if (error && !data) return <ErrorState error={error} onRetry={() => void refetch()} />
   if (!data) return null
   const shots = data.snapshots.filter((s) => s.regions > 0)
   return (

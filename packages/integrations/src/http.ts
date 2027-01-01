@@ -12,6 +12,8 @@ export interface HttpFailure {
   /** The body as received. */
   text: string
   headers: Headers
+  /** Seconds the host asked to wait before the next call (see `retryAfterSeconds`). */
+  retryAfter: number | undefined
   method: string
   path: string
 }
@@ -75,6 +77,27 @@ export function apiMessage(data: unknown, status: number, ...keys: string[]): st
   return `HTTP ${status}`
 }
 
+/**
+ * How long a host asks callers to wait, in seconds: its `Retry-After` (seconds or a date), else,
+ * for a refused call with no requests left, until GitHub's `X-RateLimit-Reset`.
+ */
+export function retryAfterSeconds(
+  status: number,
+  headers: Headers,
+  now: number = Date.now(),
+): number | undefined {
+  const header = headers.get('retry-after')?.trim()
+  if (header) {
+    const seconds = /^\d+$/.test(header) ? Number(header) : (Date.parse(header) - now) / 1000
+    if (Number.isFinite(seconds)) return Math.max(0, Math.ceil(seconds))
+  }
+  if ((status === 403 || status === 429) && headers.get('x-ratelimit-remaining') === '0') {
+    const reset = Number(headers.get('x-ratelimit-reset') ?? Number.NaN)
+    if (Number.isFinite(reset)) return Math.max(0, Math.ceil(reset - now / 1000))
+  }
+  return undefined
+}
+
 export function createHttpClient(options: HttpClientOptions): HttpClient {
   return {
     async request(method, path, request = {}) {
@@ -112,6 +135,7 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
           data,
           text,
           headers: res.headers,
+          retryAfter: retryAfterSeconds(res.status, res.headers),
           method,
           path,
         })

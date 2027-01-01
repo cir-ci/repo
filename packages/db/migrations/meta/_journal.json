@@ -29,6 +29,20 @@
       "when": 1795439188398,
       "tag": "0003_remove_argos_api",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798727410349,
+      "tag": "0004_check_reported_state",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798729862107,
+      "tag": "0005_integration_webhook_secret",
+      "breakpoints": true
     }
   ]
 }

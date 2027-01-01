@@ -8,7 +8,7 @@ import { PANES } from '#lib/panes.ts'
 import { usePaneStore } from '#lib/stores/pane-store.ts'
 import { mockAuthClient } from '#test/support/auth-client.ts'
 import { expectEmptyState } from '#test/support/empty-state.ts'
-import { fakeApi, hangingFetch } from '#test/support/fetch.ts'
+import { deferred, fakeApi, hangingFetch } from '#test/support/fetch.ts'
 import { pageHeader } from '#test/support/header.ts'
 import { menuItemNames } from '#test/support/menu.ts'
 import { expectNoSidewaysScroll } from '#test/support/overflow.ts'
@@ -974,5 +974,102 @@ describe('ReviewsPage scrolling and layout', () => {
       Math.abs(middle(go.getBoundingClientRect()) - middle(title.getBoundingClientRect())),
     ).toBeLessThan(4)
     expectNoSidewaysScroll()
+  })
+})
+
+const approveFirst = async () => {
+  await page
+    .getByRole('link', { name: /Build #12/ })
+    .first()
+    .click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Approve' }).click()
+}
+
+describe('approving before the server answers', () => {
+  const APPROVED = { body: { undo: { id: 'u1', expiresAt: '2099-01-01T00:00:00.000Z' } } }
+  const slowApproval = () => {
+    const held = deferred()
+    fakeApi({
+      'GET /api/reviews': {
+        body: { tab: 'for-you', requests: [request('r1', 12), request('r2', 13)] },
+      },
+      'POST /api/projects/acme/web/builds/12/review': async () => {
+        await held.promise
+        return APPROVED
+      },
+    })
+    return held
+  }
+
+  it('selects the next review at once, and stays on the tab chosen since', async () => {
+    const held = slowApproval()
+    const { router } = await show('/workspaces/acme/reviews?review=r1')
+    await approveFirst()
+    await expect.element(page.getByRole('heading', { name: 'Build #13' })).toBeVisible()
+    await vi.waitFor(() => expect(router.state.location.search).toMatchObject({ review: 'r2' }))
+    await expect.element(page.getByRole('link', { name: /Build #13/ }).first()).toHaveFocus()
+    await page.getByRole('button', { name: 'Reviewed', exact: true }).click()
+    await vi.waitFor(() => expect(router.state.location.search).toEqual({ tab: 'reviewed' }))
+    held.resolve()
+    await expect.element(toastNamed(/^Approved Build 12/)).toBeVisible()
+    expect(router.state.location.search).toEqual({ tab: 'reviewed' })
+  })
+
+  it('offers Undo after the person has left the page, and stays where they went', async () => {
+    const held = slowApproval()
+    const { router } = await show('/workspaces/acme/reviews?review=r1')
+    await approveFirst()
+    await expect.element(page.getByRole('heading', { name: 'Build #13' })).toBeVisible()
+    await router.navigate({
+      to: '/$workspace/$project/builds/$number',
+      params: { workspace: 'acme', project: 'web', number: '13' },
+    })
+    held.resolve()
+    await expect
+      .element(toastNamed(/^Approved Build 12/).getByRole('button', { name: 'Undo' }))
+      .toBeVisible()
+    expect(router.state.location.pathname).toBe('/acme/web/builds/13')
+  })
+})
+
+const title = (n: number) => page.getByRole('heading', { name: new RegExp(`#${n}`) })
+
+describe('when somebody else answers the request you are reading', () => {
+  it('shows its neighbor, and closes the snooze menu that was open for it', async () => {
+    let requests = [request('r1', 12), request('r2', 13), request('r3', 14)]
+    const api = fakeApi({ 'GET /api/reviews': () => ({ body: { tab: 'for-you', requests } }) })
+    const { queryClient } = await show('/workspaces/acme/reviews?review=r2')
+    await expect.element(title(13)).toBeVisible()
+    await userEvent.keyboard('h')
+    await expect.element(page.getByRole('menuitem', { name: 'Tomorrow' })).toBeVisible()
+    requests = [request('r1', 12), request('r3', 14)]
+    await queryClient.invalidateQueries({ queryKey: ['reviews'] })
+    await expect.element(title(14)).toBeVisible()
+    await expect.element(page.getByRole('menuitem', { name: 'Tomorrow' })).not.toBeInTheDocument()
+    await userEvent.keyboard('h')
+    expect(page.getByRole('menu').elements()).toHaveLength(0)
+    expect(api.of('POST')).toHaveLength(0)
+  })
+
+  it('selects a linked request when the list gets it', async () => {
+    let requests = [request('r1', 12), request('r2', 13)]
+    fakeApi({ 'GET /api/reviews': () => ({ body: { tab: 'for-you', requests } }) })
+    const { queryClient } = await show('/workspaces/acme/reviews?review=r9')
+    await expect.element(page.getByText('Select a review')).toBeVisible()
+    requests = [...requests, request('r9', 19)]
+    await queryClient.invalidateQueries({ queryKey: ['reviews'] })
+    await expect.element(title(19)).toBeVisible()
+  })
+
+  it('moves the focus from its button to the row of the neighbor', async () => {
+    let requests = [request('r1', 12), request('r2', 13), request('r3', 14)]
+    fakeApi({ 'GET /api/reviews': () => ({ body: { tab: 'for-you', requests } }) })
+    const { queryClient } = await show('/workspaces/acme/reviews?review=r2')
+    await expect.element(title(13)).toBeVisible()
+    const button = page.getByRole('button', { name: 'Dismiss' }).element()
+    if (button instanceof HTMLElement) button.focus()
+    requests = [request('r1', 12), request('r3', 14)]
+    await queryClient.invalidateQueries({ queryKey: ['reviews'] })
+    await expect.element(page.getByRole('link', { name: /Build #14/ })).toHaveFocus()
   })
 })

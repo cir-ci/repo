@@ -187,7 +187,8 @@ async function undoable<R extends TriageItem.Row | TriageItem.Untouched>(
 /**
  * Compares a failed build again from scratch (a failed item's "Re-run comparison"); the build
  * leaves the queue once it is processing. Any member of the project's workspace may, as for the
- * `/circi rerun` comment. Throws `NotFoundError` for a build that isn't the project's or isn't failed.
+ * `/circi rerun` comment. Throws `NotFoundError` for a build that isn't the project's or isn't failed,
+ * and `UploadIncompleteError` for one whose upload never finished.
  */
 export async function rerunFailedBuild(
   db: Database,

@@ -12,9 +12,10 @@ import { loadWorkspace } from '#http/lib/workspace-access.ts'
 
 const idParams = z.object({ workspace: z.string(), id: z.uuid() })
 
-const wire = (i: listWorkspaceIntegrations.Item): Integration.Item => ({
+const wire = ({ webhooksToChange, ...i }: listWorkspaceIntegrations.Item): Integration.Item => ({
   ...i,
   createdAt: i.createdAt.toISOString(),
+  ...(webhooksToChange ? { webhooksToChange } : {}),
 })
 
 /**
@@ -33,7 +34,7 @@ export const dashboardIntegrationRoutes: FastifyPluginAsync<Deps.Dashboard> = as
         await listWorkspaceIntegrations(deps.db, found.workspace.id, (kind) =>
           resolveKind(registry, kind),
         )
-      ).map(wire),
+      ).map((i) => wire(found.canManage ? i : { ...i, webhooksToChange: 0 })),
       catalog: buildCatalog(
         registry.all(),
         integrationContext(deps) ?? {

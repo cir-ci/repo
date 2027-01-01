@@ -62,6 +62,18 @@ describe('readPngInfo', () => {
 })
 
 describe('diffImages', () => {
+  it('reports a pair whose shared canvas is too large as changed, without a diff image', async () => {
+    const res = await diffImages(await png(10_500, 1), await png(1, 10_500))
+    expect(res).toMatchObject({
+      changed: true,
+      sizeChanged: true,
+      width: 10_500,
+      height: 10_500,
+      changedPixels: 20_998,
+    })
+    expect(res.diffPng).toBeUndefined()
+  })
+
   it('finds no change between identical renders', async () => {
     const a = await png(100, 100)
     const res = await diffImages(a, await png(100, 100))

@@ -98,6 +98,19 @@ export const isReviewable = (build: Pick<Build.ListItem, 'status' | 'conclusion'
   build.status === 'complete' && build.conclusion === 'changes_detected'
 
 /**
+ * Whether a build in a list takes a decision as a whole: one with changes, or a finished one
+ * without any that still waits (a project can ask a person to approve those). The server refuses
+ * the rest, and refuses the whole of a bulk request that has one of them in it.
+ */
+export const canDecideBuild = (
+  build: Pick<Build.ListItem, 'status' | 'conclusion' | 'reviewStatus'>,
+): boolean =>
+  isReviewable(build) ||
+  (build.status === 'complete' &&
+    build.conclusion === 'no_changes' &&
+    build.reviewStatus === 'pending')
+
+/**
  * The screenshot to show after `current` is approved: the next one in list order that still needs a
  * decision (wrapping round to the top), never `current` itself. Undefined when none is left.
  */

@@ -1,4 +1,5 @@
 import {
+  canRerun,
   FLAKY_WINDOW,
   lastCommits,
   rotationFor,
@@ -83,6 +84,8 @@ export namespace listTriage {
     reason: FlakyReason | null
     /** Why a failed build ended in error; null otherwise. */
     error: string | null
+    /** Whether a failed build can be compared again; false when its upload never finished, and for the other kinds. */
+    canRerun: boolean
     /** Pull requests whose latest build shows a flaky screenshot as changed, review pending. */
     blocking: number
   }
@@ -244,7 +247,7 @@ async function orphanProblems(db: Database, project: ProjectRef) {
 async function failedProblems(db: Database, project: ProjectRef) {
   const later = aliasedTable(builds, 'later')
   return db
-    .select({ ...buildRef, error: builds.errorMessage })
+    .select({ ...buildRef, error: builds.errorMessage, finalizedAt: builds.finalizedAt })
     .from(builds)
     .where(
       and(
@@ -308,6 +311,7 @@ export async function listTriage(
     snapshotName: string | null
     build: BuildRef
     error?: string | null
+    canRerun?: boolean
   }[] = []
 
   // Flaky: one bounded history, the one rule; the latest build in which each flaky name changed.
@@ -344,8 +348,15 @@ export async function listTriage(
 
   // Failed: see `failedProblems`.
   const failed = await failedProblems(db, project)
-  for (const { error, ...b } of failed) {
-    found.push({ kind: 'failed', key: `build:${b.number}`, snapshotName: null, build: b, error })
+  for (const { error, finalizedAt, ...b } of failed) {
+    found.push({
+      kind: 'failed',
+      key: `build:${b.number}`,
+      snapshotName: null,
+      build: b,
+      error,
+      canRerun: canRerun({ status: b.status, finalizedAt }),
+    })
   }
 
   // What people did about them.
@@ -388,6 +399,7 @@ export async function listTriage(
       history: f.kind === 'flaky' ? (history.get(f.key) ?? []) : [],
       reason: f.kind === 'flaky' ? (reasons.get(f.key) ?? null) : null,
       error: f.error ?? null,
+      canRerun: f.canRerun ?? false,
       blocking: f.kind === 'flaky' ? (blocking.get(f.key) ?? 0) : 0,
     })
   }

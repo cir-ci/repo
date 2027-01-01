@@ -59,12 +59,21 @@ export async function createBuild(db: Database, input: createBuild.Input): Promi
       .update(projects)
       .set({ buildCounter: sql`${projects.buildCounter} + 1` })
       .where(eq(projects.id, input.projectId))
-      .returning({ number: projects.buildCounter })
+      .returning({ number: projects.buildCounter, defaultBranch: projects.defaultBranch })
     assertFound(counter, 'project not found')
 
     const [created] = await tx
       .insert(builds)
-      .values({ ...values, number: counter.number })
+      .values({
+        ...values,
+        number: counter.number,
+        // A fork's `main` isn't this repository's: under its plain name an unmerged pull request
+        // would count as a default-branch build everywhere (baselines, retention, triage).
+        branch:
+          input.fromFork && values.branch === counter.defaultBranch
+            ? forkBranchName(counter.defaultBranch)
+            : values.branch,
+      })
       .onConflictDoNothing()
       .returning()
     if (created) return created
@@ -82,6 +91,9 @@ export async function createBuild(db: Database, input: createBuild.Input): Promi
   })
 }
 
+/** What a fork's branch is stored as when it is named like the project's default branch; git allows no `:` in a branch name. */
+const forkBranchName = (branch: string) => `fork:${branch}`
+
 export namespace createBuild {
   export interface Input {
     projectId: string
@@ -89,6 +101,8 @@ export namespace createBuild {
     commitSha: string
     branch?: string | null
     prNumber?: number | null
+    /** The branch is in a fork of the repository, not in the repository itself. */
+    fromFork?: boolean
     baseBranch?: string | null
     mergeBaseSha?: string | null
     ancestorShas?: string[]

@@ -89,6 +89,7 @@ const jobOf = (body: Record<string, unknown>): Job => ({
   status: 'running',
   attempts: 1,
   maxAttempts: 5,
+  deferrals: 0,
   runAt: new Date(),
   lockedUntil: null,
   lastError: null,

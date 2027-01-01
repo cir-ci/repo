@@ -122,6 +122,65 @@ describe('requestGuard: every path that sends a code shares the per-address limi
   })
 })
 
+describe("requestGuard: a session through a workspace's own single sign-on", () => {
+  const refused = { statusCode: 403, body: { code: 'WORKSPACE_SESSION' } }
+
+  it('does not manage the account', async () => {
+    const { headers, sessionId, workspaceId, owner } = await memberOfWorkspace()
+    const attempts = [
+      () => auth.api.changeEmail({ body: { newEmail: 'new@guard.test' }, headers }),
+      () =>
+        auth.api.changePassword({
+          body: { currentPassword: PASSWORD, newPassword: `${PASSWORD}-2` },
+          headers,
+        }),
+      () => auth.api.linkSocialAccount({ body: { provider: 'github' }, headers }),
+      () => auth.api.unlinkAccount({ body: { accountId: 'x' }, headers }),
+      () => auth.api.listSessions({ headers }),
+      () => auth.api.revokeOtherSessions({ headers }),
+      () => auth.api.revokeSession({ body: { token: 'x' }, headers }),
+    ]
+    await recordSessionMethod(t.db, sessionId, 'workspace-oidc', workspaceId)
+    for (const attempt of attempts) {
+      // oxlint-disable-next-line no-await-in-loop -- tiny fixed list
+      await expect(attempt()).rejects.toMatchObject(refused)
+    }
+    const [user] = await t.db.select().from(schema.user).where(eq(schema.user.id, owner.id))
+    expect(user?.email).toBe(owner.email)
+  })
+
+  it('is signed out when its workspace is not on record', async () => {
+    const { headers, sessionId, slug } = await memberOfWorkspace()
+    await recordSessionMethod(t.db, sessionId, 'workspace-oidc')
+    for (const path of [
+      'get-session',
+      `organization/get-full-organization?organizationSlug=${slug}`,
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- tiny fixed list
+      const res = await auth.handler(
+        new Request(`https://ci.acme.io/api/auth/${path}`, { headers }),
+      )
+      expect(res.status).toBe(401)
+    }
+  })
+
+  it("has no use of an instance admin's endpoints", async () => {
+    const { headers, sessionId, workspaceId } = await memberOfWorkspace({ instanceAdmin: true })
+    expect((await auth.api.listUsers({ query: {}, headers })).users.length).toBeGreaterThan(0)
+    await recordSessionMethod(t.db, sessionId, 'workspace-oidc', workspaceId)
+    await expect(auth.api.listUsers({ query: {}, headers })).rejects.toMatchObject(refused)
+  })
+})
+
+/** The headers without the cached copy of the session, which doesn't know a new active workspace. */
+const withoutCachedSession = (headers: Headers) =>
+  new Headers({
+    cookie: (headers.get('cookie') ?? '')
+      .split('; ')
+      .filter((c) => !c.includes('session_data'))
+      .join('; '),
+  })
+
 describe('requestGuard: workspace endpoints', () => {
   it('lets a member whose login method the workspace accepts open it', async () => {
     const { slug, headers } = await memberOfWorkspace()
@@ -192,6 +251,75 @@ describe('requestGuard: workspace endpoints', () => {
   it('leaves a request without a session to better-auth (unauthenticated)', async () => {
     const { slug } = await memberOfWorkspace()
     await expect(open(slug, new Headers())).rejects.toMatchObject({ statusCode: 401 })
+  })
+
+  it('checks every workspace a request names, by ID and by slug', async () => {
+    const mine = await memberOfWorkspace()
+    const other = await memberOfWorkspace()
+    await t.db.insert(schema.member).values({
+      id: 'second-seat',
+      workspaceId: other.workspaceId,
+      userId: mine.owner.id,
+      role: 'admin',
+      createdAt: new Date(),
+    })
+    await recordSessionMethod(t.db, mine.sessionId, 'workspace-oidc', mine.workspaceId)
+    const refused = { statusCode: 404, message: 'Workspace not found' }
+    // A request with a slug and no ID may use the workspace the session has active.
+    await t.db
+      .update(schema.session)
+      .set({ activeWorkspaceId: other.workspaceId })
+      .where(eq(schema.session.id, mine.sessionId))
+    const headers = withoutCachedSession(mine.headers)
+    for (const query of [
+      { organizationSlug: mine.slug },
+      { organizationId: mine.workspaceId, organizationSlug: other.slug },
+      { organizationId: other.workspaceId, organizationSlug: mine.slug },
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- tiny fixed list
+      await expect(auth.api.getFullOrganization({ query, headers })).rejects.toMatchObject(refused)
+      // oxlint-disable-next-line no-await-in-loop
+      await expect(auth.api.listMembers({ query, headers })).rejects.toMatchObject(refused)
+    }
+  })
+
+  it("counts an invitation's workspace, and the active one when a request names none", async () => {
+    const mine = await memberOfWorkspace()
+    const other = await memberOfWorkspace()
+    await t.db.insert(schema.member).values({
+      id: 'second-seat',
+      workspaceId: other.workspaceId,
+      userId: mine.owner.id,
+      role: 'admin',
+      createdAt: new Date(),
+    })
+    await t.db.insert(schema.invitation).values({
+      id: 'open-invitation',
+      workspaceId: other.workspaceId,
+      email: 'guest@guard.test',
+      role: 'member',
+      status: 'pending',
+      expiresAt: new Date(Date.now() + 60_000),
+      inviterId: other.owner.id,
+    })
+    await recordSessionMethod(t.db, mine.sessionId, 'workspace-oidc', mine.workspaceId)
+    const refused = { statusCode: 404, message: 'Workspace not found' }
+    await expect(
+      auth.api.cancelInvitation({
+        body: { invitationId: 'open-invitation' },
+        headers: mine.headers,
+      }),
+    ).rejects.toMatchObject(refused)
+    await t.db
+      .update(schema.session)
+      .set({ activeWorkspaceId: other.workspaceId })
+      .where(eq(schema.session.id, mine.sessionId))
+    await expect(
+      auth.api.getFullOrganization({
+        query: {},
+        headers: withoutCachedSession(mine.headers),
+      }),
+    ).rejects.toMatchObject(refused)
   })
 
   it('leaves a request that names no workspace alone', async () => {

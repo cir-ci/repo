@@ -2,11 +2,11 @@ import type { Workspace } from '@circi/api'
 import { Banner, Button, Checkbox, SettingsRow, SettingsSection } from '@circi/ui'
 import { useQuery } from '@tanstack/react-query'
 import type { NavigateOptions } from '@tanstack/react-router'
-import { useState } from 'react'
 
 import { workspaceSettingsQuery, useSaveWorkspaceSettings } from '#features/members/api.ts'
 import { ProjectAvatars } from '#lib/ProjectAvatars.tsx'
 import { toast } from '#lib/toast.ts'
+import { useDraft } from '#lib/use-draft.ts'
 
 import { inheritance } from './model.ts'
 
@@ -19,16 +19,15 @@ import styles from './Settings.module.css'
 export function BuildSettings({ workspace }: BuildSettings.Props) {
   const { data } = useQuery(workspaceSettingsQuery(workspace))
   if (!data) return null
-  const key = `${data.settings.flakyBlocksMerge}-${data.settings.assignTriageToOnCall}`
-  return <Defaults key={key} workspace={workspace} data={data} />
+  return <Defaults key={workspace} workspace={workspace} data={data} />
 }
 
 function Defaults({ workspace, data }: Defaults.Props) {
   const save = useSaveWorkspaceSettings(workspace)
   const saved = data.settings.flakyBlocksMerge
   const savedAssign = data.settings.assignTriageToOnCall
-  const [flaky, setFlaky] = useState(saved)
-  const [assign, setAssign] = useState(savedAssign)
+  const draft = useDraft({ flaky: saved, assign: savedAssign })
+  const { flaky, assign } = draft.values
   const dirty = flaky !== saved || assign !== savedAssign
   return (
     <>
@@ -43,7 +42,7 @@ function Defaults({ workspace, data }: Defaults.Props) {
             checked={flaky}
             disabled={!data.canManage || save.isPending}
             onCheckedChange={(on) => {
-              setFlaky(on)
+              draft.edit({ flaky: on })
               if (save.isError) save.reset()
             }}
           />
@@ -69,7 +68,7 @@ function Defaults({ workspace, data }: Defaults.Props) {
             checked={assign}
             disabled={!data.canManage || save.isPending}
             onCheckedChange={(on) => {
-              setAssign(on)
+              draft.edit({ assign: on })
               if (save.isError) save.reset()
             }}
           />
@@ -94,8 +93,7 @@ function Defaults({ workspace, data }: Defaults.Props) {
             variant="ghost"
             disabled={!dirty || save.isPending}
             onClick={() => {
-              setFlaky(saved)
-              setAssign(savedAssign)
+              draft.discard()
               save.reset()
             }}
           >
@@ -111,7 +109,12 @@ function Defaults({ workspace, data }: Defaults.Props) {
                   ...(flaky === saved ? {} : { flakyBlocksMerge: flaky }),
                   ...(assign === savedAssign ? {} : { assignTriageToOnCall: assign }),
                 },
-                { onSuccess: () => toast('Defaults saved') },
+                {
+                  onSuccess: () => {
+                    draft.settle(draft.values)
+                    toast('Defaults saved')
+                  },
+                },
               )
             }
           >

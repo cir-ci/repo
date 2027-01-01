@@ -7,7 +7,7 @@ import {
   normalizeExtra,
   describeDefinition,
 } from '@circi/integrations'
-import { mapProject, unmapProject } from '@circi/services'
+import { ensureWebhookSecret, mapProject, unmapProject } from '@circi/services'
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify'
 
 import { integrationContext } from '#composition/integration-context.ts'
@@ -16,7 +16,7 @@ import { parse } from '#http/lib/validation.ts'
 import { loadWorkspace } from '#http/lib/workspace-access.ts'
 
 import { createGeneric, credentialsFor } from './context.ts'
-import { webhookOf, wireTarget } from './presenters.ts'
+import { hasOwnWebhook, webhookOf, wireTarget } from './presenters.ts'
 import { idParams, mappingBody, mappingParams } from './schemas.ts'
 
 /** The repositories a git host's connection can see, as targets. */
@@ -138,8 +138,15 @@ export const dashboardIntegrationMappingRoutes: FastifyPluginAsync<Deps.Dashboar
     const { id } = parse(idParams, req.params)
     const loaded = await integrationFor(found.workspace.id, id)
     const { integration, definition } = loaded
-    const { role } = found
     const ctx = integrationContext(deps)
+    const secret =
+      ctx && found.canManage && hasOwnWebhook(definition)
+        ? await ensureWebhookSecret(deps.db, {
+            integrationId: integration.id,
+            kind: integration.kind,
+            authSecret: ctx.authSecret,
+          })
+        : undefined
     const payload: Integration.MappingPage = {
       canManage: found.canManage,
       configured: ctx !== undefined && (definition.oauth?.available(ctx) ?? false),
@@ -154,7 +161,7 @@ export const dashboardIntegrationMappingRoutes: FastifyPluginAsync<Deps.Dashboar
         definition,
         ctx ?? { authSecret: '', publicOrigin: deps.publicOrigin, config: {} },
       ),
-      webhook: webhookOf(definition, ctx, deps.publicOrigin, role),
+      webhook: webhookOf(definition, integration.id, deps.publicOrigin, secret),
       projects: (
         await listWorkspaceProjectMappings(
           deps.db,
@@ -170,6 +177,9 @@ export const dashboardIntegrationMappingRoutes: FastifyPluginAsync<Deps.Dashboar
               ref: p.mapping.externalRef,
               name: typeof p.mapping.extra.name === 'string' ? p.mapping.extra.name : null,
               extra: p.mapping.extra,
+              ...(found.canManage && p.mapping.usesSharedWebhook
+                ? { usesSharedWebhook: true }
+                : {}),
             }
           : null,
       })),

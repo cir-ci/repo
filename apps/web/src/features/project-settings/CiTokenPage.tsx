@@ -42,7 +42,7 @@ function TokenBody({ workspace, project, name, repoRef }: TokenBody.Props) {
   const [confirming, setConfirming] = useState(false)
   const apiUrl = window.location.origin
 
-  if (error) {
+  if (error && !token) {
     return <ErrorState error={error} onRetry={() => void refetch()} />
   }
   return (

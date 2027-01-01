@@ -1,12 +1,10 @@
 import { Avatar, Menu, Text } from '@circi/ui'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import type { ReactElement } from 'react'
 
 import { activityQuery, useRequestReview } from '#features/builds/api/discussion.ts'
 import { projectMembersQuery } from '#features/projects/api/members.ts'
 import { authClient } from '#lib/auth-client.ts'
-import { toast } from '#lib/toast.ts'
-import { refreshAll, withUndo } from '#lib/undo.ts'
 
 import { openReviewers } from './review-model.ts'
 
@@ -34,28 +32,9 @@ export function RequestReviewPicker({
   const members = useQuery({ ...projectMembersQuery(workspace, project), enabled: open })
   const activity = useQuery({ ...activityQuery(workspace, project, number), enabled: open })
   const request = useRequestReview(workspace, project, number)
-  const queryClient = useQueryClient()
   const { data: session } = authClient.useSession()
   const me = session?.user.id
   const requested = openReviewers(activity.data?.events ?? [])
-
-  function choose(person: { userId: string; name: string }) {
-    request.mutate(person.userId, {
-      onSuccess: (result) => {
-        toast.show(
-          result.requests[0]?.created
-            ? withUndo(
-                `Asked ${person.name} to review`,
-                result.undo,
-                { workspace, project },
-                refreshAll(queryClient),
-                "Couldn't cancel the request",
-              )
-            : { message: `${person.name} already has an open request` },
-        )
-      },
-    })
-  }
 
   // You can't ask yourself: you are never one of the choices.
   const people = (members.data?.members ?? []).filter((m) => m.id !== me)
@@ -103,8 +82,8 @@ export function RequestReviewPicker({
               : {
                   label: m.name,
                   icon: avatar,
-                  disabled: request.isPending,
-                  onSelect: () => choose({ userId: m.id, name: m.name }),
+                  disabled: request.pending,
+                  onSelect: () => void request.run({ id: m.id, name: m.name }),
                 }
           })),
     {

@@ -3,8 +3,8 @@ import { gzipSync } from 'node:zlib'
 /** Builds ustar archives by hand, so tests can include entries a real `tar` would refuse to write. */
 export interface TarEntry {
   name: string
-  /** `0` file, `1` hard link, `2` symlink, `3` character device, `5` directory, `6` FIFO. */
-  type?: '0' | '1' | '2' | '3' | '5' | '6'
+  /** `0` file, `1` hard link, `2` symlink, `3` character device, `5` directory, `6` FIFO, `V` volume label, `g` headers for the whole archive. */
+  type?: '0' | '1' | '2' | '3' | '5' | '6' | 'g' | 'V'
   content?: Buffer | string
   linkname?: string
 }
@@ -32,7 +32,7 @@ export function makeTar(entries: TarEntry[]): Buffer {
   const parts: Buffer[] = []
   for (const entry of entries) {
     const content = Buffer.from(entry.content ?? '')
-    const isFile = (entry.type ?? '0') === '0'
+    const isFile = ['0', 'g'].includes(entry.type ?? '0')
     parts.push(header(entry, isFile ? content.length : 0))
     if (isFile && content.length > 0) {
       parts.push(content, Buffer.alloc((512 - (content.length % 512)) % 512))

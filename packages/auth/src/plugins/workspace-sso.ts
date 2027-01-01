@@ -1,10 +1,14 @@
 import { sso } from '@better-auth/sso'
 
+/** The error code when a provider has no workspace. */
+export const PROVIDER_WITHOUT_WORKSPACE = 'PROVIDER_WITHOUT_WORKSPACE'
+
 /**
  * Single sign-on providers added by a workspace's owners and admins (PLAN §7.8). These are
  * *untrusted* beyond their own workspace: the identity provider is theirs, so it could claim
  * any email address. Therefore:
  *
+ * - a provider needs its workspace;
  * - an identity is matched by (provider, subject), never by email;
  * - a login whose email already belongs to some other account is refused, not linked;
  * - a new account joins only the provider's workspace, as a member;
@@ -20,6 +24,18 @@ export function workspaceSsoPlugin() {
       const email = input.providerUser.email.trim().toLowerCase()
       if (!email)
         return { action: 'reject', code: 'NO_EMAIL', message: 'The provider sent no email' }
+
+      const provider = await context.database.findOne<{ organizationId?: string | null }>({
+        model: 'ssoProvider',
+        where: [{ field: 'providerId', value: input.providerId }],
+      })
+      if (!provider?.organizationId) {
+        return {
+          action: 'reject',
+          code: PROVIDER_WITHOUT_WORKSPACE,
+          message: "This sign-in provider doesn't belong to a workspace",
+        }
+      }
 
       const known = await context.database.findOne<{ userId: string }>({
         model: 'account',

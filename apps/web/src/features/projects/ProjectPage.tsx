@@ -33,7 +33,10 @@ export function ProjectPage() {
   // data is no placeholder.
   const { data } = useQuery({
     ...projectQuery(workspace, project, before, filters, order),
-    placeholderData: (previous) => (previous?.project.slug === project ? previous : undefined),
+    placeholderData: (previous) =>
+      previous?.project.slug === project && previous.project.workspaceSlug === workspace
+        ? previous
+        : undefined,
   })
   const { data: flaky } = useQuery(flakyQuery(workspace, project))
   const { data: sidebar } = useSidebarModel(workspace)

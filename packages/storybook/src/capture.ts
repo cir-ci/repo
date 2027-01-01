@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 import { writeCapture } from '@circi/cli'
 import { STABILIZE_CSS } from '@circi/cli/names'
@@ -14,7 +15,7 @@ import {
   trackErrors,
 } from './page.js'
 import { parseCirciParameters } from './params.ts'
-import type { Story } from './stories.ts'
+import { dashed, type Story } from './stories.ts'
 import type { CirciParameters, circi } from './types.ts'
 import {
   asViewports,
@@ -116,6 +117,7 @@ export async function captureStory(
         : settings.viewports
     const layout = record(seen.parameters)?.layout
     const shots: Shot[] = []
+    const taken: Size[] = []
     let current: Size = first
     /* oxlint-disable no-await-in-loop -- one page, its viewports one after the other */
     for (const size of sizes) {
@@ -124,7 +126,7 @@ export async function captureStory(
         current = size
         await render(page, url, settings.timeout)
       }
-      await stabilize(page, params.delay ?? settings.delay)
+      await stabilize(page, params.delay ?? settings.delay, settings.timeout)
       const png = await shoot(page, {
         selector: params.selector ?? null,
         padding: params.padding ?? settings.padding,
@@ -135,9 +137,18 @@ export async function captureStory(
         settings.viewports.length > 1 || sizes.length > 1 ? viewportLabel(size) : undefined,
       ]
         .filter((part) => part !== undefined)
-        .map((part) => `@${part.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`)
+        .map((part) => `@${dashed(part)}`)
         .join('')
       const shotName = `${name}${suffix}`
+      const twin = shots.findIndex((shot) => shot.name === shotName)
+      if (twin >= 0) {
+        // The same viewport listed twice is one screenshot; two that share a name are a mistake.
+        const other = taken[twin]
+        if (other && sameSize(other, size)) continue
+        throw new StoryError(
+          `has two viewports named "${viewportLabel(size)}": their screenshots would overwrite each other`,
+        )
+      }
       const file = join(settings.outDir, `${shotName}.png`)
       await writeCapture(file, png, {
         storyId: story.id,
@@ -145,6 +156,7 @@ export async function captureStory(
         viewport: viewportLabel(size),
       })
       shots.push({ name: shotName, file })
+      taken.push(size)
     }
     /* oxlint-enable no-await-in-loop */
     return shots
@@ -171,8 +183,16 @@ async function render(page: Page, url: string, timeoutSeconds: number): Promise<
   if (state?.state === 'error') throw new StoryError(`failed: ${state.message ?? 'it threw'}`)
 }
 
-async function stabilize(page: Page, delay: number): Promise<void> {
-  await page.evaluate(settle)
+async function stabilize(page: Page, delay: number, timeoutSeconds: number): Promise<void> {
+  // `evaluate` has no timeout of its own, and an image whose server never answers never settles.
+  const gaveUp = new AbortController()
+  const settled = await Promise.race([
+    page.evaluate(settle).then(() => true),
+    sleep(timeoutSeconds * 1000, false, { signal: gaveUp.signal }),
+  ]).finally(() => gaveUp.abort())
+  if (!settled) {
+    throw new StoryError(`its fonts or images didn't finish loading within ${timeoutSeconds} s`)
+  }
   // A story that keeps polling the network never goes idle: carry on after a moment.
   await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => undefined)
   if (delay > 0) await page.waitForTimeout(delay)

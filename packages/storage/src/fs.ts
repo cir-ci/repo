@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { access, mkdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { access, mkdir, open, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -19,7 +19,8 @@ export namespace FsStorage {
 
 /**
  * Local-disk storage (PLAN §2 default). Writes go to `<root>/.tmp` and are renamed into
- * place only after the hash checks out, so a reader never sees a partial or wrong object.
+ * place only after the hash checks out and the bytes are on the disk, so a reader never sees a
+ * partial or wrong object, not even after a power cut.
  */
 export class FsStorage implements StorageDriver {
   readonly kind = 'fs' as const
@@ -60,13 +61,14 @@ export class FsStorage implements StorageDriver {
 
     try {
       const source = body instanceof Uint8Array ? Readable.from([Buffer.from(body)]) : body
-      await pipeline(source, meter, createWriteStream(tmp, { flags: 'wx' }))
+      await pipeline(source, meter, createWriteStream(tmp, { flags: 'wx', flush: true }))
       const sha256 = hash.digest('hex')
       if (options.expectedSha256 && sha256 !== options.expectedSha256) {
         throw new ChecksumMismatchError(options.expectedSha256, sha256)
       }
       await mkdir(dirname(target), { recursive: true })
       await rename(tmp, target)
+      await syncDirectory(dirname(target))
       return { size, sha256 }
     } finally {
       await rm(tmp, { force: true })
@@ -102,5 +104,16 @@ export class FsStorage implements StorageDriver {
     const probe = join(this.tmpDir, `health-${randomUUID()}`)
     await writeFile(probe, 'ok')
     await rm(probe, { force: true })
+  }
+}
+
+/** Makes a rename in this directory survive a power cut. Windows can't open directories: skipped there. */
+async function syncDirectory(path: string): Promise<void> {
+  if (process.platform === 'win32') return
+  const directory = await open(path, 'r')
+  try {
+    await directory.sync()
+  } finally {
+    await directory.close()
   }
 }

@@ -18,8 +18,9 @@ import { HttpError } from '#lib/http.ts'
 import { numberOf, textOf } from '#lib/number-field.ts'
 import { toast } from '#lib/toast.ts'
 import { useClientLink } from '#lib/use-client-link.ts'
+import { useDraft } from '#lib/use-draft.ts'
 
-import { choiceOf, flakyChoices, type FlakyChoice, isFlakyChoice } from './flaky-setting.ts'
+import { choiceOf, flakyChoices, isFlakyChoice } from './flaky-setting.ts'
 import { SectionForm } from './SectionForm.tsx'
 import {
   comparisonPatch,
@@ -104,12 +105,16 @@ const percentOf = (threshold: number) => String(Number((threshold * 100).toFixed
 
 /** Diff threshold and retention, saved together. */
 export function ComparisonSection({ settings: s, canManage, save }: SectionProps) {
-  const [threshold, setThreshold] = useState(percentOf(s.diffThreshold))
-  const [retention, setRetention] = useState(String(s.retentionDays))
+  const saved = {
+    diffThresholdPercent: percentOf(s.diffThreshold),
+    retentionDays: String(s.retentionDays),
+  }
+  const draft = useDraft(saved)
+  const { values } = draft
   // Fields the person has left, or all of them after a try to save: only then are problems shown.
   const [touched, setTouched] = useState<ReadonlySet<SettingsField>>(new Set())
-  const dirty = threshold !== percentOf(s.diffThreshold) || retention !== String(s.retentionDays)
-  const found = settingsProblems({ diffThresholdPercent: threshold, retentionDays: retention })
+  const patch = comparisonPatch(values, saved)
+  const found = settingsProblems(values)
   // What the server refused, by field, when it says which (otherwise the banner says it).
   const served = save.error instanceof HttpError ? save.error.fields : {}
   const shown = (field: SettingsField) =>
@@ -127,23 +132,25 @@ export function ComparisonSection({ settings: s, canManage, save }: SectionProps
     <SectionForm
       id="comparison"
       title="Comparison"
-      dirty={dirty}
+      dirty={Object.keys(patch).length > 0}
       pending={save.isPending}
       canManage={canManage}
       error={save.error && !fieldErrors ? save.error.message : null}
       onDiscard={() => {
-        setThreshold(percentOf(s.diffThreshold))
-        setRetention(String(s.retentionDays))
+        draft.discard()
         setTouched(new Set())
         save.reset()
       }}
       onSave={() => {
         setTouched(new Set(SETTINGS_FIELDS))
         if (Object.keys(found).length > 0) return
-        save.mutate(
-          comparisonPatch({ diffThresholdPercent: threshold, retentionDays: retention }),
-          { onSuccess: () => toast('Comparison settings saved') },
-        )
+        save.mutate(patch, {
+          onSuccess: () => {
+            draft.settle(values)
+            setTouched(new Set())
+            toast('Comparison settings saved')
+          },
+        })
       }}
     >
       <SettingsRow
@@ -156,9 +163,9 @@ export function ComparisonSection({ settings: s, canManage, save }: SectionProps
           label="Diff threshold"
           hideLabel
           unit="%"
-          value={numberOf(threshold)}
+          value={numberOf(values.diffThresholdPercent)}
           onValueChange={(next) => {
-            setThreshold(textOf(next))
+            draft.edit({ diffThresholdPercent: textOf(next) })
             edited()
           }}
           inputProps={{ onBlur: touch('diffThreshold') }}
@@ -178,9 +185,9 @@ export function ComparisonSection({ settings: s, canManage, save }: SectionProps
           label="Keep builds for (days)"
           hideLabel
           unit="days"
-          value={numberOf(retention)}
+          value={numberOf(values.retentionDays)}
           onValueChange={(next) => {
-            setRetention(textOf(next))
+            draft.edit({ retentionDays: textOf(next) })
             edited()
           }}
           inputProps={{ onBlur: touch('retentionDays') }}
@@ -200,31 +207,33 @@ export function MergeGateSection({
   save,
   workspaceFlakyBlocksMerge,
 }: SectionProps & { workspaceFlakyBlocksMerge: boolean }) {
-  const [blockMerge, setBlockMerge] = useState(s.blockMergeOnChanges)
-  const [flaky, setFlaky] = useState<FlakyChoice>(choiceOf(s.flakyBlocksMerge))
-  const [autoApprove, setAutoApprove] = useState(s.autoApproveDefaultBranch)
-  const dirty =
-    blockMerge !== s.blockMergeOnChanges ||
-    flaky !== choiceOf(s.flakyBlocksMerge) ||
-    autoApprove !== s.autoApproveDefaultBranch
+  const saved = {
+    blockMerge: s.blockMergeOnChanges,
+    flaky: choiceOf(s.flakyBlocksMerge),
+    autoApprove: s.autoApproveDefaultBranch,
+  }
+  const draft = useDraft(saved)
+  const { blockMerge, flaky, autoApprove } = draft.values
+  const patch = mergeGatePatch(draft.values, saved)
   return (
     <SectionForm
       id="merge-gate"
       title="Merge gate"
       description="What the check on a pull request says while changes wait for review. It only blocks merging if the repository marks it as required."
-      dirty={dirty}
+      dirty={Object.keys(patch).length > 0}
       pending={save.isPending}
       canManage={canManage}
       error={save.error?.message}
       onDiscard={() => {
-        setBlockMerge(s.blockMergeOnChanges)
-        setFlaky(choiceOf(s.flakyBlocksMerge))
-        setAutoApprove(s.autoApproveDefaultBranch)
+        draft.discard()
         save.reset()
       }}
       onSave={() =>
-        save.mutate(mergeGatePatch({ autoApprove, blockMerge, flaky }), {
-          onSuccess: () => toast('Merge gate saved'),
+        save.mutate(patch, {
+          onSuccess: () => {
+            draft.settle(draft.values)
+            toast('Merge gate saved')
+          },
         })
       }
     >
@@ -233,7 +242,7 @@ export function MergeGateSection({
           label="Unreviewed changes block merging"
           description="The check stays pending until someone approves. Off: it passes with a “changes to review” summary."
           checked={blockMerge}
-          onCheckedChange={setBlockMerge}
+          onCheckedChange={(on) => draft.edit({ blockMerge: on })}
           disabled={!canManage}
         />
       </SettingsRow>
@@ -244,7 +253,7 @@ export function MergeGateSection({
           items={flakyChoices(workspaceFlakyBlocksMerge)}
           value={flaky}
           onValueChange={(next) => {
-            if (isFlakyChoice(next)) setFlaky(next)
+            if (isFlakyChoice(next)) draft.edit({ flaky: next })
           }}
           disabled={!canManage}
         />
@@ -254,7 +263,7 @@ export function MergeGateSection({
           label="Approve default-branch builds automatically"
           description="Builds on the default branch become the new baseline without a review. Needs an approved baseline to compare with, so a project's first build is always reviewed."
           checked={autoApprove}
-          onCheckedChange={setAutoApprove}
+          onCheckedChange={(on) => draft.edit({ autoApprove: on })}
           disabled={!canManage}
         />
       </SettingsRow>
@@ -277,10 +286,13 @@ export function HostedSitesSection({
   githubLinked: boolean
   lastResult: Project.SitesFromActionsResult | null
 }) {
-  const [hosting, setHosting] = useState(s.staticHostingEnabled)
-  const [fromActions, setFromActions] = useState(s.sitesFromActions)
-  const [artifact, setArtifact] = useState(s.sitesArtifactName)
-  const [siteName, setSiteName] = useState(s.sitesArtifactSiteName ?? '')
+  const draft = useDraft({
+    hosting: s.staticHostingEnabled,
+    fromActions: s.sitesFromActions,
+    artifact: s.sitesArtifactName,
+    siteName: s.sitesArtifactSiteName ?? '',
+  })
+  const { hosting, fromActions, artifact, siteName } = draft.values
   const patch: Partial<Project.Settings> = {
     ...(hosting !== s.staticHostingEnabled ? { staticHostingEnabled: hosting } : {}),
     ...(fromActions !== s.sitesFromActions ? { sitesFromActions: fromActions } : {}),
@@ -300,15 +312,17 @@ export function HostedSitesSection({
       canManage={canManage}
       error={save.error?.message}
       onDiscard={() => {
-        setHosting(s.staticHostingEnabled)
-        setFromActions(s.sitesFromActions)
-        setArtifact(s.sitesArtifactName)
-        setSiteName(s.sitesArtifactSiteName ?? '')
+        draft.discard()
         save.reset()
       }}
       onSave={() => {
         if (artifactProblem) return
-        save.mutate(patch, { onSuccess: () => toast('Hosted sites saved') })
+        save.mutate(patch, {
+          onSuccess: () => {
+            draft.settle(draft.values)
+            toast('Hosted sites saved')
+          },
+        })
       }}
     >
       <SettingsRow>
@@ -321,7 +335,7 @@ export function HostedSitesSection({
             </>
           }
           checked={hosting}
-          onCheckedChange={setHosting}
+          onCheckedChange={(on) => draft.edit({ hosting: on })}
           disabled={!canManage}
         />
       </SettingsRow>
@@ -342,7 +356,7 @@ export function HostedSitesSection({
                 )
               }
               checked={fromActions}
-              onCheckedChange={setFromActions}
+              onCheckedChange={(on) => draft.edit({ fromActions: on })}
               disabled={!canManage || !githubLinked}
             />
             {fromActions ? (
@@ -355,7 +369,7 @@ export function HostedSitesSection({
                   disabled={!canManage}
                   error={artifactProblem}
                   onChange={(e) => {
-                    setArtifact(e.target.value)
+                    draft.edit({ artifact: e.target.value })
                     if (save.isError) save.reset()
                   }}
                   description={
@@ -373,7 +387,7 @@ export function HostedSitesSection({
                   placeholder="site"
                   disabled={!canManage}
                   onChange={(e) => {
-                    setSiteName(e.target.value)
+                    draft.edit({ siteName: e.target.value })
                     if (save.isError) save.reset()
                   }}
                   description="Which of the project's sites this is, like circi site upload --name."

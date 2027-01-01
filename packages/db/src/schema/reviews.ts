@@ -21,10 +21,15 @@ export const reviews = pgTable(
     source: text('source').$type<ReviewSource>().notNull(),
     /** Why the changes were rejected, when the reviewer said. */
     reason: text('reason'),
+    /** For a `rerun` review of a build with no changes: the review a person made (see `snapshotReviews`). */
+    inheritedFrom: uuid('inherited_from'),
     createdAt: createdAt(),
   },
   (t) => [
     index('reviews_build_idx').on(t.buildId, t.createdAt),
+    index('reviews_inherited_idx')
+      .on(t.inheritedFrom)
+      .where(sql`${t.inheritedFrom} is not null`),
     index('reviews_user_idx').on(t.userId),
     check('reviews_state_check', inList('state', REVIEW_STATES)),
     check('reviews_source_check', inList('source', REVIEW_SOURCES)),
@@ -52,6 +57,12 @@ export const snapshotReviews = pgTable(
     source: text('source').$type<ReviewSource>().notNull(),
     /** Why the snapshot was rejected, when the reviewer said. */
     reason: text('reason'),
+    /**
+     * For a `rerun` decision: the decision (a row of this table) a person made, never another one
+     * that was taken over, so that taking it back reaches every build that relies on it. No foreign
+     * key: one that expired with its build is simply not found.
+     */
+    inheritedFrom: uuid('inherited_from'),
     createdAt: createdAt(),
     supersededAt: timestamp('superseded_at', { withTimezone: true }),
   },
@@ -61,6 +72,9 @@ export const snapshotReviews = pgTable(
       .where(sql`${t.supersededAt} is null`),
     index('snapshot_reviews_build_idx').on(t.buildId, t.createdAt),
     index('snapshot_reviews_user_idx').on(t.userId),
+    index('snapshot_reviews_inherited_idx')
+      .on(t.inheritedFrom)
+      .where(sql`${t.inheritedFrom} is not null`),
     check('snapshot_reviews_decision_check', inList('decision', REVIEW_STATES)),
     check('snapshot_reviews_source_check', inList('source', REVIEW_SOURCES)),
   ],

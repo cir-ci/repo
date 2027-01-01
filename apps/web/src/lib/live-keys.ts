@@ -5,6 +5,28 @@ import { keys } from '#lib/query-keys.ts'
 type Key = readonly unknown[]
 
 /**
+ * Everything that shows a decision or a review request on a build (on any of the project's builds
+ * without a number). The one list for the live event and for the changes made here: they refresh
+ * it themselves, since a proxy may block the live stream.
+ */
+export function reviewChanged(workspace: string, project: string, build?: number): Key[] {
+  return [
+    build === undefined
+      ? keys.projectBuildPages(workspace, project)
+      : keys.build(workspace, project, build),
+    build === undefined
+      ? keys.projectActivity(workspace, project)
+      : keys.activity(workspace, project, build),
+    keys.project(workspace, project),
+    keys.workspaceBuilds(workspace),
+    keys.triage(workspace, project),
+    keys.reviews(),
+    keys.inbox(),
+    keys.sidebar(workspace),
+  ]
+}
+
+/**
  * Which queries an event makes stale: the keys (prefixes) to invalidate. Only the queries on
  * screen refetch; the rest are marked stale and refetch when next shown. A change can reach
  * further than its name says (a decision closes review requests and clears inbox notices; a
@@ -47,18 +69,7 @@ export function liveInvalidations(event: Live.Event): Key[] {
           ]
     case 'review.changed':
       return inProject
-        ? [
-            build === undefined
-              ? keys.projectBuildPages(workspace, project)
-              : keys.build(workspace, project, build),
-            ...(build === undefined ? [] : [keys.activity(workspace, project, build)]),
-            keys.project(workspace, project),
-            keys.workspaceBuilds(workspace),
-            keys.triage(workspace, project),
-            keys.reviews(),
-            keys.inbox(),
-            keys.sidebar(workspace),
-          ]
+        ? reviewChanged(workspace, project, build)
         : [
             ['build'],
             ['project'],

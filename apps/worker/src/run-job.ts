@@ -1,7 +1,8 @@
-import { retryDelayMs } from '@circi/core'
+import { askedWaitMs, isOutage, retryDelayMs } from '@circi/core'
 import type { Job } from '@circi/db'
 import {
   completeJob,
+  deferJob,
   extendJobLease,
   failExpiredJobs,
   failJob,
@@ -39,7 +40,7 @@ function heartbeat(deps: startWorker.Deps, job: Job): { stop(): void } {
 
 /**
  * Runs one claimed job through its handler: completes it, or records the failure (retried with
- * backoff until `maxAttempts`) and logs which of the two happened. The outcome is written only
+ * backoff until `maxAttempts`, longer while what the job needs is down) and logs which of the two happened. The outcome is written only
  * while this claim still holds the job: when the lease was lost (the handler outlived its lock and
  * the job was claimed again) the result is dropped and the newer claim decides.
  */
@@ -70,8 +71,12 @@ export async function runJob(
   const fields = { jobId: job.id, ...handler.fields(job) }
   const beat = heartbeat(deps, job)
   try {
-    const { result, message } = await handler.run(deps, job)
+    const { result, message, deferMs } = await handler.run(deps, job)
     beat.stop()
+    if (deferMs !== undefined) {
+      if (await deferJob(deps.db, job, deferMs)) onRetry?.(deferMs)
+      return
+    }
     if (await completeJob(deps.db, job)) {
       deps.logger.info({ ...fields, ...result }, message ?? handler.done)
     } else {
@@ -80,21 +85,32 @@ export async function runJob(
   } catch (err) {
     beat.stop()
     const message = err instanceof Error ? err.message : String(err)
-    const outcome = await failJob(deps.db, job, message, deps.retryBackoff).catch(
-      () => 'retried' as const,
-    )
+    const minDelayMs = askedWaitMs(err)
+    const outcome = await failJob(deps.db, job, message, deps.retryBackoff, {
+      outage: handler.outlastsOutages === true && isOutage(err),
+      minDelayMs,
+    }).catch(() => 'retried' as const)
     if (outcome === 'lost') {
       deps.logger.warn({ ...fields, err: message }, 'a job whose lease was lost failed; ignored')
       return
     }
     const willRetry = outcome === 'retried'
-    if (willRetry) onRetry?.(retryDelayMs(job.attempts, deps.retryBackoff))
+    if (willRetry) {
+      onRetry?.(Math.max(minDelayMs, retryDelayMs(job.attempts, deps.retryBackoff)))
+    }
     deps.logger[willRetry ? 'warn' : 'error'](
       { ...fields, attempt: job.attempts, err: message },
       willRetry ? handler.retry : handler.failed,
     )
-    if (!willRetry) await handler.onGiveUp?.(deps, job, message)
+    if (!willRetry) await giveUp(deps, job, message)
   }
+}
+
+/** Runs a job's give-up step; a failure of it is logged (the sweeps pick up what it left undone). */
+async function giveUp(deps: startWorker.Deps, job: Job, message: string): Promise<void> {
+  await HANDLERS[job.queue]?.onGiveUp?.(deps, job, message).catch((err: unknown) => {
+    deps.logger.error({ err, jobId: job.id, queue: job.queue }, 'the give-up of a job failed')
+  })
 }
 
 /**
@@ -110,9 +126,7 @@ export async function giveUpExpiredJobs(deps: startWorker.Deps): Promise<number>
       'a job kept losing its worker and was failed',
     )
     // oxlint-disable-next-line no-await-in-loop -- a few jobs at most, one after another
-    await HANDLERS[job.queue]?.onGiveUp?.(deps, job, message).catch((err: unknown) => {
-      deps.logger.error({ err, jobId: job.id }, 'the give-up of an expired job failed')
-    })
+    await giveUp(deps, job, message)
   }
   return expired.length
 }

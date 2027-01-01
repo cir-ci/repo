@@ -1,7 +1,9 @@
+import { isMergeQueueBranch } from '@circi/core'
 import { openSecret } from '@circi/core/node'
-import { type Database, type Job, withAdvisoryLock } from '@circi/db'
+import { type Database, type Job, tryAdvisoryLock } from '@circi/db'
 import { sitesForCommit } from '@circi/db/queries'
 import {
+  buildStateKey,
   buildsForPrSummary,
   getCheckRunId,
   getGitTarget,
@@ -56,13 +58,18 @@ export namespace notifyGit {
     kindLabel(kind: string): string
   }
 
-  export type Result = { status: 'skipped'; reason: string } | { status: 'notified' }
+  export type Result =
+    | { status: 'skipped'; reason: string }
+    | { status: 'notified' }
+    /** Another job of the project is reporting right now: run this one again in a moment. */
+    | { status: 'busy' }
 }
 
 /**
  * Reads the build's *current* state (not the state when the job was queued) and writes it as a
  * check run, plus the pull request's summary comment. Throws on GitHub errors, so the queue
- * retries; running it twice just writes the same thing again.
+ * retries; running it twice just writes the same thing again. The ids of the check and the comment are
+ * stored the moment the host returns them, so a retry after a later step failed updates the same ones.
  */
 export async function notifyGit(deps: notifyGit.Deps, job: Job): Promise<notifyGit.Result> {
   const buildId = typeof job.payload.buildId === 'string' ? job.payload.buildId : undefined
@@ -78,27 +85,35 @@ export async function notifyGit(deps: notifyGit.Deps, job: Job): Promise<notifyG
 
   // Jobs for one project run one at a time (lanes and worker processes both): two at once would
   // each create the build's check run and the pull request's comment, because neither has seen
-  // the other's id yet. State is read inside the lock, so a job that waited writes the latest.
+  // the other's id yet. State is read inside the lock, so a job that waited writes the latest. The
+  // lock is on a connection of its own, with no transaction open across the host's answers, and a job
+  // that can't have it is put back instead of holding a lane.
   try {
-    return await withAdvisoryLock(deps.db, `git-notify:${first.build.projectId}`, async (db) => {
-      const target = await getGitTarget(db, buildId, kinds)
-      if (!target) return { status: 'skipped', reason: 'project is not linked to a repository' }
-      let credentials: string | undefined
-      if (target.encryptedCredentials !== null) {
-        credentials = deps.authSecret
-          ? openSecret(deps.authSecret, target.encryptedCredentials)
-          : undefined
-        if (credentials === undefined) {
-          return { status: 'skipped', reason: `${target.kind} credentials can't be opened` }
+    const { db } = deps
+    const locked = await tryAdvisoryLock(
+      db,
+      `git-notify:${first.build.projectId}`,
+      async (): Promise<notifyGit.Result> => {
+        const target = await getGitTarget(db, buildId, kinds)
+        if (!target) return { status: 'skipped', reason: 'project is not linked to a repository' }
+        let credentials: string | undefined
+        if (target.encryptedCredentials !== null) {
+          credentials = deps.authSecret
+            ? openSecret(deps.authSecret, target.encryptedCredentials)
+            : undefined
+          if (credentials === undefined) {
+            return { status: 'skipped', reason: `${target.kind} credentials can't be opened` }
+          }
         }
-      }
-      const result = await notifyLocked({ ...deps, db, provider, credentials }, target)
-      // GitHub accepted the calls again (the App was reinstalled): drop the warning.
-      if (target.connectionNeedsAttention) {
-        await clearInstallationNeedsAttention(db, target.kind, target.installationId)
-      }
-      return result
-    })
+        const result = await notifyLocked({ ...deps, provider, credentials }, target)
+        // GitHub accepted the calls again (the App was reinstalled): drop the warning.
+        if (target.connectionNeedsAttention) {
+          await clearInstallationNeedsAttention(db, target.kind, target.installationId)
+        }
+        return result
+      },
+    )
+    return locked.ran ? locked.value : { status: 'busy' }
   } catch (err) {
     const reason = definition.needsAttention(err)
     if (!reason) throw err
@@ -169,7 +184,12 @@ async function notifyLocked(
   const { flakyBlocksMerge } = await gateInputs(deps.db, target.build)
   await setCheck(deps, target, mine, flakyBlocksMerge)
 
-  if (target.build.prNumber !== null && target.commentsEnabled) {
+  // The comment is about the pull request's own commit, so a merge queue's build has only its check.
+  if (
+    target.build.prNumber !== null &&
+    target.commentsEnabled &&
+    !isMergeQueueBranch(target.build.branch)
+  ) {
     const builds = await buildsForPrSummary(deps.db, target.build.projectId, target.build.prNumber)
     const body = prCommentBody(await Promise.all(builds.map(reported)), {
       sites: await hostedSites(deps, target, builds[0]?.commitSha),
@@ -211,7 +231,7 @@ async function setCheck(
     },
     deps.credentials,
   )
-  if (id && id !== existingId) await setCheckRunId(deps.db, target.build.id, id)
+  if (id) await setCheckRunId(deps.db, target.build.id, id, buildStateKey(target.build))
 }
 
 /**

@@ -117,8 +117,12 @@ export function readStoryContext() {
 }
 /* oxlint-enable no-underscore-dangle */
 
-/** Fonts, images and two frames: the page has stopped changing for reasons of its own. */
+/**
+ * Fonts, images and two frames: the page has stopped changing for reasons of its own. Lazy images
+ * load now: the screenshot is of the whole component, and one below the viewport would never load.
+ */
 export async function settle() {
+  for (const image of document.images) image.loading = 'eager'
   await document.fonts.ready
   await Promise.all(Array.from(document.images, (image) => image.decode().catch(() => undefined)))
   await new Promise((done) =>

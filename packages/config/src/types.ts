@@ -145,6 +145,8 @@ export interface Config {
   passwordLogin: boolean
   /** Webhooks may point at private/loopback addresses (`WEBHOOK_ALLOW_PRIVATE_ADDRESSES`). */
   webhookAllowPrivate: boolean
+  /** Hosts on private networks the server may call although the others stay refused (`WEBHOOK_ALLOWED_PRIVATE_HOSTS`). */
+  allowedPrivateHosts: string[]
   /** Waits between attempts of a failed job: `baseMs` doubling each time, never above `maxMs`. */
   jobRetry: { baseMs: number; maxMs: number }
   /** The most live streams one server process keeps open (`LIVE_MAX_STREAMS`). */

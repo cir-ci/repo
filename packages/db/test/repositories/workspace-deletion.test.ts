@@ -27,6 +27,7 @@ const jobFor = (notificationId: string): Job => ({
   runAt: new Date(),
   attempts: 0,
   maxAttempts: 5,
+  deferrals: 0,
   lockedUntil: null,
   lastError: null,
   createdAt: new Date(),

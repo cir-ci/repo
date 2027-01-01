@@ -506,13 +506,22 @@ export function useSaveInstanceConfig() {
   return useMutation({
     meta: { what: 'save' },
     mutationFn: (requests: SaveRequest[]) =>
-      requests.reduce<Promise<unknown>>(
+      requests.reduce<Promise<InstanceAdmin.Config | undefined>>(
         (done, r) =>
           done.then(() => send<InstanceAdmin.Config>(r.method, instancePath(...r.path), r.body)),
-        Promise.resolve(),
+        Promise.resolve(undefined),
       ),
     // Here, not at the call: saving makes the page read the settings again and the form can remount.
-    onSuccess: () => toast('Instance settings saved'),
+    onSuccess: (config) => {
+      // Each answer is the whole configuration: the form shows it even if the refetch fails.
+      if (config) {
+        queryClient.setQueryData<InstanceAdmin.Settings>(
+          keys.instanceSettings(),
+          (page) => page && { ...page, config },
+        )
+      }
+      toast('Instance settings saved')
+    },
     onSettled: () => queryClient.invalidateQueries({ queryKey: keys.instanceSettings() }),
   })
 }

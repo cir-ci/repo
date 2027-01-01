@@ -78,6 +78,23 @@ async function fullClone(branch: string): Promise<string> {
   return dir
 }
 
+/** The merge of `feature` into main at m3, as GitHub makes `refs/pull/N/merge`: base first. */
+async function mergeCheckout(...depth: string[]) {
+  const ref = 'refs/pull/1/merge'
+  const tree = await git(remote, 'rev-parse', `${c.m3}^{tree}`)
+  const parents = ['-p', c.m3 ?? '', '-p', c.f2 ?? '']
+  const sha = await git(remote, 'commit-tree', tree, ...parents, '-m', 'Merge f2 into m3')
+  await git(remote, 'update-ref', ref, sha)
+  n += 1
+  const dir = join(root, `merge-${n}`)
+  await exec('git', ['init', '-q', dir], { env })
+  await git(dir, 'remote', 'add', 'origin', `file://${remote}`)
+  await git(dir, 'fetch', '-q', '--no-tags', ...depth, 'origin', `+${ref}:${ref}`)
+  await git(dir, 'checkout', '-q', ref)
+  return { dir, sha }
+}
+const pr = () => ({ headSha: c.f2 ?? '', baseBranch: 'main', isBaseBranchBuild: false })
+
 describe('collectAncestry in a full clone', () => {
   it('finds the fork point without turning the clone shallow', async () => {
     const dir = await fullClone('feature')
@@ -129,28 +146,27 @@ describe('collectAncestry', () => {
     expect(res).toEqual({ status: 'ok', mergeBaseSha: c.m2, ancestorShas: [c.m2, c.m1] })
   })
 
-  it('uses the PR head, not a synthetic merge commit checked out as HEAD', async () => {
-    // GitHub checks out refs/pull/N/merge: main merged into the PR. Computing the merge-base from
-    // that commit would give the tip of main (m4) and diff the PR against unrelated changes.
-    const dir = await shallowClone('feature')
-    await git(
-      dir,
-      'fetch',
-      '-q',
-      '--unshallow',
-      'origin',
-      '+refs/heads/main:refs/remotes/origin/main',
-    )
-    await git(dir, 'merge', '-q', '--no-edit', 'origin/main')
-    const head = await git(dir, 'rev-parse', 'HEAD')
-    expect(head).not.toBe(c.f2)
-
-    const res = await collectAncestry(gitRunner(dir), {
-      headSha: c.f2 ?? '',
-      baseBranch: 'main',
-      isBaseBranchBuild: false,
+  describe("with the PR merged into today's base checked out", () => {
+    it.each([
+      ['a depth-1 checkout', ['--depth=1']],
+      ['a full checkout', []],
+    ])('compares with the base it was merged into: %s', async (_name, depth) => {
+      // m3 landed on main after the PR forked at m2: it is in the screenshots, so it is no change
+      // of this PR. m4 landed after the merge was made, so it isn't in them.
+      const { dir } = await mergeCheckout(...depth)
+      const res = await collectAncestry(gitRunner(dir), pr())
+      expect(res).toEqual({ status: 'ok', mergeBaseSha: c.m3, ancestorShas: [c.m3, c.m2, c.m1] })
     })
-    expect(res.mergeBaseSha).toBe(c.m2)
+
+    it('believes the CI when the head is no parent of the merge (squashed first)', async () => {
+      const dir = await fullClone('main')
+      await git(dir, 'checkout', '-q', '--detach', c.m3 ?? '')
+      const sha = await commit(dir, 'f1 and f2, squashed onto m3')
+      const res = await collectAncestry(gitRunner(dir), { ...pr(), mergeResultSha: sha })
+      expect(res.mergeBaseSha).toBe(c.m3)
+      // Without the CI's word another commit in the checkout means nothing.
+      expect((await collectAncestry(gitRunner(dir), pr())).mergeBaseSha).toBe(c.m2)
+    })
   })
 
   it('fetches the head commit by SHA when the checkout does not contain it', async () => {
@@ -215,6 +231,43 @@ describe('collectAncestry', () => {
       isBaseBranchBuild: false,
     })
     expect(res).toMatchObject({ status: 'missing', warning: 'Not inside a git repository' })
+  })
+})
+
+describe('when git refuses', () => {
+  it("reads a checkout that belongs to another user, as a container job's does", async () => {
+    const dir = await fullClone('feature')
+    // Git's own switch for its tests: every folder counts as someone else's.
+    process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = '1'
+    try {
+      // The clone's remote is a folder too, which git refuses on its own account: no fetch.
+      const local = { headSha: c.f2 ?? '', isBaseBranchBuild: true, baseBranch: 'x', fetch: false }
+      const res = await collectAncestry(gitRunner(dir), local)
+      expect(res).toEqual({ status: 'ok', mergeBaseSha: c.f2, ancestorShas: [c.f1, c.m2, c.m1] })
+    } finally {
+      delete process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER
+    }
+  })
+
+  it("says why in git's words, without the credentials of the remote", async () => {
+    const dir = await fullClone('feature')
+    await git(dir, 'remote', 'set-url', 'origin', 'nope://user:secret@host.invalid/app.git')
+    const res = await collectAncestry(gitRunner(dir), {
+      headSha: c.f2 ?? '',
+      baseBranch: 'main',
+      isBaseBranchBuild: false,
+    })
+    expect(res.warning).toMatch(/^Base branch "main" is not available from origin \(git: .*nope/)
+    expect(res.warning).not.toContain('secret')
+  })
+
+  it('says what is wrong with a repository it cannot read, not that there is none', async () => {
+    const dir = join(root, 'broken')
+    await exec('git', ['init', '-q', dir], { env })
+    await git(dir, 'config', 'core.repositoryformatversion', '99')
+    const options = { headSha: 'abc1234', baseBranch: 'main', isBaseBranchBuild: false }
+    const res = await collectAncestry(gitRunner(dir), options)
+    expect(res.warning).toMatch(/^Couldn't read the git repository \(git: .*version/)
   })
 })
 

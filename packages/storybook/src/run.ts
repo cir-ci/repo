@@ -1,9 +1,18 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { mkdir, readdir, readFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { dirname, join, resolve } from 'node:path'
 
-import { errorLine, mapLimit, UsageError, uploadCaptures, uploadSiteAfter } from '@circi/cli'
+import {
+  cleanCaptures,
+  errorLine,
+  mapLimit,
+  missingShardNotice,
+  UsageError,
+  uploadCaptures,
+  uploadSiteAfter,
+} from '@circi/cli'
 
 import { captureStory, launch, StoryError } from './capture.ts'
 import { loadAddonOptions, type Resolved, resolveOptions } from './config.ts'
@@ -69,7 +78,7 @@ export async function uploadStorybook(
   const mine = shardStories(wanted, options.shard)
   // A shard with no stories still reports in, empty (more shards than stories, or every story
   // skipped): the build waits for every shard.
-  if (options.clean) await rm(options.outDir, { recursive: true, force: true })
+  if (options.clean) cleanCaptures(options.outDir)
   await mkdir(options.outDir, { recursive: true })
 
   const { screenshots, skipped, failures } = mine.length
@@ -92,6 +101,7 @@ export async function uploadStorybook(
     log(
       `[circi] ${failures.length} ${failures.length === 1 ? 'story' : 'stories'} failed, so nothing was uploaded: a partial build would show them as removed. Fix them, or exclude them.`,
     )
+    if (options.shard) log(missingShardNotice(options.shard))
     return { ...result, exitCode: 2 }
   }
   if (screenshots === 0 && !options.shard) {
@@ -231,6 +241,23 @@ async function readStories(options: Resolved): Promise<Story[]> {
   }
 }
 
+/**
+ * The script behind the project's own `storybook` command, to run with this Node: on Windows the
+ * command is a `.cmd` file, which Node refuses to start without a shell. Undefined when the package
+ * can't be found from `root`; `npx` then looks for the command itself.
+ */
+async function storybookBin(root: string): Promise<string | undefined> {
+  try {
+    const manifest = createRequire(join(root, 'package.json')).resolve('storybook/package.json')
+    const { bin }: { bin?: unknown } = JSON.parse(await readFile(manifest, 'utf8'))
+    const script: unknown =
+      typeof bin === 'object' && bin !== null ? Reflect.get(bin, 'storybook') : bin
+    return typeof script === 'string' ? join(dirname(manifest), script) : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Runs the project's own `storybook build` into the folder the screenshots are taken from. */
 export async function buildStorybook(
   options: Pick<Resolved, 'root' | 'staticDir'>,
@@ -239,10 +266,17 @@ export async function buildStorybook(
   spawnImpl: (command: string, args: string[], opts: object) => ChildProcess = spawn,
 ): Promise<void> {
   log(`[circi] storybook build → ${options.staticDir}`)
-  const args = ['--no-install', 'storybook', 'build', '--output-dir', options.staticDir]
+  const bin = await storybookBin(options.root)
+  const [command, ...args] = bin ? [process.execPath, bin] : ['npx', '--no-install', 'storybook']
+  if (!bin && process.platform === 'win32') {
+    throw new UsageError(
+      `The storybook package isn't installed in ${options.root}: install it, or build first and run without --build`,
+    )
+  }
+  args.push('build', '--output-dir', options.staticDir)
   if (configDir) args.push('--config-dir', configDir)
   const code = await new Promise<number | null>((done, fail) => {
-    const child = spawnImpl(process.platform === 'win32' ? 'npx.cmd' : 'npx', args, {
+    const child = spawnImpl(command ?? 'npx', args, {
       cwd: options.root,
       stdio: ['ignore', 'inherit', 'inherit'],
     })

@@ -51,7 +51,7 @@
     "@circi/ui#test:visual": {
       "dependsOn": ["@circi/vitest#build"],
       "cache": false,
-      "passThroughEnv": ["CIRCI_*"]
+      "passThroughEnv": ["CIRCI_*", "PLAYWRIGHT_BROWSERS_PATH"]
     },
     "//#format:check": {
       "inputs": [

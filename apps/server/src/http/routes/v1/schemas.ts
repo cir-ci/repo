@@ -26,6 +26,8 @@ export const createBuildBody = z.object({
   commitSha,
   branch: z.string().max(255).nullish(),
   prNumber: z.number().int().positive().nullish(),
+  /** The pull request comes from a fork: its branch is not one of the project's. */
+  fromFork: z.boolean().optional(),
   baseBranch: z.string().max(255).nullish(),
   mergeBaseSha: commitSha.nullish(),
   ancestorShas: z.array(commitSha).max(MAX_ANCESTORS).optional(),

@@ -58,6 +58,60 @@ async function run(options: Partial<upload.Options> = {}, server: FakeCirciOptio
   })
 }
 
+/** The client's `fetch`, with the server answering every finalize with a conflict. */
+function refusingFinalize(error: string): typeof fetch {
+  return async (input, init) =>
+    typeof input === 'string' && input.endsWith('/finalize')
+      ? Response.json({ error }, { status: 409 })
+      : fetch(input, init)
+}
+
+/** The server with this shard in and the other one arriving after `polls` status calls. */
+function secondShardAfter(polls: number): typeof fetch {
+  let polled = 0
+  return async (input, init) => {
+    const url = typeof input === 'string' ? input : ''
+    const answer = await fetch(input, init)
+    if (url.endsWith('/finalize')) {
+      const body = Object(await answer.json())
+      return Response.json({ ...body, complete: false, shardsReceived: 1, shardsTotal: 2 })
+    }
+    if (!url.endsWith('/status')) return answer
+    polled += 1
+    const body = Object(await answer.json())
+    const waiting = polled <= polls
+    return Response.json({
+      ...body,
+      build: { ...body.build, status: waiting ? 'uploading' : 'complete' },
+      outcome: waiting ? { state: 'pending', summary: '' } : body.outcome,
+    })
+  }
+}
+
+/** Storage that takes only the links of the `valid`-th answer to a create, and later ones. */
+function expiring(valid: number): typeof fetch {
+  let creates = 0
+  return async (input, init) => {
+    const url = typeof input === 'string' ? input : ''
+    if (url.includes('/files/')) {
+      const generation = Number(new URL(url).searchParams.get('link'))
+      if (generation < valid) return new Response('Request has expired', { status: 403 })
+    }
+    const answer = await fetch(input, init)
+    if (!url.endsWith('/v1/builds')) return answer
+    creates += 1
+    const body = Object(await answer.json())
+    const uploads = body.uploads.map((u: { url: string }) => ({
+      ...u,
+      url: `${u.url}?link=${creates}`,
+    }))
+    return Response.json({ ...body, uploads })
+  }
+}
+
+const creations = (server: FakeCirci) =>
+  server.to('/v1/builds').filter((r) => r.path === '/v1/builds')
+
 describe('upload', () => {
   it('sends the CI actor as the author, and --author replaces it', async () => {
     await run({ env: { ...env, GITLAB_USER_LOGIN: 'ann', GITLAB_USER_ID: '12' } })
@@ -95,6 +149,35 @@ describe('upload', () => {
     expect(fake.to('/v1/builds/b1/finalize')).toHaveLength(2)
   })
 
+  it("says when a pull request comes from a fork, and nothing when it doesn't or can't tell", async () => {
+    const pr = { ...env, CI_MERGE_REQUEST_IID: '3', CI_MERGE_REQUEST_PROJECT_ID: '1' }
+    await run({ env: { ...pr, CI_MERGE_REQUEST_SOURCE_PROJECT_ID: '2' } })
+    expect(fake.json('POST', '/v1/builds')).toMatchObject({ prNumber: 3, fromFork: true })
+    await run({ env: { ...pr, CI_MERGE_REQUEST_SOURCE_PROJECT_ID: '1' } })
+    expect(fake.json('POST', '/v1/builds')).not.toHaveProperty('fromFork')
+    await run({ env: pr })
+    expect(fake.json('POST', '/v1/builds')).not.toHaveProperty('fromFork')
+  })
+
+  describe('when storage refuses links that expired', () => {
+    it('asks the same build for new ones and goes on', async () => {
+      const result = await run({ fetchImpl: expiring(2) })
+      expect(result.exitCode).toBe(0)
+      expect(fake.uploads()).toHaveLength(1)
+      const [first, second] = creations(fake)
+      expect(creations(fake)).toHaveLength(2)
+      expect(second?.headers['idempotency-key']).toBe(first?.headers['idempotency-key'])
+      expect(second?.body).toEqual(first?.body)
+    })
+
+    it('gives up when the new ones are refused too: no permission is no expiry', async () => {
+      await expect(run({ fetchImpl: expiring(Infinity) })).rejects.toThrow(
+        /403 Request has expired/,
+      )
+      expect(creations(fake)).toHaveLength(2)
+    })
+  })
+
   it("sends a shard with the run's nonce", async () => {
     await run({ shard: { index: 1, total: 3 } })
     expect(fake.json(fake.to('/v1/builds')[0]!)).toMatchObject({
@@ -102,6 +185,17 @@ describe('upload', () => {
     })
     expect(fake.json(fake.to('/v1/builds/b1/finalize')[0]!)).toMatchObject({ shardIndex: '1' })
     expect(lines.join('\n')).toContain('shard 2 of 3 uploaded')
+  })
+
+  it("says what to do when a retried shard's screenshots differ from those of the finished build", async () => {
+    const shard = { index: 1, total: 3 }
+    const closed = "Build #7 is already complete; it can't take more screenshots"
+    await expect(run({ shard, fetchImpl: refusingFinalize(closed) })).rejects.toThrow(
+      /Build #7 already has every shard's screenshots.*start a new pipeline/,
+    )
+    // Another conflict keeps the server's words.
+    const other = 'Another shard already uploaded this name'
+    await expect(run({ shard, fetchImpl: refusingFinalize(other) })).rejects.toThrow(other)
   })
 
   it('refuses a malformed shard before sending anything', async () => {
@@ -161,9 +255,9 @@ describe('upload', () => {
       { retryDelayMs: 1 },
       { failFirst: [{ match: 'POST /v1/builds', status: 500, times: 1 }] },
     )
-    const creations = fake.to('/v1/builds').filter((r) => r.path === '/v1/builds')
-    expect(creations).toHaveLength(2)
-    expect(creations[0]?.headers['idempotency-key']).toBe(creations[1]?.headers['idempotency-key'])
+    const sent = creations(fake)
+    expect(sent).toHaveLength(2)
+    expect(sent[0]?.headers['idempotency-key']).toBe(sent[1]?.headers['idempotency-key'])
   })
 
   it('resends the creation of a parallel build, which joins the same build', async () => {
@@ -226,6 +320,32 @@ describe('upload', () => {
       expect(fake.to('/v1/builds/b1/status')[0]?.path).toContain('gate=exit-code')
       expect(lines.join('\n')).toContain('Review the changes at')
       expect(lines.join('\n')).toContain('https://gitlab.test/job/1')
+    })
+
+    it('says to re-run every shard where a re-run starts a new build', async () => {
+      const shard = { index: 0, total: 2 }
+      const options = { wait: true, gate: 'exit-code', shard } as const
+      const github = {
+        GITHUB_ACTIONS: 'true',
+        GITHUB_SHA: 'f'.repeat(40),
+        GITHUB_RUN_ID: '9',
+        GITHUB_RUN_ATTEMPT: '1',
+      }
+      await run({ ...options, env: github }, { outcomes: ['fail'] })
+      expect(lines.join('\n')).toContain(
+        'After approving, to unblock the merge, re-run every shard, not only the failed ones',
+      )
+      expect(lines.join('\n')).not.toContain('re-run this job')
+
+      lines.length = 0
+      await run({ ...options, env: github }, { buildStatus: 'error', outcomes: ['fail'] })
+      expect(lines.join('\n')).toContain('To try again, re-run every shard')
+
+      // A retried GitLab job keeps its pipeline, and so its build.
+      lines.length = 0
+      const gitlab = { ...env, CIRCI_PARALLEL_NONCE: undefined, CI_PIPELINE_ID: '3' }
+      await run({ ...options, env: gitlab }, { outcomes: ['fail'] })
+      expect(lines.join('\n')).toContain('After approving, re-run this job')
     })
 
     it("exits 0 on changes when the git host's check is the gate", async () => {
@@ -295,6 +415,36 @@ describe('upload', () => {
       )
       expect(result.exitCode).toBe(0)
       expect(lines.join('\n')).toContain('still waiting')
+    })
+
+    describe('of a build whose other shards are still to come', () => {
+      const shard = { index: 0, total: 2 }
+
+      it('counts the timeout from when they are all in', async () => {
+        const result = await run({
+          wait: true,
+          shard,
+          pollIntervalMs: 10,
+          waitTimeoutMs: 25,
+          shardsTimeoutMs: 10_000,
+          fetchImpl: secondShardAfter(8),
+        })
+        expect(result.exitCode).toBe(0)
+        expect(lines.join('\n')).toContain('Waiting for the other shards (1 of 2 are in)')
+      })
+
+      it('gives up on one that never comes, and says that is why', async () => {
+        const result = await run({
+          wait: true,
+          shard,
+          pollIntervalMs: 5,
+          waitTimeoutMs: 5,
+          shardsTimeoutMs: 40,
+          fetchImpl: secondShardAfter(Infinity),
+        })
+        expect(result.exitCode).toBe(2)
+        expect(lines.join('\n')).toContain('timed out waiting for the other shards of build #7')
+      })
     })
 
     it('exits 2 when the result never arrives in time', async () => {

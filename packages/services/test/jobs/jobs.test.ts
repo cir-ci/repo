@@ -1,3 +1,6 @@
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+
 import { type Job } from '@circi/db'
 import { listWebhookDeliveries } from '@circi/db/queries'
 import { QUEUES } from '@circi/db/queue'
@@ -24,6 +27,7 @@ const jobOf = (queue: string, payload: Job['payload']): Job => ({
   status: 'running',
   attempts: 1,
   maxAttempts: 5,
+  deferrals: 0,
   runAt: new Date(),
   lockedUntil: null,
   lastError: null,
@@ -58,6 +62,28 @@ describe('deliverWebhook (service)', () => {
     expect(
       (await listWebhookDeliveries(t.db, [hook.id])).get(hook.id)?.length ?? 0,
     ).toBeGreaterThan(0)
+  })
+
+  it("takes the receiver's status without waiting for the rest of its answer", async () => {
+    const receiver = createServer((_req, res) => {
+      res.writeHead(200).write('still working')
+    })
+    receiver.listen(0, '127.0.0.1')
+    await once(receiver, 'listening')
+    const address = receiver.address()
+    const port = typeof address === 'object' && address ? address.port : 0
+    const { project } = await seedProject(t.db)
+    const hook = await seedWebhook(t.db, project.id, { url: `http://127.0.0.1:${port}/` })
+    try {
+      const result = await deliverWebhook(
+        { db: t.db, allowPrivate: true, timeoutMs: 2000 },
+        jobOf(QUEUES.webhook, payload(hook.id)),
+      )
+      expect(result).toEqual({ status: 'delivered', code: 200 })
+    } finally {
+      receiver.closeAllConnections()
+      receiver.close()
+    }
   })
 
   it('refuses a receiver that resolves to a private address', async () => {

@@ -13,6 +13,8 @@ import { type IntegrationDefinition, IntegrationConflictError } from '@circi/int
 
 import { flagIntegrationAttention } from '#src/notifications/system-notices.ts'
 
+import { assertMayConnect } from './may-connect.ts'
+
 /**
  * What a workspace's owners and admins do to its integrations: connect one, remove one, remove a
  * project's link, and flag one when its provider stops accepting it.
@@ -23,6 +25,8 @@ export namespace connectIntegration {
     workspaceId: string
     /** Who connects it (recorded as the creator of a new connection). */
     userId: string
+    /** Whether they are an instance admin, in a session that may use that. */
+    instanceAdmin: boolean
     definition: IntegrationDefinition
     /** What the definition's `connect` (or OAuth `exchange`) returned, after checking with the provider. */
     connected: IntegrationDefinition.ConnectResult
@@ -46,6 +50,14 @@ export async function connectIntegration(
   const { definition, connected, ctx, workspaceId } = input
   const kind = definition.id
   const sealed = connected.credentials ? sealSecret(ctx.authSecret, connected.credentials) : null
+  // Asks the provider, so before the transaction.
+  await assertMayConnect(db, {
+    workspaceId,
+    definition,
+    externalId: connected.externalId,
+    by: { userId: input.userId, instanceAdmin: input.instanceAdmin },
+    ctx,
+  })
   return db.transaction(async (tx) => {
     if (
       definition.exclusive?.account &&

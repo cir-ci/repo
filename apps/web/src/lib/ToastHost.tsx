@@ -1,11 +1,17 @@
 import { ToastProvider, ToastViewport } from '@circi/ui'
 
-import { toastManager } from '#lib/stores/toast-store.ts'
+import { toastManager, useToastStore } from '#lib/stores/toast-store.ts'
 
 /** The one place toasts are drawn, at the foot of the page; mounted once around the app. */
 export function ToastHost() {
+  // Three at a time, or as many as it takes: Undo is only there while its toast is, so quick
+  // changes in a row never hide one that still has it.
+  const limit = useToastStore((s) => {
+    const oldest = s.toasts.findIndex((t) => t.undoable)
+    return oldest < 0 ? 3 : Math.max(3, s.toasts.length - oldest)
+  })
   return (
-    <ToastProvider manager={toastManager}>
+    <ToastProvider manager={toastManager} limit={limit}>
       <ToastViewport />
     </ToastProvider>
   )

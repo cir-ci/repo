@@ -388,3 +388,32 @@ describe('single sign-on providers', () => {
     expect(fake.of('DELETE')).toHaveLength(1)
   })
 })
+
+describe('a change someone else saves while the page is open', () => {
+  it('leaves what is typed, and saves only that', async () => {
+    const fake = fakeApi({
+      'GET /api/instance/settings': { body: settingsFixture() },
+      'PUT /api/instance/config/limits': { body: configFixture() },
+      ...GITHUB,
+    })
+    const { queryClient } = await show()
+    const retention = page.getByLabelText('New projects keep builds for')
+    await retention.fill('45')
+    const config = configFixture()
+    fake.set('GET /api/instance/settings', {
+      body: settingsFixture({
+        config: {
+          ...config,
+          signIn: { ...config.signIn, password: { ...config.signIn.password, value: false } },
+        },
+      }),
+    })
+    await queryClient.invalidateQueries()
+    await expect.element(page.getByRole('checkbox', { name: 'Password' })).not.toBeChecked()
+    await expect.element(retention).toHaveValue('45')
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect
+      .poll(() => fake.of('PUT').map((c) => [c.path, c.body]))
+      .toEqual([['/api/instance/config/limits', { defaultProjectRetentionDays: 45 }]])
+  })
+})

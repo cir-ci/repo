@@ -48,7 +48,7 @@ All of them are optional. In `circi({ … })` they are `circi.Options`; `circi-s
 | `dir`                                                                   | `--dir`                                       | Where captures are written, under `root`. Default `.circi/screenshots`; they go to its `storybook` folder, apart from `@circi/vitest`'s. |
 | `clean`                                                                 | `--clean`                                     | Empty that folder first.                                                                                                                 |
 | `root`                                                                  | `--root`                                      | Project root. Default: the working directory.                                                                                            |
-| `wait`                                                                  | `--wait`                                      | Wait for the result; exit 1 when changes need review.                                                                                    |
+| `wait`                                                                  | `--wait`                                      | Wait for the result; exit 1 when changes need review, 2 when there is no result: the upload failed, or CI has no token (a fork's pull request, Dependabot and runs inside a GitHub fork are skipped).                                                                                    |
 | `strict`                                                                | `--strict`                                    | Exit 2 if the upload fails.                                                                                                              |
 | `shard`                                                                 | `--shard 2/4`, `--nonce`                      | Screenshot and upload every 4th story from the 2nd, as one shard of a parallel build.                                                    |
 | `staticDir`, `build`                                                    | the `<dir>` argument, `--build`               | The built Storybook (default `storybook-static`), and whether to run `storybook build` into it first.                                    |
@@ -83,7 +83,7 @@ export const Open = {
 
 ## Exit codes
 
-0 done (with `--wait`: the build passed); 1 with `--wait`, changes need review and this job is the gate; 2 a story failed, bad flags or setup, or the upload failed with `--strict`.
+0 done (with `--wait`: the build passed); 1 with `--wait`, changes need review and this job is the gate; 2 a story failed, bad flags or setup, or the upload failed with `--strict` or `--wait`.
 
 ## Notes
 

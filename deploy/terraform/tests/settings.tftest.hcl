@@ -262,7 +262,7 @@ run "every_setting_reaches_the_server_under_its_name" {
       retry_base_seconds     = 3
       retry_max_seconds      = 301
     }
-    webhooks = { timeout_seconds = 12, allow_private_addresses = true }
+    webhooks = { timeout_seconds = 12, allow_private_addresses = true, allowed_private_hosts = "gitlab.corp.example" }
     tuning = {
       database_pool_max = 21
       diff_engine       = "js-workers"
@@ -320,6 +320,7 @@ run "every_setting_reaches_the_server_under_its_name" {
       "JOB_RETRY_MAX_SECONDS=301",
       "WEBHOOK_TIMEOUT_SECONDS=12",
       "WEBHOOK_ALLOW_PRIVATE_ADDRESSES=true",
+      "WEBHOOK_ALLOWED_PRIVATE_HOSTS=gitlab.corp.example",
       "LIVE_MAX_STREAMS=2001",
       "CIRCI_DIFF_ENGINE=js-workers",
       "CIRCI_DIFF_THREADS=3",

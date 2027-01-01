@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { HttpError } from '#lib/http.ts'
 import { useToastStore } from '#lib/stores/toast-store.ts'
@@ -19,6 +19,14 @@ describe('failureMessage', () => {
   it('gives no reason for a failure of ours or of the network', () => {
     expect(failureMessage('save', new HttpError(500, 'HTTP 500'))).toBe("Couldn't save")
     expect(failureMessage('save', new TypeError('Failed to fetch'))).toBe("Couldn't save")
+  })
+
+  it('says when being offline is why', () => {
+    const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    expect(failureMessage('approve', new TypeError('Failed to fetch'))).toBe(
+      "Couldn't approve: You're offline",
+    )
+    offline.mockRestore()
   })
 
   it('gives the message of a plain Error the app threw with a reason', () => {

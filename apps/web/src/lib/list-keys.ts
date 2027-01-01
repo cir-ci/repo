@@ -26,6 +26,19 @@ export function focusRow(list: ParentNode | null | undefined, id: string): void 
   }
 }
 
+/**
+ * `focusRow` for the row that takes over from one leaving the list. When the change was picked in a
+ * menu (a row's right click, Snooze), the menu still holds the focus and gives it back as it
+ * closes, to the row that is going: this waits for that, so the focus isn't lost with the row.
+ */
+export function handFocusTo(list: ParentNode | null | undefined, id: string): void {
+  if (document.activeElement?.closest('[role="menu"]')) {
+    requestAnimationFrame(() => handFocusTo(list, id))
+  } else {
+    focusRow(list, id)
+  }
+}
+
 /** The item to select once `id` leaves the list: the one after it, else the one before, else none. */
 export function nextAfterRemoval<T>(
   items: readonly T[],

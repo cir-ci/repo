@@ -80,7 +80,14 @@ export function Viewer({
   ...props
 }: Viewer.Props) {
   // A screenshot the server couldn't read shows no images (the file may not be one), only why.
-  const diff = given.status === 'failed' ? { ...given, base: null, head: null, diff: null } : given
+  const unreadable = given.status === 'failed'
+  // Changed with a reason: the baseline's image is lost, so there is only this build's to judge by.
+  const baselineLost = given.status === 'changed' ? given.errorMessage : null
+  const diff = unreadable
+    ? { ...given, base: null, head: null, diff: null }
+    : baselineLost
+      ? { ...given, base: null, diff: null }
+      : given
   // How much of this build shows under the changed pixels: none at first, as Diff always was.
   const [opacity, setOpacity] = useState(0)
   // Holding Alt shows this build in full (the layer at 100%), without touching `opacity`.
@@ -353,6 +360,7 @@ export function Viewer({
             </Collapsible>
           </EmptyState>
         ) : null}
+        {baselineLost ? <Banner tone="warning">{baselineLost}</Banner> : null}
         {regions?.error && !ignoring ? <Banner tone="danger">{regions.error}</Banner> : null}
         {diff.sizeChanged && diff.base && diff.head ? (
           <Banner tone="warning">
@@ -391,7 +399,9 @@ export function Viewer({
             ) : null}
             {phoneSingle === 'baseline' && !diff.base ? (
               <Text tone="secondary" as="p" className={styles.note}>
-                This screenshot is new, so there is no baseline.
+                {baselineLost
+                  ? "The baseline's image is lost."
+                  : 'This screenshot is new, so there is no baseline.'}
               </Text>
             ) : null}
             {!diff.head && diff.base ? (

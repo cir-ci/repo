@@ -100,7 +100,7 @@ export function AccountsPage() {
         </Button>
       }
       find={<FindField noun="accounts" value={typed} onChange={setTyped} />}
-      loading={!data && !error}
+      loading={!data}
       error={error}
       onRetry={() => void refetch()}
     >

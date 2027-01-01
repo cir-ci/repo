@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { ciRunId, detectCi } from '#src/ci-env.ts'
+import { ciRunId, detectCi, mergeResultSha, withheldSecrets } from '#src/ci-env.ts'
 
 const noFile = () => {
   throw new Error('no event file')
@@ -273,6 +273,175 @@ describe('ciRunId', () => {
 
 const noEvent = () => noFile()
 
+/** The environment of a job GitHub runs on the default branch's latest commit. */
+const onMain = (name: string) => ({
+  GITHUB_ACTIONS: 'true',
+  GITHUB_EVENT_NAME: name,
+  GITHUB_EVENT_PATH: '/event.json',
+  GITHUB_SHA: 'main0000',
+  GITHUB_REF_TYPE: 'branch',
+  GITHUB_REF_NAME: 'main',
+})
+
+describe('detectCi on GitHub events that run on the default branch', () => {
+  const repository = { full_name: 'acme/app', default_branch: 'main' }
+  const fork = { full_name: 'alice/app', owner: { login: 'alice' } }
+  const workflowRun = (run: object) =>
+    detectCi(onMain('workflow_run'), () => ({
+      repository,
+      workflow_run: { event: 'pull_request', head_sha: 'feedface1', pull_requests: [], ...run },
+    }))
+
+  it('workflow_run: takes the commit, branch and repository of the other run', () => {
+    expect(workflowRun({ head_branch: 'main', head_repository: fork })).toMatchObject({
+      commitSha: 'feedface1',
+      branch: 'alice:main',
+      fromFork: true,
+    })
+    // A fork that was deleted since.
+    expect(workflowRun({ head_branch: 'main', head_repository: null })).toMatchObject({
+      branch: 'fork:main',
+      fromFork: true,
+    })
+  })
+
+  it('workflow_run: knows the pull request of a branch of the same repository', () => {
+    const ctx = workflowRun({
+      head_branch: 'fix',
+      head_repository: { full_name: 'acme/app' },
+      pull_requests: [{ number: 7, base: { ref: 'release' } }],
+    })
+    expect(ctx).toMatchObject({
+      commitSha: 'feedface1',
+      branch: 'fix',
+      prNumber: 7,
+      baseBranch: 'release',
+      fromFork: false,
+    })
+  })
+
+  it('workflow_run after a push to main is still a build of main', () => {
+    const ctx = workflowRun({
+      event: 'push',
+      head_branch: 'main',
+      head_repository: { full_name: 'acme/app' },
+    })
+    expect(ctx).toMatchObject({ commitSha: 'feedface1', branch: 'main', fromFork: false })
+  })
+
+  it('workflow_run after a workflow that borrowed the commit too claims neither', () => {
+    const ctx = workflowRun({
+      event: 'workflow_run',
+      head_branch: 'main',
+      head_repository: { full_name: 'acme/app' },
+    })
+    expect(ctx).toMatchObject({ borrowed: { sha: 'main0000', branch: 'main' } })
+    expect(ctx.commitSha).toBeUndefined()
+    expect(ctx.branch).toBeUndefined()
+  })
+
+  it('issue_comment: knows the pull request, and claims neither the commit nor the branch', () => {
+    const event = { repository, issue: { number: 7, pull_request: { url: 'x' } } }
+    const ctx = detectCi(onMain('issue_comment'), () => event)
+    expect(ctx).toMatchObject({ prNumber: 7, borrowed: { sha: 'main0000', branch: 'main' } })
+    expect(ctx.commitSha).toBeUndefined()
+    expect(ctx.branch).toBeUndefined()
+  })
+
+  it('schedule and workflow_dispatch are about the branch they run on', () => {
+    for (const name of ['schedule', 'workflow_dispatch', 'push']) {
+      const ctx = detectCi(onMain(name), noFile)
+      expect(ctx).toMatchObject({ commitSha: 'main0000', branch: 'main' })
+    }
+  })
+
+  it('merge_group: has the pull request and the branch the queue targets', () => {
+    const queue = 'gh-readonly-queue/release/2.0/pr-42-0123456789abcdef0123456789abcdef01234567'
+    const event = {
+      merge_group: {
+        head_sha: 'queue111',
+        head_ref: `refs/heads/${queue}`,
+        base_ref: 'refs/heads/release/2.0',
+      },
+    }
+    const env = { ...onMain('merge_group'), GITHUB_SHA: 'queue111', GITHUB_REF_NAME: queue }
+    expect(detectCi(env, () => event)).toMatchObject({
+      commitSha: 'queue111',
+      branch: queue,
+      prNumber: 42,
+      baseBranch: 'release/2.0',
+    })
+  })
+})
+
+describe('detectCi on a pull request from a fork', () => {
+  it.each([
+    ['a fork', { full_name: 'alice/app' }, true],
+    ['a fork deleted since', null, true],
+    ['the same repository', { full_name: 'acme/app' }, false],
+    ['an event that does not say', undefined, undefined],
+  ])('GitHub: %s', (_name, repo, fromFork) => {
+    const event = {
+      pull_request: { number: 7, head: { repo }, base: { repo: { full_name: 'acme/app' } } },
+    }
+    expect(detectCi(onMain('pull_request'), () => event).fromFork).toBe(fromFork)
+  })
+
+  const pr = {
+    BUILDKITE: 'true',
+    BUILDKITE_PULL_REQUEST: '7',
+    BUILDKITE_REPO: 'git@h.io:a/app.git',
+  }
+  it.each([
+    ['CircleCI', { CIRCLECI: 'true', CIRCLE_PR_NUMBER: '7' }, true],
+    ['Jenkins', { JENKINS_URL: 'http://j', CHANGE_ID: '7', CHANGE_FORK: 'alice' }, true],
+    ['Buildkite', { ...pr, BUILDKITE_PULL_REQUEST_REPO: 'https://h.io/alice/app.git' }, true],
+    [
+      'Buildkite, same repository',
+      { ...pr, BUILDKITE_PULL_REQUEST_REPO: 'https://h.io/a/app' },
+      false,
+    ],
+  ])('%s', (_name, env, fromFork) => {
+    expect(detectCi(env, noEvent).fromFork).toBe(fromFork)
+  })
+})
+
+describe('withheldSecrets', () => {
+  const fork = {
+    repository: { full_name: 'acme/app', fork: false },
+    pull_request: {
+      head: { repo: { full_name: 'alice/app' } },
+      base: { repo: { full_name: 'acme/app' } },
+    },
+    workflow_run: { event: 'pull_request', head_repository: { full_name: 'alice/app' } },
+  }
+  const reason = (name: string, event: object = fork, env = {}) =>
+    withheldSecrets({ ...onMain(name), ...env }, () => event)
+
+  it("excuses a fork's pull request only from the events that keep secrets from it", () => {
+    for (const name of ['pull_request', 'pull_request_review', 'pull_request_review_comment']) {
+      expect(reason(name)).toMatch(/comes from a fork/)
+    }
+    // These have the secrets: without a token, the setup is wrong.
+    expect(reason('workflow_run')).toBeUndefined()
+    expect(reason('pull_request_target')).toBeUndefined()
+  })
+
+  it('excuses Dependabot from the same events and its pushes', () => {
+    const own = { repository: { fork: false } }
+    const bot = { GITHUB_ACTOR: 'dependabot[bot]' }
+    expect(reason('push', own, bot)).toMatch(/Dependabot/)
+    expect(reason('workflow_run', own, bot)).toBeUndefined()
+  })
+
+  it("excuses a push in someone's own fork, not one in the project itself", () => {
+    expect(reason('push', { repository: { full_name: 'jane/app', fork: true } })).toMatch(
+      /this repository is a fork/,
+    )
+    expect(reason('push', { repository: { full_name: 'acme/app', fork: false } })).toBeUndefined()
+  })
+})
+
 describe('detectCi author', () => {
   it.each([
     [
@@ -319,5 +488,19 @@ describe('detectCi author', () => {
     expect(detectCi({}, noEvent).author).toBeUndefined()
     const env = { GITLAB_CI: 'true', GITLAB_USER_LOGIN: 'ann', CIRCI_AUTHOR: 'zed' }
     expect(detectCi(env, noEvent).author).toEqual({ login: 'zed' })
+  })
+})
+
+describe('mergeResultSha', () => {
+  it('is the commit GitHub and GitLab made by merging the pull request, when they did', () => {
+    const github = { GITHUB_ACTIONS: 'true', GITHUB_SHA: 'merge00' }
+    expect(mergeResultSha({ ...github, GITHUB_EVENT_NAME: 'pull_request' })).toBe('merge00')
+    // Runs on the base branch's own commit.
+    expect(mergeResultSha({ ...github, GITHUB_EVENT_NAME: 'pull_request_target' })).toBeUndefined()
+    const gitlab = { GITLAB_CI: 'true', CI_COMMIT_SHA: 'merge00' }
+    for (const CI_MERGE_REQUEST_EVENT_TYPE of ['merged_result', 'merge_train']) {
+      expect(mergeResultSha({ ...gitlab, CI_MERGE_REQUEST_EVENT_TYPE })).toBe('merge00')
+    }
+    expect(mergeResultSha({ ...gitlab, CI_MERGE_REQUEST_EVENT_TYPE: 'detached' })).toBeUndefined()
   })
 })

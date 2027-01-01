@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises'
+
 import { buildOutcome } from '@circi/core'
 import { getBuild, getFile, listBuildReviews } from '@circi/db/queries'
 import {
@@ -9,7 +11,15 @@ import {
   updateProjectSettings,
 } from '@circi/db/repositories'
 import { createTestDb, seedProject } from '@circi/db/testing'
-import { finalizeBuild, gateInputs, reviewBuild, reviewSnapshots } from '@circi/services'
+import {
+  finalizeBuild,
+  gateInputs,
+  requeueBuild,
+  reviewBuild,
+  reviewBuildUndoable,
+  reviewSnapshots,
+  undoAction,
+} from '@circi/services'
 import { contentKey, FsStorage } from '@circi/storage'
 import { pngBytes, sha256, useTempDir } from '@circi/testing'
 import sharp from 'sharp'
@@ -436,7 +446,9 @@ describe('processBuild', () => {
   })
 })
 
-function pr(extra: { name?: string } = {}) {
+function pr(
+  extra: { name?: string; commitSha?: string; branch?: string; ancestorShas?: string[] } = {},
+) {
   return {
     commitSha: 'bbbb001',
     branch: 'feature',
@@ -553,18 +565,18 @@ describe('re-runs of an approved commit', () => {
     })
   })
 
-  it('does not carry approval to another commit, another build name, or past a rejection', async () => {
+  it('does not carry approval to another pull request, another build name, or past a rejection', async () => {
     const { project, owner, changed } = await prSetup()
     const first = await uploadBuild(project.id, pr(), { home: changed })
     await processBuild({ db: t.db, storage }, first.id)
     await reviewBuild(t.db, { buildId: first.id, userId: owner.id, state: 'approved' })
 
-    const otherCommit = await uploadBuild(
+    const otherPr = await uploadBuild(
       project.id,
-      { ...pr(), commitSha: 'cccc001' },
+      { ...pr(), commitSha: 'cccc001', prNumber: 5 },
       { home: changed },
     )
-    expect(await processBuild({ db: t.db, storage }, otherCommit.id)).toMatchObject({
+    expect(await processBuild({ db: t.db, storage }, otherPr.id)).toMatchObject({
       autoApproved: false,
     })
     const otherName = await uploadBuild(project.id, pr({ name: 'mobile' }), { home: changed })
@@ -577,6 +589,246 @@ describe('re-runs of an approved commit', () => {
     expect(await processBuild({ db: t.db, storage }, afterRejection.id)).toMatchObject({
       autoApproved: false,
     })
+  })
+})
+
+/** A build of GitHub's merge queue for that pull request: its number, the queue's own commit. */
+const queue = (commitSha: string) =>
+  pr({ commitSha, branch: `gh-readonly-queue/main/pr-4-${'a'.repeat(40)}` })
+
+async function decidedPr(state: 'approved' | 'rejected') {
+  const setup = await prSetup()
+  const first = await uploadBuild(setup.project.id, pr(), { home: setup.changed })
+  await processBuild({ db: t.db, storage }, first.id)
+  await reviewBuild(t.db, { buildId: first.id, userId: setup.owner.id, state })
+  const run = async (build: ReturnType<typeof pr>, shots: Record<string, Buffer>) => {
+    const created = await uploadBuild(setup.project.id, build, shots)
+    await processBuild({ db: t.db, storage }, created.id)
+    return { id: created.id, status: (await getBuild(t.db, created.id))?.reviewStatus }
+  }
+  return { ...setup, first, run }
+}
+
+describe("a merge queue's build of a decided pull request", () => {
+  it('is approved when its screenshots are the approved ones, each time it is queued', async () => {
+    const { run, changed } = await decidedPr('approved')
+    expect(await run(queue('dddd001'), { home: changed })).toMatchObject({ status: 'approved' })
+    expect(await run(queue('dddd002'), { home: changed })).toMatchObject({ status: 'approved' })
+  })
+
+  it('needs a decision when any screenshot differs', async () => {
+    const { run, changed, home } = await decidedPr('approved')
+    expect(await run(queue('dddd001'), { home: changed, about: home })).toMatchObject({
+      status: 'pending',
+    })
+  })
+
+  it('stays rejected when the pull request was rejected', async () => {
+    const { run, changed } = await decidedPr('rejected')
+    expect(await run(queue('dddd001'), { home: changed })).toMatchObject({ status: 'rejected' })
+  })
+
+  it('takes nothing from an approval the pull request has moved on from', async () => {
+    const { run, changed, owner } = await decidedPr('approved')
+    const other = await png(200, 100, { x: 120, y: 10 })
+    const newer = await run(pr({ commitSha: 'bbbb002' }), { home: other })
+    expect(newer.status).toBe('pending')
+    expect(await run(queue('dddd001'), { home: changed })).toMatchObject({ status: 'pending' })
+    await reviewBuild(t.db, { buildId: newer.id, userId: owner.id, state: 'rejected' })
+    expect(await run(queue('dddd002'), { home: changed })).toMatchObject({ status: 'pending' })
+  })
+
+  it('needs a decision when a screenshot is changed that was not part of the approval', async () => {
+    const { project, owner, changed, home } = await prSetup()
+    const base = await uploadBuild(
+      project.id,
+      { commitSha: 'aaaa002', branch: 'main', ancestorShas: ['aaaa001'] },
+      { home, about: home },
+    )
+    await processBuild({ db: t.db, storage }, base.id)
+    await reviewBuild(t.db, { buildId: base.id, userId: owner.id, state: 'approved' })
+    const shots = { home: changed, about: home }
+    const first = await uploadBuild(project.id, pr({ ancestorShas: ['aaaa002'] }), shots)
+    await processBuild({ db: t.db, storage }, first.id)
+    await reviewBuild(t.db, { buildId: first.id, userId: owner.id, state: 'approved' })
+
+    // Meanwhile main got a new "about"; the queue's build would undo it without anyone having seen that.
+    const moved = await uploadBuild(
+      project.id,
+      { commitSha: 'aaaa003', branch: 'main', ancestorShas: ['aaaa002'] },
+      { home, about: await png(200, 100, { x: 9, y: 9 }) },
+    )
+    await processBuild({ db: t.db, storage }, moved.id)
+    await reviewBuild(t.db, { buildId: moved.id, userId: owner.id, state: 'approved' })
+    const queued = await uploadBuild(
+      project.id,
+      { ...queue('dddd001'), ancestorShas: ['aaaa003'] },
+      shots,
+    )
+    await processBuild({ db: t.db, storage }, queued.id)
+    expect((await diffsOf(queued.id)).about?.status).toBe('changed')
+    expect((await getBuild(t.db, queued.id))?.reviewStatus).toBe('pending')
+  })
+})
+
+const statusOf = async (id: string) => (await getBuild(t.db, id))?.reviewStatus
+const compare = async (id: string) => processBuild({ db: t.db, storage }, id)
+
+/** main has `home`; the pull request's changed `home` was approved. */
+async function approvedPr() {
+  const setup = await prSetup()
+  const upload = async (build: Parameters<typeof uploadBuild>[1], home: Buffer) => {
+    const created = await uploadBuild(setup.project.id, build, { home })
+    await compare(created.id)
+    return created.id
+  }
+  const decide = async (buildId: string, state: 'approved' | 'rejected') =>
+    reviewBuild(t.db, { buildId, userId: setup.owner.id, state })
+  const [main] = await t.db.query.builds.findMany({
+    where: (b, { eq: is }) => is(b.projectId, setup.project.id),
+  })
+  await decide(main?.id ?? '', 'approved')
+  const first = await upload(pr(), setup.changed)
+  await decide(first, 'approved')
+  return { ...setup, upload, decide, first }
+}
+
+describe('what a decision never carries over to', () => {
+  it.each([
+    ['a new commit of the pull request', 'bbbb002'],
+    ['the same commit', 'bbbb001'],
+  ])('a screenshot whose baseline changed since, on %s', async (_, commitSha) => {
+    const { upload, decide, changed } = await approvedPr()
+    const moved = await upload(
+      { commitSha: 'aaaa002', branch: 'main', ancestorShas: ['aaaa001'] },
+      await png(200, 100, { x: 150, y: 20 }),
+    )
+    await decide(moved, 'approved')
+    const rebased = await upload(pr({ commitSha, ancestorShas: ['aaaa002', 'aaaa001'] }), changed)
+    expect(await statusOf(rebased)).toBe('pending')
+  })
+
+  it('a build someone rejected, when it is run again', async () => {
+    const { upload, decide, changed } = await approvedPr()
+    const second = await upload(pr({ commitSha: 'bbbb002' }), changed)
+    expect(await statusOf(second)).toBe('approved')
+    await decide(second, 'rejected')
+    await requeueBuild(t.db, second)
+    // A push that arrives while the rejected one is being compared again doesn't get past it either.
+    const third = await upload(pr({ commitSha: 'bbbb003' }), changed)
+    expect(await statusOf(third)).toBe('pending')
+    await compare(second)
+    expect(await statusOf(second)).toBe('pending')
+  })
+
+  it('a build that ignore regions compared differently', async () => {
+    const { project, upload, changed } = await approvedPr()
+    await addIgnoreRegion(t.db, project.id, { name: 'home', x: 50, y: 50, width: 4, height: 8 })
+    const next = await upload(pr({ commitSha: 'bbbb002' }), changed)
+    expect(await statusOf(next)).toBe('pending')
+  })
+
+  it('anything, once the decision is changed: every build that took it over waits again', async () => {
+    const { upload, decide, first, changed } = await approvedPr()
+    const second = await upload(pr({ commitSha: 'bbbb002' }), changed)
+    const third = await upload(pr({ commitSha: 'bbbb003' }), changed)
+    expect([await statusOf(second), await statusOf(third)]).toEqual(['approved', 'approved'])
+    await decide(first, 'rejected')
+    expect([await statusOf(second), await statusOf(third)]).toEqual(['pending', 'pending'])
+  })
+
+  it('anything, once the decision is undone, now or for later builds', async () => {
+    const { project, owner, upload, changed } = await prSetup().then(async (setup) => ({
+      ...setup,
+      upload: async (commitSha: string) => {
+        const created = await uploadBuild(setup.project.id, pr({ commitSha }), {
+          home: setup.changed,
+        })
+        await compare(created.id)
+        return created.id
+      },
+    }))
+    expect(changed).toBeDefined()
+    const first = await upload('bbbb001')
+    const { undo } = await reviewBuildUndoable(t.db, {
+      buildId: first,
+      userId: owner.id,
+      projectId: project.id,
+      state: 'approved',
+    })
+    const second = await upload('bbbb002')
+    expect(await statusOf(second)).toBe('approved')
+    await undoAction(t.db, { id: undo?.id ?? '', userId: owner.id, projectId: project.id })
+    expect(await statusOf(second)).toBe('pending')
+    expect(await statusOf(await upload('bbbb003'))).toBe('pending')
+  })
+
+  it('comes back with an undo on the later build, when the decision was changed meanwhile', async () => {
+    const { project, owner, upload, decide, first, changed } = await approvedPr()
+    const second = await upload(pr({ commitSha: 'bbbb002' }), changed)
+    const { undo } = await reviewBuildUndoable(t.db, {
+      buildId: second,
+      userId: owner.id,
+      projectId: project.id,
+      state: 'rejected',
+    })
+    await decide(first, 'rejected')
+    await undoAction(t.db, { id: undo?.id ?? '', userId: owner.id, projectId: project.id })
+    expect(await statusOf(second)).toBe('pending')
+  })
+
+  it('a decision that is being changed while the later build finishes', async () => {
+    const { project, owner, first, changed } = await approvedPr()
+    const second = await uploadBuild(project.id, pr({ commitSha: 'bbbb002' }), { home: changed })
+    let finishing: Promise<unknown> = Promise.resolve()
+    await t.db.transaction(async (tx) => {
+      await reviewBuild(tx, { buildId: first, userId: owner.id, state: 'rejected' })
+      finishing = compare(second.id)
+      await sleep(500)
+    })
+    await finishing
+    expect(await statusOf(second.id)).toBe('rejected')
+  })
+
+  it('leaves what someone decided on the later build itself', async () => {
+    const { upload, decide, first, changed } = await approvedPr()
+    const second = await upload(pr({ commitSha: 'bbbb002' }), changed)
+    await decide(second, 'rejected')
+    await decide(second, 'approved')
+    await decide(first, 'rejected')
+    expect(await statusOf(second)).toBe('approved')
+  })
+})
+
+describe('a merge queue that should not wait', () => {
+  it('takes over the approval of a build with no changes, where those need one', async () => {
+    const { project, owner, home } = await prSetup()
+    await updateProjectSettings(t.db, project.id, { autoApproveNoChanges: false })
+    const base = await t.db.query.builds.findFirst({
+      where: (b, { eq: is }) => is(b.projectId, project.id),
+    })
+    await reviewBuild(t.db, { buildId: base?.id ?? '', userId: owner.id, state: 'approved' })
+    const first = await uploadBuild(project.id, pr(), { home })
+    await processBuild({ db: t.db, storage }, first.id)
+    const early = await uploadBuild(project.id, queue('eeee000'), { home })
+    await processBuild({ db: t.db, storage }, early.id)
+    expect(await getBuild(t.db, early.id)).toMatchObject({
+      conclusion: 'no_changes',
+      reviewStatus: 'pending',
+    })
+    await reviewBuild(t.db, { buildId: first.id, userId: owner.id, state: 'approved' })
+    const queued = await uploadBuild(project.id, queue('eeee001'), { home })
+    await processBuild({ db: t.db, storage }, queued.id)
+    expect((await getBuild(t.db, queued.id))?.reviewStatus).toBe('approved')
+    await reviewBuild(t.db, { buildId: first.id, userId: owner.id, state: 'rejected' })
+    expect((await getBuild(t.db, queued.id))?.reviewStatus).toBe('pending')
+  })
+
+  it("is not held up by an earlier queue build with another pull request's changes", async () => {
+    const { run, changed } = await decidedPr('approved')
+    const other = await png(200, 100, { x: 120, y: 10 })
+    expect(await run(queue('eeee001'), { home: other })).toMatchObject({ status: 'pending' })
+    expect(await run(queue('eeee002'), { home: changed })).toMatchObject({ status: 'approved' })
   })
 })
 

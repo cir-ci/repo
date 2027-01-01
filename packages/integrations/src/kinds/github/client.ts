@@ -1,7 +1,10 @@
 import { createHmac, createSign, timingSafeEqual } from 'node:crypto'
 
+import { asRecord } from '@circi/core'
+
 import { type GitProvider, headerValue, ProviderApiError } from '#src/git/provider.ts'
 import { HELP_COMMENT_MARKER, PR_COMMENT_MARKER } from '#src/git/render.ts'
+import { isId, orNullWhenMissing, str } from '#src/git/support.ts'
 import { apiMessage, createHttpClient, type HttpClient } from '#src/http.ts'
 
 /**
@@ -26,7 +29,7 @@ export interface GithubAppOptions {
 }
 
 export class GithubApiError extends ProviderApiError {
-  constructor(status: number, message: string, options: { revoked?: boolean } = {}) {
+  constructor(status: number, message: string, options: ProviderApiError.Options = {}) {
     super(status, message, options)
     this.name = 'GithubApiError'
   }
@@ -97,6 +100,23 @@ export function githubWebhookVerifier(secret: string): Pick<GitProvider, 'verify
   }
 }
 
+/** How many repositories `isAdministeredBy` asks about at once. */
+const PERMISSION_CHECKS_AT_ONCE = 10
+
+/** How long `isAdministeredBy` may take: someone is waiting for the page. */
+const ADMIN_CHECK_LIMIT_MS = 20_000
+
+/** `listRepositories` stops here, so an installation with this many may have more. */
+const MAX_LISTED_REPOSITORIES = 500
+
+/** The installation has more repositories than can be asked about while someone waits. */
+export class GithubAdminCheckError extends Error {
+  constructor() {
+    super('Too many repositories to check')
+    this.name = 'GithubAdminCheckError'
+  }
+}
+
 export class GithubApp implements GitProvider {
   readonly kind = 'github'
   readonly #options: GithubAppOptions
@@ -110,11 +130,14 @@ export class GithubApp implements GitProvider {
       ...(options.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
       ...(options.fetch ? { fetch: options.fetch } : {}),
       headers: { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' },
-      fail: ({ status, data, method, path }) =>
-        new GithubApiError(
-          status,
-          `GitHub ${method} ${path}: ${apiMessage(data, status, 'message')}`,
-        ),
+      fail: ({ status, data, method, path, retryAfter }) => {
+        const message = apiMessage(data, status, 'message')
+        // A secondary rate limit may name no time: GitHub's documentation says to wait a minute.
+        const limited = status === 403 && /rate limit/i.test(message) ? 60 : undefined
+        return new GithubApiError(status, `GitHub ${method} ${path}: ${message}`, {
+          retryAfter: retryAfter ?? limited,
+        })
+      },
     })
   }
 
@@ -241,6 +264,63 @@ export class GithubApp implements GitProvider {
     return repos
   }
 
+  /**
+   * Whether one of these GitHub accounts (their numeric IDs) administers the installation: it is
+   * the account the App is installed on, or an admin of every repository the App was given, which
+   * an organization's owners always are. Throws `GithubAdminCheckError` when there are too many
+   * repositories to ask about all of them in time.
+   */
+  async isAdministeredBy(
+    installationId: string,
+    accountIds: string[],
+    timeLimitMs = ADMIN_CHECK_LIMIT_MS,
+  ): Promise<boolean> {
+    const until = this.#now() + timeLimitMs
+    // The IDs come from signing in with github.com; another GitHub server numbers its own accounts.
+    if (new URL(this.#options.apiUrl).hostname !== 'api.github.com') return false
+    const ids = accountIds.filter(isId)
+    if (ids.length === 0) return false
+    const { data } = await this.#call(
+      this.appJwt(),
+      'GET',
+      `/app/installations/${encodeURIComponent(installationId)}`,
+    )
+    const owner = str(asRecord(asRecord(data).account).id)
+    if (owner && ids.includes(owner)) return true
+    const repos = (await this.listRepositories(installationId)).map((r) => r.ref)
+    if (repos.length === 0) return false
+    if (repos.length >= MAX_LISTED_REPOSITORIES) throw new GithubAdminCheckError()
+    for (const id of ids) {
+      // oxlint-disable-next-line no-await-in-loop -- people link one account, rarely two
+      if (await this.#administersAll(installationId, id, repos, until)) return true
+    }
+    return false
+  }
+
+  async #administersAll(
+    installationId: string,
+    id: string,
+    repos: string[],
+    until: number,
+  ): Promise<boolean> {
+    const account = await orNullWhenMissing(this.#api(installationId, 'GET', `/user/${id}`))
+    const login = str(asRecord(account?.data).login)
+    if (!login) return false
+    const administers = async (repo: string) => {
+      const path = `/repos/${repo}/collaborators/${encodeURIComponent(login)}/permission`
+      const answer = await orNullWhenMissing(this.#api(installationId, 'GET', path))
+      const found = asRecord(answer?.data)
+      return found.permission === 'admin' && str(asRecord(found.user).id) === id
+    }
+    for (let at = 0; at < repos.length; at += PERMISSION_CHECKS_AT_ONCE) {
+      if (this.#now() > until) throw new GithubAdminCheckError()
+      const batch = repos.slice(at, at + PERMISSION_CHECKS_AT_ONCE)
+      // oxlint-disable-next-line no-await-in-loop -- a few at a time, and it stops at the first no
+      if ((await Promise.all(batch.map(administers))).includes(false)) return false
+    }
+    return true
+  }
+
   /** Creates the check run for a commit, or updates `existingId`. Returns its id. */
   async upsertCheckRun(
     installationId: string,
@@ -354,6 +434,8 @@ export class GithubApp implements GitProvider {
         if (
           !(err instanceof GithubApiError) ||
           err instanceof GithubInstallationRevokedError ||
+          // A 403 for the rate limit says nothing about the comment.
+          err.retryAfter !== undefined ||
           (err.status !== 404 && err.status !== 403)
         )
           throw err

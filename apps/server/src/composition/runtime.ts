@@ -6,7 +6,9 @@ import {
   type Mailer,
 } from '@circi/auth'
 import { type Config, loadConfig } from '@circi/config'
+import { allowPrivateHosts } from '@circi/core/node'
 import { createDb, type DbHandle } from '@circi/db'
+import { outboundFetch } from '@circi/integrations'
 import { createInstanceConfig, type InstanceConfigStore } from '@circi/services'
 import { createStorage, type StorageDriver } from '@circi/storage'
 import { type Logger, pino } from 'pino'
@@ -38,6 +40,7 @@ export function createLogger(config: Pick<Config, 'logLevel' | 'env'>): Logger {
 export function createRuntime(env: Record<string, string | undefined> = process.env): Runtime {
   const config = loadConfig(env)
   const logger = createLogger(config)
+  allowPrivateHosts(config.allowedPrivateHosts)
   const db = createDb({
     url: config.database.url,
     poolMax: config.database.poolMax,
@@ -64,6 +67,8 @@ export function createRuntime(env: Record<string, string | undefined> = process.
     mailer,
     passwordLogin: async () => (await instanceConfig.get()).signIn.password,
     refresh: syncSso,
+    allowPrivateIssuers: config.webhookAllowPrivate,
+    issuerFetch: outboundFetch({ allowPrivate: config.webhookAllowPrivate }),
     onMailError: (err) => {
       if (err instanceof MailNotConfiguredError) return
       logger.error({ err }, 'could not send a mail')

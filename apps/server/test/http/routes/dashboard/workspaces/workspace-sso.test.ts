@@ -4,6 +4,7 @@ import { createUser } from '@circi/auth'
 import type { Auth } from '@circi/auth'
 import * as schema from '@circi/db/schema'
 import { addTestMember, createTestDb } from '@circi/db/testing'
+import { outboundFetch } from '@circi/integrations'
 import { FsStorage } from '@circi/storage'
 import { useTempDir } from '@circi/testing'
 import { fakeIdp, type FakeIdp } from '@circi/testing/hosts'
@@ -30,7 +31,7 @@ let reset: () => Promise<void>
 beforeAll(async () => {
   t = await createTestDb()
   idp = await fakeIdp('client-1')
-  auth = createTestAuth(t.db)
+  auth = createTestAuth(t.db, undefined, { allowPrivateIssuers: true })
   app = buildServer({
     logger: pino({ level: 'silent' }),
     checks: [],
@@ -59,7 +60,10 @@ afterAll(async () => {
 const base = () => `/api/workspaces/${acme.workspaceSlug}/sso`
 
 /** Signs in through the workspace's provider; returns the session cookie, or the failure. */
-async function ssoSignIn(slug: string): Promise<{ cookie: string; location: string }> {
+async function ssoSignIn(
+  slug: string,
+  beforeCallback?: () => Promise<unknown>,
+): Promise<{ cookie: string; location: string }> {
   const start = await app.inject({
     method: 'POST',
     url: '/api/auth/sign-in/sso',
@@ -73,6 +77,7 @@ async function ssoSignIn(slug: string): Promise<{ cookie: string; location: stri
     .join('; ')
   const authorize = await fetch(start.json().url, { redirect: 'manual' })
   const callback = new URL(authorize.headers.get('location') ?? '')
+  await beforeCallback?.()
   const done = await app.inject({
     method: 'GET',
     url: callback.pathname + callback.search,
@@ -167,6 +172,37 @@ describe("a workspace's own single sign-on", () => {
     ).toBe(404)
     const caps = (await app.inject({ url: '/api/capabilities', headers: { cookie } })).json()
     expect(caps.canCreateWorkspace).toBe(false)
+  })
+
+  it("opens neither the account settings nor the instance admin's pages", async () => {
+    expect((await registerProvider()).statusCode).toBe(201)
+    idp.identity = ann
+    const { cookie } = await ssoSignIn(acme.workspaceSlug)
+    await t.db
+      .update(schema.user)
+      .set({ role: 'admin' })
+      .where(eq(schema.user.email, 'ann@acme-corp.test'))
+    const send = (url: string, payload: object) =>
+      app.inject({ method: 'POST', url, headers: { ...JSON_HEADERS, cookie }, payload })
+    const open = (url: string) => app.inject({ url, headers: { cookie } })
+
+    const change = await send('/api/auth/change-email', { newEmail: 'other@acme-corp.test' })
+    expect(change.statusCode).toBe(403)
+    expect(change.json().code).toBe('WORKSPACE_SESSION')
+    expect((await send('/api/auth/revoke-other-sessions', {})).statusCode).toBe(403)
+
+    const caps = (await open('/api/capabilities')).json()
+    expect(caps).toMatchObject({ instanceAdmin: false, canCreateWorkspace: false })
+    expect((await open('/api/instance/accounts')).statusCode).toBe(403)
+    expect((await open('/api/instance/workspaces')).statusCode).toBe(403)
+    expect((await open('/api/instance/github-app')).json().canManage).toBe(false)
+    expect((await send('/api/instance/github-app/manifest', {})).statusCode).toBe(403)
+    expect((await send('/api/instance/notices/public-url/dismiss', {})).statusCode).toBe(403)
+
+    // The workspace itself, the person's name and signing out stay theirs.
+    expect((await open(`/api/workspaces/${acme.workspaceSlug}/sidebar`)).statusCode).toBe(200)
+    expect((await send('/api/auth/update-user', { name: 'Ann B' })).statusCode).toBe(200)
+    expect((await send('/api/auth/sign-out', {})).statusCode).toBe(200)
   })
 
   it('matches people by their identity, not by email: a returning person is the same account', async () => {
@@ -265,6 +301,66 @@ describe("a workspace's own single sign-on", () => {
     }
   })
 
+  it('needs the workspace of the provider', async () => {
+    expect((await registerProvider()).statusCode).toBe(201)
+    idp.identity = { sub: 'nobody-1', email: 'nobody@corp.test', name: 'N', email_verified: true }
+    const withoutWorkspace = () =>
+      t.db
+        .update(schema.ssoProvider)
+        .set({ workspaceId: null })
+        .where(eq(schema.ssoProvider.providerId, `${acme.workspaceSlug}-sso`))
+    const { cookie, location } = await ssoSignIn(acme.workspaceSlug, withoutWorkspace)
+    expect(cookie).not.toContain('session_token')
+    expect(location).toContain('failed')
+    expect(
+      await t.db.select().from(schema.user).where(eq(schema.user.email, 'nobody@corp.test')),
+    ).toEqual([])
+
+    // Nor can a sign-in start from the provider, only from a workspace.
+    for (const body of [
+      { providerId: `${acme.workspaceSlug}-sso` },
+      { organizationSlug: acme.workspaceSlug, providerId: `${acme.workspaceSlug}-sso` },
+      { domain: '127.0.0.1' },
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- tiny fixed list
+      const start = await app.inject({
+        method: 'POST',
+        url: '/api/auth/sign-in/sso',
+        headers: JSON_HEADERS,
+        payload: { ...body, callbackURL: '/' },
+      })
+      expect(start.statusCode).toBe(400)
+    }
+  })
+
+  it('does not contact a stored issuer whose address the instance no longer allows', async () => {
+    expect((await registerProvider()).statusCode).toBe(201)
+    const strict = buildServer({
+      logger: pino({ level: 'silent' }),
+      checks: [],
+      dashboard: {
+        db: t.db,
+        auth: createTestAuth(t.db),
+        storage: new FsStorage({ path: tempDir.path }),
+        publicOrigin: ORIGIN,
+      },
+    })
+    try {
+      await strict.ready()
+      const before = idp.requests.length
+      const start = await strict.inject({
+        method: 'POST',
+        url: '/api/auth/sign-in/sso',
+        headers: JSON_HEADERS,
+        payload: { organizationSlug: acme.workspaceSlug, callbackURL: '/' },
+      })
+      expect(start.statusCode).toBeGreaterThanOrEqual(400)
+      expect(idp.requests).toHaveLength(before)
+    } finally {
+      await strict.close()
+    }
+  })
+
   it('removes the provider, after which nobody can sign in through it', async () => {
     expect((await registerProvider()).statusCode).toBe(201)
     const del = await app.inject({
@@ -280,5 +376,77 @@ describe("a workspace's own single sign-on", () => {
       payload: { organizationSlug: acme.workspaceSlug, callbackURL: '/' },
     })
     expect(start.statusCode).toBeGreaterThanOrEqual(400)
+  })
+})
+
+const loopback: NonNullable<outboundFetch.Options['resolve']> = (_host, done) =>
+  done(null, [{ address: '127.0.0.1', family: 4 }])
+
+describe("the identity provider's address", () => {
+  it('has to be public when it is registered and at every sign-in', async () => {
+    // Only the calls themselves are held to the rule here.
+    const strict = createTestAuth(t.db, undefined, {
+      allowPrivateIssuers: true,
+      issuerFetch: outboundFetch({ resolve: loopback }),
+    })
+    const server = buildServer({
+      logger: pino({ level: 'silent' }),
+      checks: [],
+      dashboard: {
+        db: t.db,
+        auth: strict,
+        storage: new FsStorage({ path: tempDir.path }),
+        publicOrigin: ORIGIN,
+        resolveIssuer: loopback,
+      },
+    })
+    await server.ready()
+    try {
+      const { issuer } = idp
+      const asked = idp.requests.length
+      const registered = await server.inject({
+        method: 'POST',
+        url: base(),
+        headers: { ...JSON_HEADERS, cookie: ownerCookie },
+        payload: {
+          issuer: 'https://idp.acme.example',
+          clientId: 'client-1',
+          clientSecret: 'secret',
+        },
+      })
+      expect(registered.statusCode).toBe(400)
+      expect(registered.json().error).toContain('WEBHOOK_ALLOWED_PRIVATE_HOSTS')
+
+      // One that is stored already.
+      const [ws] = await t.db
+        .select({ id: schema.workspace.id })
+        .from(schema.workspace)
+        .where(eq(schema.workspace.slug, acme.workspaceSlug))
+      await t.db.insert(schema.ssoProvider).values({
+        id: 'stored',
+        providerId: `${acme.workspaceSlug}-sso`,
+        issuer,
+        domain: 'localhost',
+        workspaceId: ws?.id ?? '',
+        userId: acme.owner.id,
+        oidcConfig: JSON.stringify({
+          issuer,
+          clientId: 'client-1',
+          clientSecret: 'secret',
+          pkce: true,
+          discoveryEndpoint: `${issuer}/.well-known/openid-configuration`,
+        }),
+      })
+      const start = await server.inject({
+        method: 'POST',
+        url: '/api/auth/sign-in/sso',
+        headers: JSON_HEADERS,
+        payload: { organizationSlug: acme.workspaceSlug, callbackURL: '/' },
+      })
+      expect(start.statusCode).toBeGreaterThanOrEqual(400)
+      expect(idp.requests).toHaveLength(asked)
+    } finally {
+      await server.close()
+    }
   })
 })

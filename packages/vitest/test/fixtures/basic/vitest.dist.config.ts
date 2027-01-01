@@ -12,7 +12,7 @@ export default defineConfig({
     }),
   ],
   test: {
-    include: ['*.fixture.mjs'],
+    include: ['shots.fixture.mjs'],
     browser: {
       enabled: true,
       headless: true,

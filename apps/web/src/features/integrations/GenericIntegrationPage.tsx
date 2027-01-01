@@ -32,6 +32,7 @@ import { ProjectLinks } from './ProjectLinks.tsx'
 import { useProjectMark } from './ProjectMark.tsx'
 import { ProjectRow } from './ProjectRows.tsx'
 import { RepositoryRows } from './RepositoryRows.tsx'
+import { SharedWebhooks } from './SharedWebhooks.tsx'
 import { TrackerPreview } from './TrackerPreview.tsx'
 
 import styles from './Integrations.module.css'
@@ -90,7 +91,7 @@ export function GenericIntegrationPage() {
       workspace={workspace}
       below
       title={name}
-      loading={!data && !error}
+      loading={!data}
       error={error}
       onRetry={() => void refetch()}
       notFound="This integration doesn't exist"
@@ -146,6 +147,12 @@ export function GenericIntegrationPage() {
           {mapping.clear.error ? (
             <Banner tone="danger">{mapping.clear.error.message}</Banner>
           ) : null}
+
+          <SharedWebhooks
+            name={data.definition.name}
+            webhook={data.webhook}
+            projects={data.projects}
+          />
 
           {spec === null ? (
             <EmptyState icon={<Settings2Icon />} size="section" title="Nothing to set up">

@@ -5,9 +5,9 @@ import { type FormEvent, useState } from 'react'
 import { useSaveSettings } from '#features/projects/api/index.ts'
 import { HttpError } from '#lib/http.ts'
 import { toast } from '#lib/toast.ts'
+import { useDraft } from '#lib/use-draft.ts'
 
 import {
-  type FormValues,
   formProblems,
   formValuesOf,
   type Person,
@@ -33,8 +33,8 @@ import projectStyles from '#features/project-settings/ProjectSettings.module.css
 export function ReviewsForm(props: ReviewsForm.Props) {
   const saveSettings = useSaveSettings(props.workspace, props.project)
   const { rotation: saveRotation } = useRuleActions(props.workspace, props.project)
-  const saved = formValuesOf(props.settings, props.rotation)
-  const [values, setValues] = useState<FormValues>(saved)
+  const draft = useDraft(formValuesOf(props.settings, props.rotation))
+  const { values } = draft
   const [dateUnreadable, setDateUnreadable] = useState(false)
   const [touched, setTouched] = useState(false)
   const [done, setDone] = useState(false)
@@ -49,13 +49,13 @@ export function ReviewsForm(props: ReviewsForm.Props) {
   const disabled = !props.canManage
   const fields = failure instanceof HttpError ? failure.fields : {}
 
-  function edit(change: Partial<FormValues>) {
-    setValues({ ...values, ...change })
+  function edit(change: Partial<typeof values>) {
+    draft.edit(change)
     setDone(false)
   }
 
   function discard() {
-    setValues(saved)
+    draft.discard()
     setDateUnreadable(false)
     setTouched(false)
     setDone(false)
@@ -86,6 +86,7 @@ export function ReviewsForm(props: ReviewsForm.Props) {
       if (rotationChanged) {
         await saveRotation.mutateAsync(rotationBody(values.rotationIds, values.rotationDate))
       }
+      draft.settle(values)
       setDone(true)
       toast('Settings saved')
     } catch (err) {

@@ -12,7 +12,7 @@ import { emailChangeQuery, emailProblem, useChangeEmail } from './api.ts'
 import styles from '#features/workspace-settings/Settings.module.css'
 
 /** Your picture, your display name (saved with its ✓) and your email, in one row. */
-export function YouSection({ user }: YouSection.Props) {
+export function YouSection({ user, emailLocked }: YouSection.Props) {
   const save = useMutation({
     meta: { what: 'save' },
     mutationFn: async (next: string) => {
@@ -60,7 +60,7 @@ export function YouSection({ user }: YouSection.Props) {
               validate={(next) => (next ? null : 'Enter your name')}
               onCommit={(next) => save.mutate(next)}
             />
-            {caps?.mailConfigured === true ? (
+            {caps?.mailConfigured === true && !emailLocked ? (
               <CheckedTextField
                 // A sent request goes back to the current address: the pending line shows the new one,
                 // and the ✓ doesn't stay to send the mail again.
@@ -87,7 +87,7 @@ export function YouSection({ user }: YouSection.Props) {
                 stacked
                 value={user.email}
                 readOnly
-                description="Only an instance admin can change your email."
+                description={emailLocked ?? 'Only an instance admin can change your email.'}
               />
             )}
           </IdentityFields>
@@ -100,5 +100,7 @@ export function YouSection({ user }: YouSection.Props) {
 export namespace YouSection {
   export interface Props {
     user: { id: string; name: string; email: string; image?: string | null }
+    /** Why this session can't change the email; left out when it can. */
+    emailLocked?: string
   }
 }

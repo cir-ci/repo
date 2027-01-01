@@ -1,8 +1,9 @@
 import type { Build, Inbox, Review } from '@circi/api'
 import type { Status } from '@circi/ui'
-import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useQueryClient } from '@tanstack/react-query'
 
-import { askForReview } from '#features/builds/api/discussion.ts'
+import { askForReview, saidAsked } from '#features/builds/api/discussion.ts'
+import { decisionQueue, keptNote } from '#features/builds/api/index.ts'
 import { withBuildDecision } from '#features/builds/api/optimistic.ts'
 import { withBuildApproved } from '#features/inbox/optimistic.ts'
 import {
@@ -14,9 +15,11 @@ import {
 import { projectPath } from '#lib/api-paths.ts'
 import { findParam } from '#lib/find.ts'
 import { getJson, post, seg } from '#lib/http.ts'
-import { applyPatches, type CachePatch, patchOf, rollback } from '#lib/optimistic.ts'
-import { invalidateAll, keys } from '#lib/query-keys.ts'
+import { reviewChanged } from '#lib/live-keys.ts'
+import { type CachePatch, patchOf } from '#lib/optimistic.ts'
+import { keys } from '#lib/query-keys.ts'
 import type { SnoozeChoice } from '#lib/snooze.ts'
+import { type Change, useChange } from '#lib/use-change.ts'
 
 /** The tabs of the page, in the order of the design board. */
 export const REVIEW_TABS: readonly { value: Review.Tab; label: string; short: string }[] = [
@@ -307,120 +310,130 @@ export const requestCount = (n: number) => `${n} ${n === 1 ? 'review' : 'reviews
 const requestPath = (r: Review.Request, ...rest: (string | number)[]) =>
   projectPath(r.workspace.slug, r.project.slug, ...rest)
 
-/** Every list that shows the same facts a review changes; refetched after each of them. */
-const AFFECTED = [keys.reviews(), keys.inbox(), keys.sidebar(), keys.projects()] as const
+const scopeOf = (r: Review.Request) => ({ workspace: r.workspace.slug, project: r.project.slug })
+
+/** What a change to a request reaches, and the Projects page's count of builds that wait. */
+const affected = (r: Review.Request) => [
+  ...reviewChanged(r.workspace.slug, r.project.slug, r.build.number),
+  keys.projects(),
+]
 
 /**
- * A change to a review request: the cached lists show it at once (`patch`, applied to every tab)
- * and go back if the server says no; everything that shows the same facts is refetched when it
- * settles. `also` adds patches to other caches (the build's page).
+ * A change to a review request: every cached tab shows it at once (`patch`), and the toast says so
+ * (`said`), with Undo when the server can take it back. `more` adds what only some changes need.
  */
-function useRequestMutation<V extends Review.Request, R>(
+function useRequestChange<V extends { request: Review.Request }, R>(
   what: string,
-  mutationFn: (vars: V) => Promise<R>,
+  send: (vars: V) => Promise<R>,
   patch: (list: Review.List, vars: V) => Review.List,
-  also: (vars: V) => readonly CachePatch[] = () => [],
+  said: NonNullable<Change<V, R>['said']>,
+  more: {
+    patches?: (vars: V) => readonly CachePatch[]
+    queue?: (vars: V) => string
+  } = {},
 ) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    meta: { what },
-    mutationFn,
-    onMutate: (vars: V) =>
-      applyPatches(queryClient, [
-        patchOf<Review.List>(keys.reviews(), (list) => patch(list, vars)),
-        ...also(vars),
-      ]),
-    onError: (_error, _vars, snapshot) => rollback(queryClient, snapshot),
-    onSettled: (_data, _error, r) =>
-      invalidateAll(
-        queryClient,
-        ...AFFECTED,
-        keys.build(r.workspace.slug, r.project.slug, r.build.number),
-      ),
+  return useChange<V, R>({
+    what,
+    send,
+    patches: (vars) => [
+      patchOf<Review.List>(keys.reviews(), (list) => patch(list, vars)),
+      ...(more.patches?.(vars) ?? []),
+    ],
+    refresh: ({ request }) => affected(request),
+    said,
+    ...(more.queue ? { queue: more.queue } : {}),
   })
 }
 
 /** Approves the request's build. The server also clears the Inbox entry, so both lists are refetched. */
 export function useApproveRequest() {
-  return useRequestMutation(
+  return useRequestChange(
     'approve',
-    (r: Review.Request) =>
+    ({ request: r }: { request: Review.Request }) =>
       post<Review.Decided>(requestPath(r, 'builds', r.build.number, 'review'), {
         state: 'approved',
       }),
-    (list, r) => withRequestClosed(list, r.id),
-    (r) => [
-      patchOf<Build.Detail>(keys.build(r.workspace.slug, r.project.slug, r.build.number), (d) =>
-        withBuildDecision(d, 'approved'),
-      ),
-      patchOf<Inbox.List>(keys.inbox(), (list) =>
-        withBuildApproved(list, {
-          workspace: r.workspace.slug,
-          project: r.project.slug,
-          number: r.build.number,
-        }),
-      ),
-    ],
+    (list, { request }) => withRequestClosed(list, request.id),
+    (answer, { request: r }) => ({
+      message: `Approved ${requestName(r)}${keptNote(answer)}`,
+      undo: answer.undo,
+      scope: scopeOf(r),
+    }),
+    {
+      patches: ({ request: r }) => [
+        patchOf<Build.Detail>(keys.build(r.workspace.slug, r.project.slug, r.build.number), (d) =>
+          withBuildDecision(d, 'approved'),
+        ),
+        patchOf<Inbox.List>(keys.inbox(), (list) =>
+          withBuildApproved(list, { ...scopeOf(r), number: r.build.number }),
+        ),
+      ],
+      queue: ({ request: r }) => decisionQueue(r.workspace.slug, r.project.slug),
+    },
   )
 }
 
 export function useSnoozeRequest() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    meta: { what: 'snooze the request' },
-    mutationFn: ({ request, choice }: { request: Review.Request; choice: SnoozeChoice }) =>
-      post<Review.Snoozed>(requestPath(request, 'review-requests', request.id, 'snooze'), choice),
-    onMutate: ({ request, choice }) =>
-      applyPatches(queryClient, [
-        patchOf<Review.List>(keys.reviews(), (list) =>
-          withRequestSnoozed(list, request.id, choice),
-        ),
-      ]),
-    onError: (_error, _vars, snapshot) => rollback(queryClient, snapshot),
-    onSettled: () => invalidateAll(queryClient, ...AFFECTED),
-  })
+  return useRequestChange(
+    'snooze the request',
+    ({ request: r, choice }: { request: Review.Request; choice: SnoozeChoice }) =>
+      post<Review.Snoozed>(requestPath(r, 'review-requests', r.id, 'snooze'), choice),
+    (list, { request, choice }) => withRequestSnoozed(list, request.id, choice),
+    ({ undo }, { request: r }) => ({
+      message: `Snoozed ${requestName(r)}`,
+      undo,
+      scope: scopeOf(r),
+    }),
+  )
 }
 
 export function useUnsnoozeRequest() {
-  return useRequestMutation(
+  return useRequestChange(
     'unsnooze the request',
-    (r: Review.Request) =>
+    ({ request: r }: { request: Review.Request }) =>
       post<Review.Snoozed>(requestPath(r, 'review-requests', r.id, 'unsnooze'), {}),
-    (list, r) => withRequestAwake(list, r.id),
+    (list, { request }) => withRequestAwake(list, request.id),
+    ({ undo }, { request: r }) => ({
+      message: `Unsnoozed ${requestName(r)}`,
+      undo,
+      scope: scopeOf(r),
+    }),
+  )
+}
+
+/** Dismisses a request. No Undo: the server keeps nothing to take it back with. */
+export function useDismissRequest() {
+  return useRequestChange(
+    'dismiss the request',
+    ({ request: r }: { request: Review.Request }) =>
+      post(requestPath(r, 'review-requests', r.id, 'dismiss'), {}),
+    (list, { request }) => withoutRequest(list, request.id),
+    (_answer, { request: r }) => ({ message: `Dismissed ${requestName(r)}` }),
   )
 }
 
 /** Tells the reviewer again; the server allows it once per 24 hours, and only to whoever asked. */
 export function useNudgeRequest() {
-  return useMutation({
-    meta: { what: 'nudge' },
-    mutationFn: (r: Review.Request) => post(requestPath(r, 'review-requests', r.id, 'nudge'), {}),
+  return useChange({
+    what: 'nudge',
+    send: (r: Review.Request) => post(requestPath(r, 'review-requests', r.id, 'nudge'), {}),
+    refresh: () => [],
+    said: (_answer, r) => ({ message: `Nudged ${r.reviewer.name}` }),
   })
-}
-
-export function useDismissRequest() {
-  return useRequestMutation(
-    'dismiss the request',
-    (r: Review.Request) => post(requestPath(r, 'review-requests', r.id, 'dismiss'), {}),
-    (list, r) => withoutRequest(list, r.id),
-  )
 }
 
 export function useRequestReview() {
   const queryClient = useQueryClient()
-  const refresh = () => invalidateAll(queryClient, ...AFFECTED)
-  return useMutation({
-    meta: { what: 'ask for a review' },
-    mutationFn: ({ request, reviewerId }: { request: Review.Request; reviewerId: string }) =>
-      askForReview(
-        queryClient,
-        {
-          workspace: request.workspace.slug,
-          project: request.project.slug,
-          number: request.build.number,
-        },
-        reviewerId,
-      ),
-    onSuccess: () => refresh(),
+  return useChange({
+    what: 'ask for a review',
+    send: ({
+      request: r,
+      reviewer,
+    }: {
+      request: Review.Request
+      reviewer: { id: string; name: string }
+    }) => askForReview(queryClient, { ...scopeOf(r), number: r.build.number }, reviewer.id),
+    refresh: ({ request }) => affected(request),
+    said: (answer, { request, reviewer }) => saidAsked(answer, reviewer.name, scopeOf(request)),
   })
 }

@@ -25,7 +25,7 @@ export function WorkspaceGeneralPage() {
     <Frame
       workspace={{ slug: workspace, name: data?.name ?? workspace }}
       page="General"
-      loading={!data && !error}
+      loading={!data}
       error={error}
       onRetry={() => void refetch()}
       notFound="This workspace doesn't exist"

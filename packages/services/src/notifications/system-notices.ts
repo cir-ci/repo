@@ -1,8 +1,12 @@
 import type { Database } from '@circi/db'
-import { listProjectMembers, listWorkspaceMemberRoles } from '@circi/db/queries'
+import {
+  listInstanceAdminSignIns,
+  listProjectMembers,
+  listWorkspaceMemberRoles,
+} from '@circi/db/queries'
 import { markInstallationNeedsAttention } from '@circi/db/queue'
 import { setIntegrationAttention } from '@circi/db/repositories'
-import { integrationRegistry } from '@circi/integrations'
+import { integrationRegistry, isPrivateServerReason } from '@circi/integrations'
 
 import { canManageWorkspace } from '#src/access/index.ts'
 
@@ -18,7 +22,8 @@ import { notify } from './notifications.ts'
 export namespace notifyConnectionNeedsAttention {
   export interface Input {
     workspaceId: string
-    integrationId: string
+    /** Null for a workspace's identity provider, which isn't an integration. */
+    integrationId: string | null
     /** The integration kind (`github`, `slack`…). */
     kind: string
     /** What a person calls the connection. */
@@ -36,16 +41,26 @@ export async function notifyConnectionNeedsAttention(
   const managers = members.filter(
     (m) => canManageWorkspace({ userId: m.userId, instanceAdmin: false, role: m.role }).allow,
   )
-  for (const manager of managers) {
+  // An address only the operator can allow: the instance admins hear of it too. One who doesn't
+  // manage the workspace gets it as a notice of the instance, or their inbox wouldn't show it.
+  const managing = new Set(managers.map((m) => m.userId))
+  const operators = isPrivateServerReason(input.reason)
+    ? (await listInstanceAdminSignIns(db)).filter((a) => !managing.has(a.userId))
+    : []
+  const recipients = [
+    ...managers.map((m) => ({ userId: m.userId, workspaceId: input.workspaceId })),
+    ...operators.map((a) => ({ userId: a.userId, workspaceId: null })),
+  ]
+  for (const recipient of recipients) {
     // eslint-disable-next-line no-await-in-loop -- one transaction, one connection
     await notify(db, {
-      userId: manager.userId,
+      userId: recipient.userId,
       kind: 'connection_needs_attention',
       // The workspace is what the inbox checks the person's role and sign-in method against.
-      workspaceId: input.workspaceId,
+      workspaceId: recipient.workspaceId,
       actorId: null,
       payload: {
-        integrationId: input.integrationId,
+        ...(input.integrationId ? { integrationId: input.integrationId } : {}),
         integrationKind: input.kind,
         // Whether it reports on pull requests, from the registry (the dashboard words it by this).
         git: Boolean(integrationRegistry.get(input.kind)?.capabilities.git),
@@ -54,7 +69,7 @@ export async function notifyConnectionNeedsAttention(
       },
     })
   }
-  return managers.length
+  return recipients.length
 }
 
 /**

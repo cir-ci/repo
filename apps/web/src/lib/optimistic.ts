@@ -3,8 +3,11 @@ import type { QueryClient, QueryKey } from '@tanstack/react-query'
 /** One cached query family changed ahead of the server; make one with `patchOf`. */
 export interface CachePatch {
   key: QueryKey
-  /** Applies the change to every loaded entry under `key`; returns what each held before. */
-  run: (queryClient: QueryClient) => [QueryKey, unknown][]
+  /**
+   * Applies the change to every loaded entry under `key` (or only to `entry`, one of them);
+   * returns what each held before.
+   */
+  run: (queryClient: QueryClient, entry?: QueryKey) => [QueryKey, unknown][]
 }
 
 /** What was cached before the patches, to put back if the server says no. */
@@ -16,9 +19,10 @@ export interface Snapshot {
 export function patchOf<T>(key: QueryKey, patch: (data: T) => T): CachePatch {
   return {
     key,
-    run: (queryClient) => {
+    run: (queryClient, entry) => {
       const before: [QueryKey, unknown][] = []
-      for (const [entryKey, data] of queryClient.getQueriesData<T>({ queryKey: key })) {
+      const filter = entry ? { queryKey: entry, exact: true } : { queryKey: key }
+      for (const [entryKey, data] of queryClient.getQueriesData<T>(filter)) {
         if (data === undefined) continue
         before.push([entryKey, data])
         queryClient.setQueryData<T>(entryKey, patch(data))

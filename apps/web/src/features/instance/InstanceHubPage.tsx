@@ -61,7 +61,7 @@ export function InstanceHubPage() {
     <PageFrame
       crumbs={[]}
       title={name}
-      loading={!settings.data && !settings.error}
+      loading={!settings.data}
       error={settings.error}
       onRetry={() => void settings.refetch()}
       forbidden={isForbidden(settings.error) ? <InstanceAdminsOnly /> : null}

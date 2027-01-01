@@ -18,9 +18,11 @@ import { projectMembersQuery } from '#features/projects/api/members.ts'
 import { projectPath } from '#lib/api-paths.ts'
 import { authClient } from '#lib/auth-client.ts'
 import { getJson, post, send } from '#lib/http.ts'
+import { reviewChanged } from '#lib/live-keys.ts'
 import type { Mention } from '#lib/mentions.ts'
 import { applyPatches, patchOf, rollback } from '#lib/optimistic.ts'
 import { invalidateAll, keys } from '#lib/query-keys.ts'
+import { type Said, useChange } from '#lib/use-change.ts'
 
 /** The project's members as @mention candidates (empty while they load). */
 export function useMentionMembers(workspace: string, project: string): Mention.Member[] {
@@ -186,11 +188,26 @@ export async function askForReview(
 /** Asks a workspace member to review the build; the activity shows the request. */
 export function useRequestReview(workspace: string, project: string, number: number) {
   const queryClient = useQueryClient()
-  return useMutation({
-    meta: { what: 'ask for a review' },
-    mutationFn: (reviewerId: string) =>
-      askForReview(queryClient, { workspace, project, number }, reviewerId),
-    onSuccess: () =>
-      invalidateAll(queryClient, keys.activity(workspace, project, number), keys.reviews()),
+  return useChange({
+    what: 'ask for a review',
+    send: (person: { id: string; name: string }) =>
+      askForReview(queryClient, { workspace, project, number }, person.id),
+    refresh: () => reviewChanged(workspace, project, number),
+    said: (answer, person) => saidAsked(answer, person.name, { workspace, project }),
   })
 }
+
+/** The toast for asking one person: with Undo, unless they had an open request already. */
+export const saidAsked = (
+  answer: Review.BulkRequested,
+  name: string,
+  scope: { workspace: string; project: string },
+): Said =>
+  answer.requests[0]?.created
+    ? {
+        message: `Asked ${name} to review`,
+        undo: answer.undo,
+        scope,
+        undoFailed: "Couldn't cancel the request",
+      }
+    : { message: `${name} already has an open request` }

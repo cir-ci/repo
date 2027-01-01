@@ -7,7 +7,7 @@ import { createUser } from '@circi/auth'
 import { signState, verifyState } from '@circi/core/node'
 import { getSetting, listIntegrations } from '@circi/db/queries'
 import * as schema from '@circi/db/schema'
-import { createTestDb } from '@circi/db/testing'
+import { createTestDb, seedAccount } from '@circi/db/testing'
 import type { IntegrationDefinition } from '@circi/integrations'
 import { FsStorage } from '@circi/storage'
 import { eq } from 'drizzle-orm'
@@ -44,6 +44,8 @@ const INSTALLED = new Set(['501', '502', '503'])
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
+let repositoriesPerPage = 1
+
 const githubFetch: typeof fetch = async (input, init) => {
   const url = new URL(
     typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
@@ -76,8 +78,16 @@ const githubFetch: typeof fetch = async (input, init) => {
       201,
     )
   }
+  if (/^\/app\/installations\/\d+$/.test(url.pathname)) {
+    return json({ account: { id: 77, type: 'Organization' } })
+  }
   if (url.pathname === '/installation/repositories') {
-    return json({ repositories: [{ full_name: 'acme/web' }] })
+    const page = url.searchParams.get('page')
+    return json({
+      repositories: Array.from({ length: repositoriesPerPage }, (_, i) => ({
+        full_name: i === 0 ? 'acme/web' : `acme/web-${page}-${i}`,
+      })),
+    })
   }
   if (url.pathname === '/app') {
     return json({ slug: 'env-app', name: 'Env App', html_url: 'https://github.com/apps/env-app' })
@@ -131,6 +141,9 @@ await addMember(auth, t.db, {
   email: member.email,
   role: 'member',
 })
+// Both owners administer the installations on GitHub.
+await seedAccount(t.db, { userId: acme.owner.id, accountId: '77' })
+await seedAccount(t.db, { userId: rival.owner.id, accountId: '77' })
 const adminCookie = await signIn(app, 'instance-admin@acme.test', 'admin-password-long-1')
 const memberCookie = await signIn(app, member.email, 'member-password-long-1')
 const ownerCookie = await signIn(app, acme.owner.email, acme.owner.password)
@@ -433,6 +446,34 @@ describe('installing the App in a workspace', () => {
     )
     expect(again.statusCode).toBe(302)
   })
+
+  it.each([
+    ["isn't the person's", 'none', 1, 'not-administrator'],
+    ['has too many repositories to check', '78', 100, 'needs-instance-admin'],
+  ])(
+    'goes back to the integrations page when the installation %s',
+    async (_, account, perPage, reason) => {
+      await installApp()
+      const own = eq(schema.account.accountId, '77')
+      await t.db.update(schema.account).set({ accountId: account }).where(own)
+      repositoriesPerPage = perPage
+      try {
+        const state = await installState(ownerCookie, acme.workspaceSlug)
+        const res = await setup(
+          `installation_id=501&state=${encodeURIComponent(state)}`,
+          ownerCookie,
+        )
+        expect(res.statusCode).toBe(302)
+        expect(res.headers.location).toContain(`?connect=denied&kind=github&reason=${reason}`)
+      } finally {
+        repositoriesPerPage = 1
+        await t.db
+          .update(schema.account)
+          .set({ accountId: '77' })
+          .where(eq(schema.account.accountId, account))
+      }
+    },
+  )
 
   it('refuses an installation another workspace uses (409), one GitHub does not have (404) and a non-admin (403)', async () => {
     await installApp()

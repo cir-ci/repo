@@ -31,7 +31,11 @@ export const dashboardReviewRoutes: FastifyPluginAsync<Deps.Dashboard> = async (
     const { state, reason } = parse(body, req.body)
     const { build, user, project } = await loadBuild(deps, req, { notFound: 'Build not found' })
 
-    const { build: updated, undo } = await reviewBuildUndoable(deps.db, {
+    const {
+      build: updated,
+      undo,
+      keptOnDefaultBranch,
+    } = await reviewBuildUndoable(deps.db, {
       buildId: build.id,
       projectId: project.id,
       userId: user.id,
@@ -46,6 +50,7 @@ export const dashboardReviewRoutes: FastifyPluginAsync<Deps.Dashboard> = async (
         reviewStatus: updated.reviewStatus,
       },
       undo: presentUndo(undo),
+      ...(keptOnDefaultBranch.length > 0 ? { keptOnDefaultBranch } : {}),
     }
     return payload
   })
@@ -58,7 +63,11 @@ export const dashboardReviewRoutes: FastifyPluginAsync<Deps.Dashboard> = async (
     const { snapshotNames, decision, reason } = parse(snapshotsBody, req.body)
     const { build, user, project } = await loadBuild(deps, req, { notFound: 'Build not found' })
 
-    const { build: updated, undo } = await reviewSnapshotsUndoable(deps.db, {
+    const {
+      build: updated,
+      undo,
+      keptOnDefaultBranch,
+    } = await reviewSnapshotsUndoable(deps.db, {
       buildId: build.id,
       projectId: project.id,
       userId: user.id,
@@ -74,6 +83,7 @@ export const dashboardReviewRoutes: FastifyPluginAsync<Deps.Dashboard> = async (
         reviewStatus: updated.reviewStatus,
       },
       undo: presentUndo(undo),
+      ...(keptOnDefaultBranch.length > 0 ? { keptOnDefaultBranch } : {}),
     }
     return payload
   })

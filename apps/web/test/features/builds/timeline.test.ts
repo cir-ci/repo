@@ -70,7 +70,7 @@ describe('timelineItems', () => {
       'Review request for Grace was answered',
       'rejected the build',
       'Approved automatically: a build on the default branch',
-      'Rejected automatically: an earlier build of this commit, with the same screenshots, was rejected',
+      'Rejected automatically: an earlier build of this commit or pull request, with the same screenshots, was rejected',
       'replied on home',
     ])
     expect(items[1]?.quote).toBe('out of memory')

@@ -3,6 +3,7 @@ export { deliverNotification } from './deliver-notification.ts'
 export { deliverWebhook } from './deliver-webhook.ts'
 export { integrationEvent } from './integration-event.ts'
 export { pruneFinishedJobs, runExclusive } from './sweeps.ts'
+export { refreshStaleChecks } from './stale-checks.ts'
 export { notifyGit } from './notify-git.ts'
 export { importSiteArtifact, noteSiteArtifactGiveUp } from './site-artifact.ts'
 export { sendNotificationEmail } from './send-notification-email.ts'
@@ -13,6 +14,7 @@ export {
   JOBS_CHANNEL,
   QUEUES,
   completeJob,
+  deferJob,
   extendJobLease,
   failExpiredJobs,
   failJob,

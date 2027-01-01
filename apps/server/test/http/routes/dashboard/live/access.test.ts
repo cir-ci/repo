@@ -113,13 +113,14 @@ describe('access changes on an open stream', () => {
     expect(kept.ended()).toBe(false)
   })
 
-  it('ends the stream when its person signs out everywhere', async () => {
+  it('ends the stream when its person signs out of their other sessions', async () => {
     const m = await newMember('revoked')
+    const elsewhere = await signIn(fx.app, m.who.email, m.who.password)
     const s = await stream(m.cookie)
     const sessions = await fx.app.inject({
       method: 'POST',
-      url: '/api/auth/revoke-sessions',
-      headers: { ...json, cookie: m.cookie },
+      url: '/api/auth/revoke-other-sessions',
+      headers: { ...json, cookie: elsewhere },
       payload: {},
     })
     expect(sessions.statusCode).toBe(200)

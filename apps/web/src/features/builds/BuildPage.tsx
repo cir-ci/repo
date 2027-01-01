@@ -24,7 +24,12 @@ export function BuildPage() {
   useProcessingAnnouncement(data)
   const names = useCrumbNames(params.workspace, params.project)
 
-  if (data) return <BuildReview data={data} />
+  // One per build: a dialog, a draft or an answer of one build never lands on another.
+  if (data) {
+    return (
+      <BuildReview key={`${params.workspace}/${params.project}/${params.number}`} data={data} />
+    )
+  }
 
   // The breadcrumb is known from the URL, so only the rest waits; placeholders keep the layout still.
   return (

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -112,6 +112,77 @@ describe('uploadCaptures', () => {
     expect((await run({ strict: true }, down)).result.exitCode).toBe(2)
     expect((await run({ strict: true, strictExitCode: 1 }, down)).result.exitCode).toBe(1)
   })
+
+  describe('with wait, which is a gate', () => {
+    const CI = { CI: 'true' }
+    const NO_TOKEN = { wait: true, token: undefined }
+
+    it('fails the run when the upload fails, without strict', async () => {
+      const { result } = await run({ wait: true }, down)
+      expect(result).toEqual({ status: 'failed', exitCode: 2 })
+      expect((await run({ wait: true, strictExitCode: 1 }, down)).result.exitCode).toBe(1)
+    })
+
+    it('fails the run when nothing was captured', async () => {
+      const { result, lines, calls } = await run({ wait: true, isEmpty: async () => true })
+      expect(result).toEqual({ status: 'empty', exitCode: 2 })
+      expect(lines).toEqual(['[circi] error: wait is set, but the run took no screenshots'])
+      expect(calls).toHaveLength(0)
+    })
+
+    it("fails a CI job without a token, but not a run on someone's own machine", async () => {
+      const onCi = await run({ ...NO_TOKEN, env: CI })
+      expect(onCi.result).toEqual({ status: 'skipped', exitCode: 2 })
+      expect(onCi.lines.join()).toContain('set CIRCI_API_URL and CIRCI_TOKEN')
+      expect((await run({ ...NO_TOKEN, env: {} })).result.exitCode).toBe(0)
+      // Without wait a missing token stays a notice.
+      expect((await run({ token: undefined, env: CI })).result.exitCode).toBe(0)
+    })
+
+    it("skips a fork's pull request, which has no secrets, and says why", async () => {
+      const fork = {
+        GITLAB_CI: 'true',
+        CI_MERGE_REQUEST_IID: '7',
+        CI_MERGE_REQUEST_SOURCE_PROJECT_ID: '1',
+        CI_MERGE_REQUEST_PROJECT_ID: '2',
+      }
+      const { result, lines } = await run({ ...NO_TOKEN, env: fork })
+      expect(result).toEqual({ status: 'skipped', exitCode: 0 })
+      expect(lines).toEqual([
+        '[circi] skipped: this pull request comes from a fork, and CI gives forks no secrets',
+      ])
+      const dependabot = {
+        GITHUB_ACTIONS: 'true',
+        GITHUB_EVENT_NAME: 'pull_request',
+        GITHUB_ACTOR: 'dependabot[bot]',
+      }
+      expect((await run({ ...NO_TOKEN, env: dependabot })).result.exitCode).toBe(0)
+    })
+  })
+
+  describe('after a run whose tests failed or were interrupted', () => {
+    it('uploads nothing, since the missing screenshots would show as removed', async () => {
+      const failed = await run({ testRun: 'failed' })
+      expect(failed.result).toEqual({ status: 'withheld', exitCode: 0 })
+      expect(failed.calls).toHaveLength(0)
+      expect(failed.lines.join()).toContain('nothing uploaded: tests failed')
+      const interrupted = await run({ testRun: 'interrupted' })
+      expect(interrupted.calls).toHaveLength(0)
+      expect(interrupted.lines.join()).toContain('the run was interrupted')
+    })
+
+    it('says that the build of a sharded run is left without this shard', async () => {
+      const { calls, lines } = await run({ testRun: 'failed', shard: { index: 1, total: 4 } })
+      expect(calls).toHaveLength(0)
+      expect(lines.at(-1)).toContain("shard 2 of 4: the build can't finish without it")
+    })
+
+    it('uploads anyway with uploadOnFailure', async () => {
+      const { result, calls } = await run({ testRun: 'failed', uploadOnFailure: true })
+      expect(result.status).toBe('uploaded')
+      expect(calls).toHaveLength(1)
+    })
+  })
 })
 
 describe('writeCapture', () => {
@@ -211,5 +282,33 @@ describe('uploadSiteAfter', () => {
     expect(lenient.lines).toEqual(['[circi] site upload failed: That site is too big'])
     expect((await site({ strict: true }, tooBig)).result.exitCode).toBe(2)
     expect((await site({ strict: true, strictExitCode: 1 }, tooBig)).result.exitCode).toBe(1)
+  })
+})
+
+describe('images from before the run', () => {
+  it('are counted in one line that names the folder, and those of the run are not', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'circi-older-'))
+    try {
+      await mkdir(join(dir, 'a'))
+      await Promise.all(
+        ['a/new.png', 'a/logo.png', 'old.png'].map((f) => writeFile(join(dir, f), 'x')),
+      )
+      const startedAt = Date.now()
+      const now = await run({ dir, startedAt })
+      expect(now.lines.join()).not.toContain('from this run')
+      const before = new Date(startedAt - 60_000)
+      await utimes(join(dir, 'a/logo.png'), before, before)
+      const one = await run({ dir, startedAt })
+      expect(one.lines).toContain(
+        `[circi] 1 image in the folder isn't from this run and will be uploaded too: ${dir}`,
+      )
+      await utimes(join(dir, 'old.png'), before, before)
+      const two = await run({ dir, startedAt })
+      expect(two.lines).toContain(
+        `[circi] 2 images in the folder aren't from this run and will be uploaded too: ${dir}`,
+      )
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 })

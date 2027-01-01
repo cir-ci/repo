@@ -136,7 +136,7 @@ function reviewText(e: Activity.Event & { type: 'review' }): string {
   const verb = e.state === 'approved' ? 'approved' : 'rejected'
   if (e.source === 'auto') return 'Approved automatically: a build on the default branch'
   if (e.source === 'rerun') {
-    return `${e.state === 'approved' ? 'Approved' : 'Rejected'} automatically: an earlier build of this commit, with the same screenshots, was ${verb}`
+    return `${e.state === 'approved' ? 'Approved' : 'Rejected'} automatically: an earlier build of this commit or pull request, with the same screenshots, was ${verb}`
   }
   return e.by ? `${verb} the build` : `Build ${verb} by someone who has left`
 }

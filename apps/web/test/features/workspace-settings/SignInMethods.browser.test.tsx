@@ -154,3 +154,26 @@ describe('SignInMethods', () => {
     expect(page.getByRole('alert').elements()).toHaveLength(1)
   })
 })
+
+describe('a change someone else saves while the page is open', () => {
+  it('keeps the draft, and shows in the methods left alone', async () => {
+    await page.viewport(1000, 800)
+    let answer = auth()
+    const calls = fakeFetch({
+      [`GET ${SSO}`]: { providers: [] },
+      [`GET ${PATH}`]: () => answer,
+      [`PATCH ${PATH}`]: { settings: {} },
+    })
+    const { queryClient } = await renderPage(<SignInMethods workspace="acme" />)
+    const password = page.getByRole('checkbox', { name: /^Password/ })
+    await password.click()
+    answer = auth({ email: true })
+    await queryClient.invalidateQueries()
+    await expect.element(page.getByRole('checkbox', { name: /^Email code/ })).toBeChecked()
+    await expect.element(password).not.toBeChecked()
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect
+      .poll(() => calls.find((c) => c.method === 'PATCH')?.body)
+      .toEqual({ passwordLoginEnabled: false })
+  })
+})

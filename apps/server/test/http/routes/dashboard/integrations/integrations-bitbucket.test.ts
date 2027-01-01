@@ -183,11 +183,14 @@ describe('Bitbucket mapping page and project mapping', () => {
       canManage: true,
       integration: { kind: 'bitbucket', name: 'acme-ws', needsAttention: false },
       webhook: {
-        url: `${ORIGIN}/webhooks/bitbucket`,
-        secret: derivedWebhookSecret(AUTH_SECRET, 'bitbucket'),
+        url: `${ORIGIN}/webhooks/bitbucket/${id}`,
+        secret: expect.stringMatching(/^[0-9a-f]{64}$/),
       },
       projects: [{ slug: 'web', mapping: null }],
     })
+    // The integration's own secret, the same one each time.
+    expect(manager.webhook.secret).not.toBe(derivedWebhookSecret(AUTH_SECRET, 'bitbucket'))
+    expect((await call('GET', url, ownerCookie)).json().webhook).toEqual(manager.webhook)
     const member = (await call('GET', url, louCookie)).json()
     expect(member).toMatchObject({ canManage: false, webhook: { secret: null } })
     expect(JSON.stringify(member)).not.toContain('newer')
