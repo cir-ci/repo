@@ -1,5 +1,5 @@
 import { createMemoryHistory } from '@tanstack/react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
 import { createAppRouter } from '#app/router.tsx'
@@ -211,20 +211,20 @@ describe('Inbox and its page', () => {
 
 describe('a held J', () => {
   it('writes the address once it rests, while page and drawer are at the same row at once', async () => {
-    fullInbox(200)
+    fullInbox(30)
     const { router, href } = await open('/inbox')
     await expect.poll(href).toContain('item=n1')
     const written = writes(router)
-    // At most one write in each rest: under the 100 in 10 seconds WebKit allows, however slowly the
-    // keys arrive on a busy machine.
-    const start = performance.now()
-    await userEvent.keyboard('j'.repeat(150))
+    // The clock stands still, so that how fast the keys arrive doesn't matter.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => void vi.useRealTimers())
+    await userEvent.keyboard('j'.repeat(20))
     // Before the address says so.
-    expect([markedAt(), selectedAt()]).toEqual([150, 150])
-    await expect.poll(href).toContain('item=n151')
-    expect(written.length).toBeLessThanOrEqual(
-      Math.min(75, Math.ceil((performance.now() - start) / REST_MS)),
-    )
+    expect([markedAt(), selectedAt()]).toEqual([20, 20])
+    expect(written).toEqual([])
+    vi.advanceTimersByTime(REST_MS)
+    await expect.poll(href).toContain('item=n21')
+    expect(written).toHaveLength(1)
   })
 
   it('goes on from where it is when the address catches up with an earlier step', async () => {

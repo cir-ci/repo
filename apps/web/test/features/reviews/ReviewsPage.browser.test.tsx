@@ -1,5 +1,5 @@
 import { AppFrame } from '@circi/ui'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
 import { validateReviewsSearch } from '#features/reviews/api.ts'
@@ -311,27 +311,27 @@ describe('ReviewsPage', () => {
       'GET /api/reviews': {
         body: {
           tab: 'for-you',
-          requests: Array.from({ length: 200 }, (_, i) => request(`r${i + 1}`, i + 1)),
+          requests: Array.from({ length: 30 }, (_, i) => request(`r${i + 1}`, i + 1)),
         },
       },
     })
     const { router } = await show('/workspaces/acme/reviews?review=r1')
     await expect.element(page.getByRole('heading', { name: 'Build #1' })).toBeVisible()
     const replace = vi.spyOn(router.history, 'replace')
-    // At most one write in each rest: under the 100 in 10 seconds WebKit allows, however slowly the
-    // keys arrive on a busy machine.
-    const start = performance.now()
-    await userEvent.keyboard('j'.repeat(150))
+    // The clock stands still, so that how fast the keys arrive doesn't matter.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => void vi.useRealTimers())
+    await userEvent.keyboard('j'.repeat(20))
     expect(
       page
         .getByRole('region', { name: 'Selected review' })
-        .getByRole('heading', { name: 'Build #151' })
+        .getByRole('heading', { name: 'Build #21' })
         .query(),
     ).not.toBeNull()
-    await expect.poll(() => router.state.location.search).toMatchObject({ review: 'r151' })
-    expect(replace.mock.calls.length).toBeLessThanOrEqual(
-      Math.min(75, Math.ceil((performance.now() - start) / REST_MS)),
-    )
+    expect(replace).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(REST_MS)
+    await expect.poll(() => router.state.location.search).toMatchObject({ review: 'r21' })
+    expect(replace).toHaveBeenCalledOnce()
   })
 
   it('goes on from where it is when the address catches up with an earlier step', async () => {
