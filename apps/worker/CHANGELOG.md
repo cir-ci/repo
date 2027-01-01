@@ -1,5 +1,21 @@
 # @circi/worker
 
+## 0.0.2
+
+### Patch Changes
+
+- [#63](https://github.com/cir-ci/repo/pull/63) [`7bcbb11`](https://github.com/cir-ci/repo/commit/7bcbb1181030e53e3e923f0180b33f462a94a873) Thanks [@michaelhazan](https://github.com/michaelhazan)! - A build can no longer stay "processing" for ever when the worker stops at the wrong moment. CirCI now looks for processing builds that no job is working on, fails them with the last error, and they can be re-run.
+
+- [#63](https://github.com/cir-ci/repo/pull/63) [`7bcbb11`](https://github.com/cir-ci/repo/commit/7bcbb1181030e53e3e923f0180b33f462a94a873) Thanks [@michaelhazan](https://github.com/michaelhazan)! - A commit no longer gets several CirCI checks when the pull request comment fails after the check was created. The extra checks never updated, and their Approve and Reject buttons did nothing. Reporting to a git host also no longer holds a database connection while it waits for an answer, and builds of one project waiting their turn don't take up worker lanes.
+
+- [#63](https://github.com/cir-ci/repo/pull/63) [`7bcbb11`](https://github.com/cir-ci/repo/commit/7bcbb1181030e53e3e923f0180b33f462a94a873) Thanks [@michaelhazan](https://github.com/michaelhazan)! - A git host or storage that is down for a while no longer fails builds or leaves merge checks stale. Builds and merge checks are now retried for over an hour while the outage lasts, instead of about 30 seconds, so a build can stay "processing" for that long. CirCI also waits as long as a git host's `Retry-After` or rate limit asks, and looks every 5 minutes for merge checks that don't show their build's current state. The migration adds four columns without rewriting a table, and two small indexes: building the one on `snapshot_reviews` reads that table once, and reviews wait meanwhile.
+
+- [#63](https://github.com/cir-ci/repo/pull/63) [`7bcbb11`](https://github.com/cir-ci/repo/commit/7bcbb1181030e53e3e923f0180b33f462a94a873) Thanks [@michaelhazan](https://github.com/michaelhazan)! - A build that finished no longer turns into a failed one when an old failure is recorded late, for example when its last shard arrived just as the upload timed out, or when the worker stopped right after completing it.
+
+- [#53](https://github.com/cir-ci/repo/pull/53) [`d7e643c`](https://github.com/cir-ci/repo/commit/d7e643cc99088f127e5b8cb3ea410a89969b56b4) Thanks [@michaelhazan](https://github.com/michaelhazan)! - Each package now typechecks, tests and builds on its own, with its configs from three new config packages: `@circi/typescript-config` (one tsconfig per kind of package), `@circi/vitest-config` (one Vitest config per kind) and `@circi/tsdown-config` (one build config per built package). Turborepo caches every package's typecheck and tests separately, so a change reruns only the packages it touches and the ones that depend on them, and a release's version bumps no longer rerun the whole gate. Nothing in what the packages ship changes: the built output is byte for byte the same.
+
+- [#57](https://github.com/cir-ci/repo/pull/57) [`f16b179`](https://github.com/cir-ci/repo/commit/f16b179813a2867e5aa1626213ef28017465471f) Thanks [@michaelhazan](https://github.com/michaelhazan)! - Tests now run on a real Postgres server instead of PGlite, an in-process copy of Postgres. Each test file gets its own database, copied from one migrated template database on that server. Each PGlite database had used several gigabytes in the test process. Now the server holds the data, so the gate's test jobs need much less memory. On your machine, Testcontainers starts a `postgres:18-alpine` container the first time and later runs reuse it, so Docker must be running. On CI, and anywhere `CIRCI_TEST_DATABASE_URL` is set, the tests use that server instead. Production code is unchanged.
+
 ## 0.0.1
 
 ### Patch Changes

@@ -6,7 +6,7 @@ services:
   caddy:
     # Released with the app, at the same version, with the Route53 module. For another DNS provider, change
     # caddy/Dockerfile and add docker-compose.caddy-build.yml.
-    image: ghcr.io/cir-ci/circi-caddy:${CIRCI_VERSION:-0.2.1}
+    image: ghcr.io/cir-ci/circi-caddy:${CIRCI_VERSION:-0.3.0}
     restart: unless-stopped
     ports:
       - '80:80'

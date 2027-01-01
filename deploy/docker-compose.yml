@@ -34,7 +34,7 @@ services:
 
   circi:
     # The default is this checkout's release: `pnpm version-packages` writes it (scripts/sync-chart-version.mjs).
-    image: ghcr.io/cir-ci/circi:${CIRCI_VERSION:-0.2.1}
+    image: ghcr.io/cir-ci/circi:${CIRCI_VERSION:-0.3.0}
     restart: unless-stopped
     command: ['all']
     environment:
