@@ -1,0 +1,99 @@
+name: Fork CI
+# CircleCI runs through its GitHub App, which never builds pull requests from forks
+# (https://circleci.com/docs/guides/orchestrate/github-trigger-event-options/), so nobody outside can
+# start paid machines. When a maintainer presses "Approve workflows" on a fork's pull request (see
+# `fork-approval.yml`), the exact commit is pushed to `fork/pr-<number>`, a branch of this repository,
+# which CircleCI builds. The statuses land on the commit, so on the pull request too.
+#
+# Approving runs the fork's code in CI with what CircleCI's jobs can read: read the diff first. The
+# repository must ask for approval of ALL external contributors (Settings, Actions, General): with
+# GitHub's default, only a first pull request waits, and the later ones would run unread.
+#
+# Both events run this file from `main`, with a write token of the cir-ci GitHub App. Nothing from the
+# fork is checked out or run here, its commit is only fetched and pushed, so the key never meets fork code.
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] nothing from the fork is checked out or run, its commit is only fetched and pushed (see the note above)
+    workflows: ['Fork approval']
+    types:
+      - completed
+  pull_request_target: # zizmor: ignore[dangerous-triggers] only removes the branch of a closed pull request
+    types:
+      - closed
+
+permissions: {}
+
+jobs:
+  build:
+    if: >-
+      github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name != github.repository
+    runs-on: ubuntu-latest
+    # The app's token does the writing, `GITHUB_TOKEN` gets nothing.
+    permissions: {}
+    steps:
+      - name: Token of the cir-ci app
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.CIRCI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CIRCI_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: read
+
+      - name: Push the approved commit
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPOSITORY: ${{ github.repository }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD: ${{ github.event.workflow_run.head_repository.owner.login }}:${{ github.event.workflow_run.head_branch }}
+        run: |
+          # The event has no pull request for a fork. Its newest commit must still be the approved one.
+          NUMBER="$(gh api --method GET "repos/${REPOSITORY}/pulls" -f state=open -f base=main -f head="${HEAD}" \
+            | jq -r --arg sha "${SHA}" 'map(select(.head.sha == $sha))[0].number // empty')"
+          if [ -z "${NUMBER}" ]; then
+            echo "::notice::No open pull request has ${SHA} as its newest commit, nothing is built."
+            exit 0
+          fi
+          git init -q
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}"
+          # Only the commit that was approved is fetched, by its sha rather than the pull
+          # request's ref, so a push after the approval can't swap it. A later push needs its own.
+          git fetch -q --no-tags --depth 1 "${remote}" "${SHA}" "+refs/heads/main:refs/remotes/origin/main"
+          # The fork can't change how CircleCI runs (the jobs run the commit's own `.circleci/`), nor this
+          # repository's workflows: both folders must be main's. The trees are compared, not the pull
+          # request's file list, which the API cuts at 3000 files. Both commits must be there, or two
+          # missing trees would count as the same.
+          git rev-parse -q --verify "${SHA}^{commit}" > /dev/null
+          git rev-parse -q --verify "origin/main:.github" > /dev/null
+          for folder in .circleci .github; do
+            if [ "$(git rev-parse -q --verify "${SHA}:${folder}")" != "$(git rev-parse -q --verify "origin/main:${folder}")" ]; then
+              echo "::error::The commit's ${folder}/ isn't main's (changed, or behind main: merge main), it isn't built."
+              exit 1
+            fi
+          done
+          git push -q --force "${remote}" "${SHA}:refs/heads/fork/pr-${NUMBER}"
+          echo "CircleCI builds ${SHA}." >> "${GITHUB_STEP_SUMMARY}"
+
+  clean:
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Token of the cir-ci app
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.CIRCI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CIRCI_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Remove the branch
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPOSITORY: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh api -X DELETE "repos/${REPOSITORY}/git/refs/heads/fork/pr-${NUMBER}" 2> /dev/null || true

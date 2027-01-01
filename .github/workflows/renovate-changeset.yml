@@ -1,0 +1,44 @@
+# Adds the changeset to a pull request of Renovate's app (.github/renovate.json), whose hosted version
+# runs no command of ours. Nothing of the update is installed or run: scripts/renovate-changeset.mjs
+# only compares the branch's files with main's. CircleCI builds the new commit like any other push; it
+# starts no workflow here again, because GITHUB_TOKEN made it.
+name: Renovate changeset
+
+on:
+  push:
+    branches: ['renovate/**']
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changeset:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Write and push the changeset
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          node scripts/renovate-changeset.mjs origin/main "${BRANCH}"
+          git add --all .changeset
+          if git diff --cached --quiet; then
+            echo "The changeset is up to date, or the update releases nothing."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Add the changeset'
+          # Renovate may have pushed a newer update meanwhile: then that push's own run writes it.
+          if [ "$(git ls-remote origin "refs/heads/${BRANCH}" | cut -f1)" != "${GITHUB_SHA}" ]; then
+            echo "::notice::The branch has moved on."
+            exit 0
+          fi
+          git push origin "HEAD:refs/heads/${BRANCH}"
