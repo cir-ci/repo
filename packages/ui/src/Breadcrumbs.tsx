@@ -1,5 +1,6 @@
 import { type MouseEventHandler, type RefObject, useLayoutEffect, useRef, useState } from 'react'
 
+import { useDesign } from './CirciTheme.tsx'
 import { cx } from './cx.ts'
 import { Menu } from './Menu.tsx'
 import { Tooltip } from './Tooltip.tsx'
@@ -88,6 +89,13 @@ export function Breadcrumbs({
 }
 
 function Separator() {
+  // The next design (next-design.ts) writes the trail as a path.
+  if (useDesign() === 'next')
+    return (
+      <span className={styles.slash} aria-hidden="true" data-separator="">
+        /
+      </span>
+    )
   return (
     <svg
       className={styles.separator}

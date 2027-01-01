@@ -6,6 +6,7 @@ import { validateReviewsSearch } from '#features/reviews/api.ts'
 import { ReviewsPage } from '#features/reviews/ReviewsPage.tsx'
 import { PANES } from '#lib/panes.ts'
 import { usePaneStore } from '#lib/stores/pane-store.ts'
+import { REST_MS } from '#lib/use-resting-write.ts'
 import { mockAuthClient } from '#test/support/auth-client.ts'
 import { expectEmptyState } from '#test/support/empty-state.ts'
 import { deferred, fakeApi, hangingFetch } from '#test/support/fetch.ts'
@@ -303,6 +304,62 @@ describe('ReviewsPage', () => {
     await expect.poll(() => router.state.location.search).toMatchObject({ review: 'r1' })
     await userEvent.keyboard('{Enter}')
     await expect.poll(() => router.state.location.pathname).toBe('/acme/web/builds/12')
+  })
+
+  it('writes the address once a held J rests, and shows each review at once', async () => {
+    fakeApi({
+      'GET /api/reviews': {
+        body: {
+          tab: 'for-you',
+          requests: Array.from({ length: 200 }, (_, i) => request(`r${i + 1}`, i + 1)),
+        },
+      },
+    })
+    const { router } = await show('/workspaces/acme/reviews?review=r1')
+    await expect.element(page.getByRole('heading', { name: 'Build #1' })).toBeVisible()
+    const replace = vi.spyOn(router.history, 'replace')
+    // At most one write in each rest: under the 100 in 10 seconds WebKit allows, however slowly the
+    // keys arrive on a busy machine.
+    const start = performance.now()
+    await userEvent.keyboard('j'.repeat(150))
+    expect(
+      page
+        .getByRole('region', { name: 'Selected review' })
+        .getByRole('heading', { name: 'Build #151' })
+        .query(),
+    ).not.toBeNull()
+    await expect.poll(() => router.state.location.search).toMatchObject({ review: 'r151' })
+    expect(replace.mock.calls.length).toBeLessThanOrEqual(
+      Math.min(75, Math.ceil((performance.now() - start) / REST_MS)),
+    )
+  })
+
+  it('goes on from where it is when the address catches up with an earlier step', async () => {
+    fakeApi({
+      'GET /api/reviews': {
+        body: {
+          tab: 'for-you',
+          requests: [request('r1', 12), request('r2', 13), request('r3', 14)],
+        },
+      },
+    })
+    const { router } = await show('/workspaces/acme/reviews?review=r1')
+    await expect.element(page.getByRole('heading', { name: 'Build #12' })).toBeVisible()
+    const replace = router.history.replace
+    vi.spyOn(router.history, 'replace').mockImplementationOnce((...args) => {
+      replace(...args)
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }))
+    })
+    const shown: (string | undefined)[] = []
+    const look = setInterval(() => {
+      const title = document.querySelector('[aria-label="Selected review"] h2')?.textContent
+      if (title !== shown.at(-1)) shown.push(title)
+    }, 4)
+    await userEvent.keyboard('j')
+    await expect.poll(() => router.state.location.search).toMatchObject({ review: 'r3' })
+    clearInterval(look)
+    // Never back to 13 once it was at 14.
+    expect(shown.filter((title) => title !== 'Build #12')).toEqual(['Build #13', 'Build #14'])
   })
 
   it('says nothing waits on you, in the list and in the panel', async () => {

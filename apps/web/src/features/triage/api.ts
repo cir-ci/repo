@@ -1,8 +1,9 @@
 import type { Snapshot, Triage, TriageKind, Undo } from '@circi/api'
 import { flakyReasonText } from '@circi/core'
-import { queryOptions, useQuery } from '@tanstack/react-query'
+import { infiniteQueryOptions, queryOptions, useQuery } from '@tanstack/react-query'
+import type { NavigateOptions } from '@tanstack/react-router'
 
-import { projectPath } from '#lib/api-paths.ts'
+import { projectPath, workspacePath } from '#lib/api-paths.ts'
 import { getJson, post } from '#lib/http.ts'
 import { patchOf } from '#lib/optimistic.ts'
 import { keys } from '#lib/query-keys.ts'
@@ -15,16 +16,53 @@ export const triageQuery = (workspace: string, project: string) =>
     queryFn: () => getJson<Triage.Queue>(projectPath(workspace, project, 'triage')),
   })
 
+/**
+ * The triage of every project of a workspace the person may see: the first items, and the counts
+ * over all of them.
+ */
+export const workspaceTriageQuery = (workspace: string) =>
+  queryOptions({
+    queryKey: keys.workspaceTriage(workspace, 'open'),
+    queryFn: () => getJson<Triage.WorkspaceList>(workspacePath(workspace, 'triage')),
+  })
+
+/** The most the server gives at once: a live update asks again for every page that is loaded. */
+const PAGE = '100'
+
+/** One kind's items, or the snoozed ones, a page at a time (`next`, not the page's length, says whether there is more). */
+export const workspaceTriageList = (workspace: string, list: TriageKind | 'snoozed') =>
+  infiniteQueryOptions({
+    queryKey: keys.workspaceTriage(workspace, list),
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams(
+        list === 'snoozed' ? { snoozed: 'true', limit: PAGE } : { kind: list, limit: PAGE },
+      )
+      if (pageParam) params.set('cursor', pageParam)
+      return getJson<Triage.WorkspaceList>(
+        `${workspacePath(workspace, 'triage')}?${params.toString()}`,
+      )
+    },
+    initialPageParam: '',
+    getNextPageParam: (last) => last.next,
+  })
+
 export const KIND_LABEL: Record<TriageKind, string> = {
   flaky: 'Flaky',
   no_baseline: 'No baseline',
   failed: 'Failed',
 }
 
-const KIND_ORDER: readonly TriageKind[] = ['flaky', 'no_baseline', 'failed']
+export const KIND_ORDER: readonly TriageKind[] = ['flaky', 'no_baseline', 'failed']
 
 /** The identity of an item in the queue, as a DOM id and a selection key. */
 export const itemId = (item: Pick<Triage.Item, 'kind' | 'key'>) => `${item.kind}:${item.key}`
+
+/** An item in its project's queue, selected. */
+export const triageItemLink = (workspace: string, item: Triage.Item): NavigateOptions => ({
+  to: '/$workspace/$project/triage',
+  params: { workspace, project: item.project.slug },
+  search: { item: itemId(item) },
+})
 
 export interface TriageGroup {
   kind: TriageKind
@@ -259,7 +297,11 @@ function useTriageChange<V extends { ref: Ref }, R extends object>(
     patches: (vars: V) => [
       patchOf<Triage.Queue>(keys.triage(workspace, project), (queue) => apply(queue, vars)),
     ],
-    refresh: () => [keys.triage(workspace, project), keys.sidebar()],
+    refresh: () => [
+      keys.triage(workspace, project),
+      keys.workspaceTriage(workspace),
+      keys.sidebar(),
+    ],
     said: (answer, vars) => ({
       message: message(vars),
       undo: answer.undo ?? null,

@@ -55,7 +55,7 @@ export namespace NavLink {
     more?: boolean
     /** 36px, as the workspace switcher: the sidebar's top entries. */
     tall?: boolean
-    count?: number
+    count?: number | string
     countTone?: NavItem.Props['countTone']
     countLabel?: string
   }

@@ -34,6 +34,7 @@ import { useActionTarget } from '#lib/use-action-target.ts'
 import { useClientLink } from '#lib/use-client-link.ts'
 import { useListNavigation } from '#lib/use-list-navigation.ts'
 import { usePhone } from '#lib/use-phone.ts'
+import { useChoiceInAddress, useShowSelection } from '#lib/use-selection-in-address.ts'
 import { useTrackedSelection } from '#lib/use-tracked-selection.ts'
 
 import {
@@ -76,7 +77,7 @@ export function ReviewsPage() {
   const listWidth = usePaneWidth('reviews-list')
   useDocumentTitle('Reviews')
   const { workspace } = useParams({ from: ROUTE })
-  const { tab, review } = useSearch({ from: ROUTE })
+  const { tab } = useSearch({ from: ROUTE })
   const navigate = useNavigate()
   const clientLink = useClientLink()
   const { data: session } = authClient.useSession()
@@ -118,21 +119,20 @@ export function ReviewsPage() {
       ...(find.trim() ? { q: find.trim() } : {}),
     },
   })
-  const select = (id: string | undefined) =>
-    void navigate({ ...searchFor(id ? { review: id } : {}), replace: true })
-
-  // The row goes at once, the address a moment later: the selection doesn't wait for it.
+  // The row goes at once, the address once the selection rests.
+  const [chosen, setChosen] = useChoiceInAddress('review', JSON.stringify([workspace, tab]))
   const tracked = useTrackedSelection({
     items,
     getId: (r) => r.id,
-    chosen: review,
-    onChoose: select,
+    chosen,
+    onChoose: setChosen,
     scope: JSON.stringify([workspace, tab, find]),
-    first: review || phone ? undefined : items[0],
+    first: chosen || phone ? undefined : items[0],
   })
   const { choose, act } = tracked
   // On a phone it is the whole page: a request that went away by itself leads back to the list.
   const selected = phone && tracked.lost ? undefined : tracked.selected
+  useShowSelection(selected?.id)
   const snoozing = useActionTarget(items, (r) => r.id)
   const asking = useActionTarget(items, (r) => r.id)
   const waiting = selected !== undefined && isWaitingOnOther(selected, userId)

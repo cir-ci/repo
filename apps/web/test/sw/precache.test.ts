@@ -23,6 +23,7 @@ describe('precacheEntries', () => {
     { fileName: 'assets/libre-franklin-latin-wght-normal-C4YXmqrt.woff2' },
     { fileName: 'assets/next-fonts-CkT1_x9a.js', name: 'next-fonts', moduleIds: ['/n.ts'] },
     { fileName: 'assets/next-fonts-D3kPq0Zs.css' },
+    { fileName: 'assets/next-styles-B7xQe2Lm.css' },
     { fileName: 'assets/anybody-latin-standard-normal-B2bKwXyz.woff2' },
     { fileName: 'assets/index-BfQYrdej.js' },
   ])
@@ -45,7 +46,7 @@ describe('precacheEntries', () => {
   })
 
   it("leaves out the next design's fonts and what declares them while it is behind its switch", () => {
-    expect(list.some((p) => /next-fonts|anybody|libre-franklin/.test(p))).toBe(false)
+    expect(list.some((p) => /next-fonts|next-styles|anybody|libre-franklin/.test(p))).toBe(false)
   })
 })
 

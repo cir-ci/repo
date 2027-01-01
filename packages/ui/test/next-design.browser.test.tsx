@@ -10,6 +10,7 @@ import { page, userEvent } from 'vitest/browser'
 import {
   activeDesign,
   Badge,
+  Breadcrumbs,
   Button,
   CirciTheme,
   createToastManager,
@@ -400,5 +401,45 @@ describe('with the switch on', () => {
     expect(styleOf(dialog).borderWidth).toBe('1px')
     const badge = styleOf(page.getByText('Failed').element())
     expect([badge.color, badge.backgroundColor]).toEqual(['rgb(196, 49, 11)', 'rgba(0, 0, 0, 0)'])
+  })
+})
+
+const trail = () => page.getByRole('navigation', { name: 'Breadcrumb' }).element()
+
+describe('the next design: navigation', () => {
+  it('writes breadcrumbs as a path, only under the switch', async () => {
+    const items = [{ label: 'Web app', href: '#' }, { label: 'Builds' }]
+    const { rerender } = await render(
+      <CirciTheme>
+        <Breadcrumbs items={items} />
+      </CirciTheme>,
+    )
+    expect(trail().textContent).toBe('Web appBuilds')
+    await rerender(
+      <CirciTheme design="next">
+        <Breadcrumbs items={items} />
+      </CirciTheme>,
+    )
+    expect(trail().textContent).toBe('Web app/Builds')
+  })
+
+  it('opens a menu beside its button when asked to', async () => {
+    await page.viewport(800, 600)
+    await render(
+      <CirciTheme design="next">
+        <Menu
+          side="right"
+          trigger={<button type="button">Open</button>}
+          items={[{ label: 'One', onSelect: () => {} }]}
+        />
+      </CirciTheme>,
+    )
+    const button = page.getByRole('button', { name: 'Open' })
+    await button.click()
+    const menu = page.getByRole('menu')
+    await expect.element(menu).toBeVisible()
+    expect(menu.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(
+      button.element().getBoundingClientRect().right,
+    )
   })
 })

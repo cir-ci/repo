@@ -1,0 +1,23 @@
+.lead {
+  position: relative;
+  display: grid;
+  flex: none;
+}
+
+.system {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  background: var(--circi-chrome-selected);
+  color: var(--circi-text-secondary);
+}
+
+.glyph {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  border-radius: 50%;
+  background: var(--circi-surface-chrome);
+  box-shadow: 0 0 0 2px var(--circi-surface-chrome);
+}

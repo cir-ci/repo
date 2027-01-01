@@ -93,3 +93,53 @@
     white-space: nowrap;
   }
 }
+
+/* The next design, behind its switch (next-design.ts): options side by side, the chosen one filled
+   and outlined in ink. */
+:where(:root[data-circi-design='next']) {
+  .root {
+    padding: 0;
+    background: var(--circi-surface-panel);
+  }
+
+  .item {
+    height: calc(var(--circi-control) - 2px);
+    padding-inline: 11px;
+    font-size: var(--circi-text-body);
+    font-weight: 550;
+    white-space: nowrap;
+  }
+
+  .item + .item {
+    border-left: 1px solid var(--circi-line-subtle);
+  }
+
+  .item:hover {
+    background: var(--circi-action-hover);
+  }
+
+  .item[data-pressed] {
+    position: relative;
+    z-index: 1;
+    background: var(--circi-action-selected);
+    box-shadow: 0 0 0 1px var(--circi-accent-main);
+  }
+
+  .root[data-fill] .item {
+    flex: 1 1 auto;
+    padding-inline: 4px;
+  }
+
+  @media (max-width: 760px) {
+    .item {
+      height: var(--circi-control-large);
+    }
+  }
+
+  @media (forced-colors: active) {
+    .item[data-pressed] {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
+}

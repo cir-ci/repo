@@ -14,7 +14,7 @@ import { useRouter } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 
-import { isInstalled } from '#lib/document-title.ts'
+import { hasAppTabs } from '#lib/document-title.ts'
 import { copyText, menuEntries, openInNewTab, separator } from '#lib/row-menu.ts'
 import { isEditable } from '#lib/shortcuts.ts'
 import { useOverlayStore } from '#lib/stores/overlay-store.ts'
@@ -95,8 +95,8 @@ function genericItems(
   const tab = tabs.tabs.length > 0 ? activeTab(tabs) : undefined
   // The tab's own history once the app has tabs; the router's otherwise.
   const canBack =
-    isInstalled() && tab ? tab.index > 0 || tab.opener !== undefined : history.canGoBack()
-  const canForward = isInstalled() && tab ? tab.index < tab.history.length - 1 : true
+    hasAppTabs() && tab ? tab.index > 0 || tab.opener !== undefined : history.canGoBack()
+  const canForward = hasAppTabs() && tab ? tab.index < tab.history.length - 1 : true
   return menuEntries([
     selection !== '' && {
       label: 'Copy',

@@ -1,6 +1,7 @@
 import type { MouseEventHandler, ReactNode } from 'react'
 
 import { Badge } from './Badge.tsx'
+import { useDesign } from './CirciTheme.tsx'
 
 import styles from './NavItem.module.css'
 
@@ -9,6 +10,7 @@ import styles from './NavItem.module.css'
  * current page. A `count` is announced as part of the name ("Inbox, 3 unread").
  */
 export function NavItem(props: NavItem.Props) {
+  const next = useDesign() === 'next'
   const content = (
     <>
       {props.icon ? (
@@ -24,7 +26,11 @@ export function NavItem(props: NavItem.Props) {
           >{`, ${props.count}${props.countLabel ? ` ${props.countLabel}` : ''}`}</span>
         )}
       </span>
-      {props.count === undefined ? null : (
+      {props.count === undefined ? null : next ? (
+        <span className={styles.figure} aria-hidden="true">
+          {props.count}
+        </span>
+      ) : (
         <Badge tone={props.countTone ?? 'neutral'} aria-hidden="true">
           {props.count}
         </Badge>

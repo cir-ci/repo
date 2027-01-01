@@ -33,6 +33,32 @@ describe('liveInvalidations', () => {
     }
   })
 
+  it("builds and decisions refetch the next design's counts and the workspace's triage", () => {
+    const counts = keys.viewCounts('acme')
+    const triage = keys.workspaceTriage('acme', 'open')
+    const project = { workspace: 'acme', project: 'web' }
+    const events: Live.Event[] = [
+      build,
+      { type: 'build.updated' },
+      { type: 'review.changed', ...project, build: 7 },
+      { type: 'review.changed', ...project },
+      { type: 'review.changed' },
+    ]
+    for (const event of events) {
+      expect(reached(event, counts)).toBe(true)
+      expect(reached(event, triage)).toBe(true)
+    }
+    expect(reached(build, keys.viewCounts('rival'))).toBe(false)
+    expect(reached(build, keys.workspaceTriage('rival', 'open'))).toBe(false)
+    for (const event of [
+      { type: 'triage.changed', ...project },
+      { type: 'triage.changed' },
+    ] as const) {
+      expect(reached(event, triage)).toBe(true)
+      expect(reached(event, counts)).toBe(false)
+    }
+  })
+
   it("leaves other builds, other projects and other workspaces' queries alone", () => {
     expect(reached(build, keys.build('acme', 'web', 8))).toBe(false)
     expect(reached(build, keys.build('acme', 'app', 7))).toBe(false)

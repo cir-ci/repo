@@ -28,6 +28,10 @@ export function workspaceCrumb(workspace: Named): Crumb {
   return { label: workspace.name, link: { to: '/inbox' }, tooltip: 'Workspace: opens the Inbox' }
 }
 
+/** The next design's crumbs: its rail shows the workspace, so the crumb that links to it goes. */
+export const withoutWorkspace = (crumbs: readonly Crumb[]): readonly Crumb[] =>
+  crumbs.filter((c) => c.link?.to !== '/inbox')
+
 /** A project's crumb: its display name, linking to its Builds page. */
 export function projectCrumb(workspace: string, project: Named): Crumb {
   return {

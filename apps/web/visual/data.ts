@@ -19,15 +19,15 @@ import { overview, projectInfo, sidebarModel, sidebarProject } from '#test/suppo
  * path. Built when a test asks (after it has pinned the clock), so every date is the same each run.
  */
 
-const MINUTE = 60_000
-const HOUR = 60 * MINUTE
-const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
+export const MINUTE = 60_000
+export const HOUR = 60 * MINUTE
+export const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
 
-const project = { slug: 'web', name: 'Web App' }
-const workspace = { slug: 'acme', name: 'Acme Inc' }
-const ada = { id: 'u1', name: 'Ada Lovelace', image: null }
-const grace = { id: 'u2', name: 'Grace Hopper', image: null }
-const alan = { id: 'u3', name: 'Alan Turing', image: null }
+export const project = { slug: 'web', name: 'Web App' }
+export const workspace = { slug: 'acme', name: 'Acme Inc' }
+export const ada = { id: 'u1', name: 'Ada Lovelace', image: null }
+export const grace = { id: 'u2', name: 'Grace Hopper', image: null }
+export const alan = { id: 'u3', name: 'Alan Turing', image: null }
 
 const counts = (over: Partial<Build.Counts> = {}): Build.Counts => ({
   added: 0,
@@ -157,7 +157,7 @@ const activity = (): Activity.Event[] => [
 
 const history = (): Snapshot.History => ({ defaultBranch: 'main', default: [], branch: null })
 
-const inboxItem = (id: string, age: number, over: Partial<Inbox.Item>): Inbox.Item => ({
+export const inboxItem = (id: string, age: number, over: Partial<Inbox.Item>): Inbox.Item => ({
   id,
   kind: 'review_requested',
   createdAt: ago(age),
@@ -205,7 +205,11 @@ const inbox = (): Inbox.List => {
   }
 }
 
-const request = (number: number, age: number, over: Partial<Review.Request>): Review.Request => ({
+export const request = (
+  number: number,
+  age: number,
+  over: Partial<Review.Request>,
+): Review.Request => ({
   id: `r${number}`,
   state: 'open',
   createdAt: ago(age),
@@ -249,7 +253,7 @@ const reviews = (): Review.List => ({
   ],
 })
 
-const triageItem = (key: string, over: Partial<Triage.Item>): Triage.Item => ({
+export const triageItem = (key: string, over: Partial<Triage.Item>): Triage.Item => ({
   kind: 'flaky',
   key,
   snapshotName: key,

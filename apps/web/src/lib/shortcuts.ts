@@ -1,7 +1,8 @@
+import { activeDesign } from '@circi/ui'
 import { useEffect, useRef } from 'react'
 
 import { DESIGN_MODE, VIEW_MODES, type ViewMode } from '#features/builds/search.ts'
-import { isInstalled } from '#lib/document-title.ts'
+import { hasAppTabs } from '#lib/document-title.ts'
 import { useShortcutStore } from '#lib/stores/shortcut-store.ts'
 import { useSingleKeyStore } from '#lib/stores/single-key-store.ts'
 
@@ -22,6 +23,8 @@ export interface Shortcut {
   action: Shortcut.Action
   /** Only in the installed app (tabs): never matched or listed in a browser tab. */
   installed?: true
+  /** Only in the next design: never matched or listed in today's. */
+  next?: true
   /** Left out of the help (a key of a run of them that one row already stands for). */
   listed?: false
   /**
@@ -67,6 +70,7 @@ export namespace Shortcut {
     | { type: 'submit' }
     | { type: 'help' }
     | { type: 'toggleSidebar' }
+    | { type: 'toggleDrawer' }
     | { type: 'command' }
     | { type: 'copyLink' }
     | { type: 'openInTab' }
@@ -400,6 +404,15 @@ export const SHORTCUTS: readonly Shortcut[] = [
     listed: false,
   },
   {
+    // After the build review's own `[`, which takes the key while it compares in Diff or Slider.
+    key: '[',
+    scope: 'global',
+    group: 'General',
+    description: 'Open or close the drawer',
+    action: { type: 'toggleDrawer' },
+    next: true,
+  },
+  {
     // Never matched by `handleKeydown` (a bare Alt has no token): the viewer listens for it, hold it.
     key: 'alt',
     scope: 'build-review',
@@ -418,9 +431,15 @@ export const isSingleKey = (s: Pick<Shortcut, 'key'>): boolean =>
   s.key !== 'alt' && !/^(mod|alt)\+/.test(s.key)
 
 /** Whether the help lists and the screen honours a shortcut: the Design mode needs the integration. */
-export const isAvailable = (s: Shortcut, designEnabled: boolean, installed = isInstalled()) =>
+export const isAvailable = (
+  s: Shortcut,
+  designEnabled: boolean,
+  installed = hasAppTabs(),
+  next = activeDesign() === 'next',
+) =>
   (designEnabled || s.action.type !== 'mode' || s.action.mode !== DESIGN_MODE) &&
-  (installed || !s.installed)
+  (installed || !s.installed) &&
+  (next || !s.next)
 
 /** Whether a key press is ⌘↵ / Ctrl+↵, which sends a comment or confirms a dialog from its text field. */
 export const isSubmitKey = (
@@ -447,11 +466,13 @@ export const GROUP_ORDER: readonly Shortcut.Group[] = [
 /** The shortcuts under their group headings in `GROUP_ORDER`, for the help dialog and the page. */
 export function shortcutGroups(
   designEnabled = false,
-  installed = isInstalled(),
+  installed = hasAppTabs(),
+  next = activeDesign() === 'next',
 ): { group: Shortcut.Group; shortcuts: Shortcut[] }[] {
   const groups: { group: Shortcut.Group; shortcuts: Shortcut[] }[] = []
   for (const shortcut of SHORTCUTS) {
-    if (!isAvailable(shortcut, designEnabled, installed) || shortcut.listed === false) continue
+    if (!isAvailable(shortcut, designEnabled, installed, next) || shortcut.listed === false)
+      continue
     const found = groups.find((g) => g.group === shortcut.group)
     if (found) found.shortcuts.push(shortcut)
     else groups.push({ group: shortcut.group, shortcuts: [shortcut] })
@@ -589,7 +610,7 @@ function run(shortcut: Shortcut, event: KeyboardEvent): boolean {
 export function handleKeydown(event: KeyboardEvent, now = Date.now()): void {
   const token = keyToken(event)
   if (token === undefined) return
-  const installed = isInstalled()
+  const installed = hasAppTabs()
   if (token.startsWith('alt+')) {
     // Option keys type characters (and word-jump) in a field: they are the tabs' only elsewhere.
     const where = event.target instanceof Element ? event.target : document.activeElement
@@ -609,7 +630,10 @@ export function handleKeydown(event: KeyboardEvent, now = Date.now()): void {
   const { pending, setPending } = useShortcutStore.getState()
   const chord = pending && now - pending.at <= CHORD_MS ? `${pending.prefix} ${token}` : undefined
   setPending(undefined)
-  const bound = (key: string) => shortcutsFor(key).filter((s) => installed || !s.installed)
+  const bound = (key: string) =>
+    shortcutsFor(key).filter(
+      (s) => (installed || !s.installed) && (!s.next || activeDesign() === 'next'),
+    )
   // The first shortcut of a key that a screen has a handler for takes it.
   for (const shortcuts of [chord ? bound(chord) : [], bound(token)]) {
     if (shortcuts.length === 0) continue

@@ -237,6 +237,8 @@ export function goPath(
     projects?: readonly Sidebar.Project[]
     canManage?: boolean | undefined
     instanceAdmin?: boolean | undefined
+    /** Triage is the whole workspace's (the next design), not one project's. */
+    wholeTriage?: boolean
   },
 ): string | undefined {
   const workspace = where.workspace ? encodeURIComponent(where.workspace) : undefined
@@ -248,6 +250,7 @@ export function goPath(
       : '/account/profile'
   if (!workspace) return undefined
   if (target === 'reviews') return `/workspaces/${workspace}/reviews`
+  if (where.wholeTriage) return `/workspaces/${workspace}/triage`
   // Triage: the open project's queue; elsewhere the first project with something waiting, else the first.
   const ordered = orderProjects(where.projects ?? [])
   const slug = where.project ?? (ordered.find((p) => p.triage > 0) ?? ordered[0])?.slug

@@ -1,7 +1,7 @@
 import type { Menu } from '@circi/ui'
 
 import { clipboard } from '#lib/clipboard.ts'
-import { isInstalled } from '#lib/document-title.ts'
+import { hasAppTabs } from '#lib/document-title.ts'
 import type { SnoozeChoice } from '#lib/snooze.ts'
 import { useTabStore } from '#lib/stores/tab-store.ts'
 import { toast } from '#lib/toast.ts'
@@ -33,7 +33,7 @@ export function copyLinkItem(href: string): Menu.Item {
  * does; on a phone, with no strip to show it, a toast says so and can take it back.
  */
 export function openInNewTab(href: string): void {
-  if (!isInstalled()) {
+  if (!hasAppTabs()) {
     window.open(absolute(href), '_blank', 'noopener')
     return
   }

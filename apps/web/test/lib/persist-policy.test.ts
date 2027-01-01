@@ -34,6 +34,8 @@ describe('which queries are stored', () => {
   it('stores the read models and never a secret, an account page or a typed-ahead lookup', () => {
     expect(isPersistable(keys.inbox('for-you'))).toBe(true)
     expect(isPersistable(keys.build('acme', 'web', 3))).toBe(true)
+    expect(isPersistable(keys.workspaceTriage('acme', 'open'))).toBe(true)
+    expect(isPersistable(keys.viewCounts('acme'))).toBe(true)
     expect(isPersistable(keys.project('acme', 'web'))).toBe(true)
     for (const key of [
       keys.token('acme', 'web'),

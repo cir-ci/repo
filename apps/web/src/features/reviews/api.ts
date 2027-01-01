@@ -246,12 +246,18 @@ export const reviewsQuery = (tab: Review.Tab) =>
 const HOUR = 3600_000
 const DAY = 24 * HOUR
 
+/** "25m", "3h", "2d": how far past its target a request is; undefined for one that is on time. */
+export function overdueFor(overdueByMs: number): string | undefined {
+  if (!(overdueByMs > 0)) return undefined
+  if (overdueByMs < HOUR) return `${Math.max(1, Math.floor(overdueByMs / 60_000))}m`
+  if (overdueByMs < DAY) return `${Math.floor(overdueByMs / HOUR)}h`
+  return `${Math.floor(overdueByMs / DAY)}d`
+}
+
 /** "Overdue 25m", "Overdue 3h", "Overdue 2d"; undefined for a request that is on time. */
 export function overdueLabel(overdueByMs: number): string | undefined {
-  if (!(overdueByMs > 0)) return undefined
-  if (overdueByMs < HOUR) return `Overdue ${Math.max(1, Math.floor(overdueByMs / 60_000))}m`
-  if (overdueByMs < DAY) return `Overdue ${Math.floor(overdueByMs / HOUR)}h`
-  return `Overdue ${Math.floor(overdueByMs / DAY)}d`
+  const late = overdueFor(overdueByMs)
+  return late && `Overdue ${late}`
 }
 
 const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`

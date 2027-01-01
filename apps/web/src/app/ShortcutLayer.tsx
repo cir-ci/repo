@@ -1,3 +1,4 @@
+import { useDesign } from '@circi/ui'
 import { useQuery } from '@tanstack/react-query'
 import { useParams, useRouter, useRouterState } from '@tanstack/react-router'
 import { type ReactNode, useEffect } from 'react'
@@ -32,7 +33,7 @@ const ShortcutsDialog = onDemand(
  * Binds the global shortcuts (G-chords, ⌘K, `?`, ⌘⇧C) once for the signed-in app, and renders the
  * two dialogs they open (their open state is in `useOverlayStore`): the command menu and the shortcuts help.
  */
-export function ShortcutLayer({ children }: ShortcutLayer.Props) {
+export function ShortcutLayer({ children, onGo }: ShortcutLayer.Props) {
   const router = useRouter()
   const params = useParams({ strict: false })
   const { copy } = useCopy()
@@ -48,6 +49,7 @@ export function ShortcutLayer({ children }: ShortcutLayer.Props) {
     select: (s) => ({ pathname: s.location.pathname, search: s.location.searchStr }),
   })
   const nav = useNavPane()
+  const next = useDesign() === 'next'
   const record = useRecentStore((s) => s.record)
   const noteAppPage = useSettingsReturnStore((s) => s.noteAppPage)
 
@@ -81,12 +83,16 @@ export function ShortcutLayer({ children }: ShortcutLayer.Props) {
         projects: sidebar?.projects,
         canManage: sidebar?.canManage,
         instanceAdmin: caps?.instanceAdmin,
+        wholeTriage: next,
       })
-      if (path) router.history.push(path)
+      if (!path) return
+      onGo?.()
+      router.history.push(path)
     },
     command: () => setCommandOpen(true),
     help: () => setHelpOpen(true),
-    toggleSidebar: nav.toggle,
+    // The next design's frame binds its drawer itself.
+    ...(next ? {} : { toggleSidebar: nav.toggle }),
     copyLink: () => {
       void copy(location.href, 'Link')
     },
@@ -117,5 +123,7 @@ export function ShortcutLayer({ children }: ShortcutLayer.Props) {
 export namespace ShortcutLayer {
   export interface Props {
     children: ReactNode
+    /** A `G …` shortcut is about to open its page (the next design opens the drawer with it). */
+    onGo?: () => void
   }
 }

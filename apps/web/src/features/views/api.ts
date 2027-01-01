@@ -12,6 +12,20 @@ export const viewsQuery = (workspace: string) =>
     queryFn: () => getJson<View.List>(workspacePath(workspace, 'views')),
   })
 
+/** How many builds each of the person's views lists; loaded only where the counts show. */
+export const viewCountsQuery = (workspace: string) =>
+  queryOptions({
+    queryKey: keys.viewCounts(workspace),
+    queryFn: () => getJson<View.Counts>(workspacePath(workspace, 'views', 'counts')),
+  })
+
+/** A view's count as shown: "12", "100+" when there are more, nothing for none (or not known yet). */
+export function viewCountText(counts: View.Counts | undefined, id: string): string | undefined {
+  const found = counts?.counts.find((c) => c.id === id)
+  if (!found || found.count === 0) return undefined
+  return found.more ? `${found.count}+` : String(found.count)
+}
+
 /** The view with `id` in a list of the person's views. */
 export const findView = (views: readonly View.Item[] | undefined, id: string) =>
   views?.find((v) => v.id === id)
@@ -31,7 +45,13 @@ export function useSaveView(workspace: string) {
     meta: { what: 'save the view' },
     mutationFn: (input: { name: string; project?: string | undefined; filters: View.Filters }) =>
       post<View.Item>(workspacePath(workspace, 'views'), { ...input, pinned: true }),
-    onSuccess: () => invalidateAll(queryClient, keys.sidebar(workspace), keys.views(workspace)),
+    onSuccess: () =>
+      invalidateAll(
+        queryClient,
+        keys.sidebar(workspace),
+        keys.views(workspace),
+        keys.viewCounts(workspace),
+      ),
   })
 }
 

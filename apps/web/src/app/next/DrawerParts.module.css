@@ -1,0 +1,172 @@
+.head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--circi-space-1);
+  box-sizing: border-box;
+  height: 44px;
+  padding: 0 var(--circi-space-2) 0 var(--circi-space-4);
+}
+
+.title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 20px;
+}
+
+/* Focused from code only, when the drawer opens. */
+.title:focus {
+  outline: none;
+}
+
+.grow {
+  flex: 1;
+}
+
+.bar {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--circi-space-2);
+  padding: 0 var(--circi-space-3) var(--circi-space-2) var(--circi-space-4);
+}
+
+.note {
+  flex: none;
+  margin: 0;
+  padding: 0 var(--circi-space-4) var(--circi-space-1);
+  color: var(--circi-text-tertiary);
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--circi-space-2) var(--circi-space-4);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--circi-line-subtle) transparent;
+}
+
+.count {
+  margin-left: 2px;
+  color: var(--circi-text-tertiary);
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  min-height: 50px;
+  padding: var(--circi-space-2);
+  color: var(--circi-text-primary);
+  text-decoration: none;
+}
+
+.row:hover {
+  background: var(--circi-chrome-hover);
+}
+
+.row[aria-current] {
+  background: var(--circi-chrome-selected);
+}
+
+.row:focus-visible {
+  outline: 2px solid var(--circi-accent-main);
+  outline-offset: -2px;
+}
+
+.row[data-top] > :first-child {
+  align-self: flex-start;
+  margin-top: 3px;
+}
+
+.text {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  min-width: 0;
+}
+
+.first {
+  font-weight: 550;
+  composes: truncate from '@circi/ui/utilities.module.css';
+}
+
+.row[data-unread] .first {
+  font-weight: 620;
+}
+
+.dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  background: var(--circi-accent-main);
+  vertical-align: 1px;
+}
+
+.second {
+  display: flex;
+  gap: var(--circi-space-2);
+  color: var(--circi-text-tertiary);
+  font-size: var(--circi-text-detail);
+}
+
+/* On the selected row the quiet text needs the darker color for its contrast. */
+.row[aria-current] .second {
+  color: var(--circi-text-secondary);
+}
+
+.detail {
+  flex: 1;
+  min-width: 0;
+  composes: truncate from '@circi/ui/utilities.module.css';
+}
+
+.meta {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.empty {
+  display: grid;
+  gap: var(--circi-space-1);
+  justify-items: center;
+  padding: var(--circi-space-7) var(--circi-space-4);
+  text-align: center;
+}
+
+.emptyTitle {
+  margin: 0;
+  font-size: var(--circi-text-body);
+  font-weight: 650;
+}
+
+@media (max-width: 760px) {
+  .row {
+    min-height: 58px;
+  }
+}
+
+@media (forced-colors: active) {
+  .row[aria-current] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .dot {
+    background: CanvasText;
+  }
+}

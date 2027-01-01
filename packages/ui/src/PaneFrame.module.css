@@ -1,0 +1,158 @@
+/* The next design's pane (next-design.ts); nothing else draws it. */
+@keyframes slide {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+
+:where(:root[data-circi-design='next']) {
+  .root {
+    --circi-window-top: 0px;
+
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 0;
+    margin: var(--circi-space-2) var(--circi-space-2) var(--circi-space-2) 0;
+    overflow: clip;
+    border: 1px solid var(--circi-line-subtle);
+    background: var(--circi-surface-panel);
+  }
+
+  .head {
+    flex: none;
+  }
+
+  .tabs {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--circi-space-2);
+    box-sizing: border-box;
+    min-height: 44px;
+    padding: var(--circi-space-2);
+    border-bottom: 1px solid var(--circi-line-subtle);
+  }
+
+  .tabs:empty {
+    display: none;
+  }
+
+  .body {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* Positioned, so what a page places absolutely scrolls with it (as in `AppFrame`). */
+  .main {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+
+  .main:focus-visible {
+    outline: none;
+  }
+
+  .slot {
+    display: contents;
+  }
+
+  .drawer {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: 340px;
+    min-height: 0;
+    border-left: 1px solid var(--circi-line-subtle);
+    background: var(--circi-surface-panel);
+    font-size: var(--circi-text-body);
+    animation: slide var(--circi-motion-move) var(--circi-motion-ease);
+  }
+
+  .drawer[data-wide] {
+    width: 440px;
+  }
+
+  .drawerHead {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--circi-space-1);
+    box-sizing: border-box;
+    height: 44px;
+    padding: 0 var(--circi-space-2) 0 var(--circi-space-4);
+    border-bottom: 1px solid var(--circi-line-subtle);
+  }
+
+  .drawerTitle {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: var(--circi-text-body);
+    font-weight: 650;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .drawerTitle:focus {
+    outline: none;
+  }
+
+  .drawerBody {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  @media (max-width: 1199.98px) {
+    .drawer {
+      position: absolute;
+      inset: 0 0 0 auto;
+      z-index: 12;
+      max-width: 100%;
+      box-shadow: var(--circi-shadow-popup);
+    }
+  }
+
+  /* A phone: the pane is the screen. */
+  @media (max-width: 760px) {
+    .root {
+      margin: 0;
+      border: 0;
+    }
+
+    .main {
+      scrollbar-gutter: auto;
+    }
+
+    .drawer,
+    .drawer[data-wide] {
+      width: 100%;
+      border-left: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .drawer {
+      animation: none;
+    }
+  }
+}

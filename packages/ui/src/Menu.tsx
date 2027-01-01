@@ -19,6 +19,7 @@ export function Menu({
   trigger,
   items,
   align = 'start',
+  side = 'bottom',
   size = 'sm',
   className,
   ...rest
@@ -27,7 +28,7 @@ export function Menu({
     <BaseMenu.Root {...rest}>
       <BaseMenu.Trigger render={trigger} />
       <BaseMenu.Portal>
-        <BaseMenu.Positioner className={styles.positioner} sideOffset={4} align={align}>
+        <BaseMenu.Positioner className={styles.positioner} side={side} sideOffset={4} align={align}>
           <BaseMenu.Popup className={cx(styles.popup, className)} data-size={size}>
             <MenuEntries items={items} />
           </BaseMenu.Popup>
@@ -109,6 +110,8 @@ export namespace Menu {
     trigger: ReactElement<Record<string, unknown>>
     items: ReadonlyArray<Entry>
     align?: 'start' | 'center' | 'end'
+    /** The side of the trigger it opens on; `bottom`. It flips where there is no room. */
+    side?: 'top' | 'bottom' | 'left' | 'right'
     /** Item height: `sm` 28px, `md` 36px (14px text, 18px icons). */
     size?: 'sm' | 'md'
     className?: string

@@ -10,6 +10,7 @@ import {
   NoResults,
   StatusIcon,
   Text,
+  useDesign,
   visuallyHidden,
   TabList,
   BellIcon,
@@ -41,6 +42,7 @@ import { useActionTarget } from '#lib/use-action-target.ts'
 import { usePhone } from '#lib/use-phone.ts'
 import { useSelectFromParam } from '#lib/use-select-from-param.ts'
 import { useSelectableList } from '#lib/use-selectable-list.ts'
+import { useOpening, useSelectionInAddress } from '#lib/use-selection-in-address.ts'
 
 import {
   awaitsYourReview,
@@ -64,6 +66,7 @@ import styles from './InboxPage.module.css'
 
 export function InboxPage() {
   const paneWidth = usePaneWidth('inbox-pane')
+  const nextDesign = useDesign() === 'next'
   useDocumentTitle('Inbox')
   const { tab } = useSearch({ from: '/inbox' })
   const navigate = useNavigate()
@@ -94,19 +97,30 @@ export function InboxPage() {
   const markRead = (item: Inbox.Item) => {
     if (!item.readAt) void setRead.run({ id: item.id, read: true, quiet: true })
   }
+  /** Shows its details: beside the list, on a phone in the sheet. */
+  const show = (item: Inbox.Item) => {
+    setSheetFor(item.id)
+    markRead(item)
+  }
   const open = (item: Inbox.Item) => {
     markRead(item)
     const target = notificationTarget(item)
     if (target) void navigate(target)
   }
 
-  const { selected, choose, act, listRef, rowProps, leave } = useSelectableList({
+  const list = useSelectableList({
     items,
     getId: (i) => i.id,
     onOpen: open,
     peekable: false,
+    startsEmpty: nextDesign,
     scope: JSON.stringify([tab, find]),
   })
+  const { selected, choose, act, listRef, rowProps, leave } = list
+  // A link to a notification that isn't here (someone else's, a deleted one) selects nothing in the
+  // next design (`startsEmpty`), rather than whatever comes first. The list from the cache may be
+  // older than the link: gone only once the server has said so.
+  const linkGone = nextDesign && list.awaiting && !find.trim() && query.isFetchedAfterMount
   const snoozing = useActionTarget(items, (i) => i.id)
 
   // Each change acts at once and its toast offers Undo (the server takes it back). One that deals
@@ -163,6 +177,8 @@ export function InboxPage() {
   })
 
   useSelectFromParam(choose)
+  useSelectionInAddress(selected?.id)
+  useOpening('inbox', selected, (i) => i.id, show)
   const pane = (bare: boolean) =>
     selected ? (
       <InboxPane
@@ -231,6 +247,11 @@ export function InboxPage() {
                 style={paneVars({ '--circi-pane-width': ['inbox-pane', paneWidth] })}
               >
                 <div className={styles.listColumn}>
+                  {linkGone ? (
+                    <span role="status" className={styles.count}>
+                      That notification isn't here.
+                    </span>
+                  ) : null}
                   {everything.length > 0 && items.length === 0 ? (
                     <NoResults noun="notification" query={find} onClear={() => setFind('')} />
                   ) : items.length === 0 ? (
@@ -279,8 +300,7 @@ export function InboxPage() {
                                 selected={item.id === selected?.id}
                                 onSelect={() => {
                                   choose(item.id)
-                                  setSheetFor(item.id)
-                                  markRead(item)
+                                  show(item)
                                 }}
                               />
                             </ContextMenu>

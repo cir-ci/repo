@@ -41,6 +41,8 @@ export interface RenderPageOptions {
   router?: AnyRouter
   /** The theme's color scheme; follows the system (dark in this browser unless it says otherwise) when left out. */
   mode?: 'light' | 'dark'
+  /** `next` turns the design switch on, as localStorage's `circi-design` does in the app. */
+  design?: 'next'
   /** Runs after the stores are reset and before the page renders: seed a store or its storage. */
   beforeRender?: () => void | Promise<void>
 }
@@ -85,7 +87,10 @@ export async function renderPage(ui: ReactNode, options: RenderPageOptions = {})
     </QueryClientProvider>
   )
   const screen = await render(
-    <CirciTheme {...(options.mode ? { mode: options.mode } : {})}>
+    <CirciTheme
+      {...(options.mode ? { mode: options.mode } : {})}
+      {...(options.design ? { design: options.design } : {})}
+    >
       {options.announcer ? <AnnouncerProvider>{routed}</AnnouncerProvider> : routed}
       <ToastHost />
     </CirciTheme>,

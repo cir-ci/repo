@@ -20,6 +20,8 @@ export function reviewChanged(workspace: string, project: string, build?: number
     keys.project(workspace, project),
     keys.workspaceBuilds(workspace),
     keys.triage(workspace, project),
+    keys.workspaceTriage(workspace),
+    keys.viewCounts(workspace),
     keys.reviews(),
     keys.inbox(),
     keys.sidebar(workspace),
@@ -55,6 +57,8 @@ export function liveInvalidations(event: Live.Event): Key[] {
                 ]),
             keys.flaky(workspace, project),
             keys.triage(workspace, project),
+            keys.workspaceTriage(workspace),
+            keys.viewCounts(workspace),
             keys.reviews(),
             keys.inbox(),
             keys.sidebar(workspace),
@@ -64,6 +68,8 @@ export function liveInvalidations(event: Live.Event): Key[] {
             ['workspace-builds'],
             ['build'],
             keys.triage(),
+            keys.workspaceTriage(),
+            keys.viewCounts(),
             keys.reviews(),
             keys.sidebar(),
           ]
@@ -74,6 +80,8 @@ export function liveInvalidations(event: Live.Event): Key[] {
             ['build'],
             ['project'],
             ['workspace-builds'],
+            keys.workspaceTriage(),
+            keys.viewCounts(),
             keys.reviews(),
             keys.inbox(),
             keys.sidebar(),
@@ -93,10 +101,11 @@ export function liveInvalidations(event: Live.Event): Key[] {
       return inProject
         ? [
             keys.triage(workspace, project),
+            keys.workspaceTriage(workspace),
             keys.ignoreRegions(workspace, project),
             keys.sidebar(workspace),
           ]
-        : [keys.triage(), ['ignore-regions'], keys.sidebar()]
+        : [keys.triage(), keys.workspaceTriage(), ['ignore-regions'], keys.sidebar()]
     default:
       // `resync`: everything on screen (what isn't is only marked stale). Also what an unknown type means.
       return [[]]

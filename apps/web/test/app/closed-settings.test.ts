@@ -40,6 +40,8 @@ const ENTRY_POINTS = new Set([
   'features/command/settings.ts',
   // The phone's More menu: the workspace and account settings entries (built from helpers, not route literals).
   'app/PhoneMore.tsx',
+  // The next design's Home drawer: Members and Integrations, and a project's Settings, as its menus have them.
+  'features/sidebar/HomeDrawer.tsx',
   // The Projects and Settings crumbs, which only settings pages use.
   'lib/crumbs.ts',
 ])
