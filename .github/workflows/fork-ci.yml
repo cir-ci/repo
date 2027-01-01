@@ -9,16 +9,15 @@ name: Fork CI
 # repository must ask for approval of ALL external contributors (Settings, Actions, General): with
 # GitHub's default, only a first pull request waits, and the later ones would run unread.
 #
-# Both events run this file from `main`, with a write token of the cir-ci GitHub App. Nothing from the
+# Every event runs this file from `main`, with a write token of the cir-ci GitHub App. Nothing from the
 # fork is checked out or run here, its commit is only fetched and pushed, so the key never meets fork code.
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] nothing from the fork is checked out or run, its commit is only fetched and pushed (see the note above)
     workflows: ['Fork approval']
     types:
       - completed
-  pull_request_target: # zizmor: ignore[dangerous-triggers] only removes the branch of a closed pull request
-    types:
-      - closed
+  schedule: # removes the branches of closed pull requests
+    - cron: '0 3 * * *'
 
 permissions: {}
 
@@ -76,9 +75,7 @@ jobs:
           echo "CircleCI builds ${SHA}." >> "${GITHUB_STEP_SUMMARY}"
 
   clean:
-    if: >-
-      github.event_name == 'pull_request_target' &&
-      github.event.pull_request.head.repo.full_name != github.repository
+    if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions: {}
     steps:
@@ -89,11 +86,18 @@ jobs:
           client-id: ${{ vars.CIRCI_APP_CLIENT_ID }}
           private-key: ${{ secrets.CIRCI_APP_PRIVATE_KEY }}
           permission-contents: write
+          permission-pull-requests: read
 
-      - name: Remove the branch
+      - name: Remove the branches of closed pull requests
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           REPOSITORY: ${{ github.repository }}
-          NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          gh api -X DELETE "repos/${REPOSITORY}/git/refs/heads/fork/pr-${NUMBER}" 2> /dev/null || true
+          gh api --paginate "repos/${REPOSITORY}/git/matching-refs/heads/fork/pr-" --jq '.[].ref' | while read -r ref; do
+            number="${ref##*/pr-}"
+            [[ "${number}" =~ ^[0-9]+$ ]] || continue
+            if [ "$(gh api "repos/${REPOSITORY}/pulls/${number}" --jq .state)" = closed ]; then
+              gh api -X DELETE "repos/${REPOSITORY}/git/${ref}"
+              echo "Removed ${ref}"
+            fi
+          done
