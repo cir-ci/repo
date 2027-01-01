@@ -117,7 +117,7 @@ function TokenBody({ workspace, project, name, repoRef }: TokenBody.Props) {
         bare
       >
         <pre className={styles.code} tabIndex={0} aria-label="CI configuration">
-          {`CIRCI_TOKEN=circi_…\nCIRCI_API_URL=${apiUrl}\n\nnpx circi upload ./screenshots --wait`}
+          {`CIRCI_TOKEN=circi_…\nCIRCI_API_URL=${apiUrl}\n\nnpx @circi/cli upload ./screenshots --wait`}
         </pre>
         <div className={styles.box}>
           <dl className={styles.exit}>

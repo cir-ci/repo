@@ -8,7 +8,7 @@ export namespace circi {
 
   /**
    * The addon's options, set in `.storybook/main.ts` (`addons: [circi({ … })]`) and
-   * overridden by `circi-storybook upload`'s flags. The shared ones (`apiUrl`, `token`, `name`,
+   * overridden by `npx @circi/storybook upload`'s flags. The shared ones (`apiUrl`, `token`, `name`,
    * `dir`, `clean`, `root`, `wait`, `strict`, `shard`) mean what they do in `@circi/vitest`; `name`
    * defaults to `storybook`, and captures are written to `<dir>/storybook`.
    */

@@ -79,7 +79,7 @@ describe('CiTokenPage', () => {
   it('shows the whole code sample: as tall as its lines, nothing clipped', async () => {
     api()
     await show()
-    await expect.element(page.getByText(/npx circi upload/)).toBeVisible()
+    await expect.element(page.getByText(/npx @circi\/cli upload/)).toBeVisible()
     const code = page.getByLabelText('CI configuration').element()
     // Four lines (token, address, a blank line, the command): no vertical clipping.
     expect(code.scrollHeight).toBeLessThanOrEqual(code.clientHeight + 1)
@@ -97,7 +97,7 @@ describe('CiTokenPage', () => {
     api()
     await show()
     await expect.element(page.getByRole('heading', { name: 'Use it in CI' })).toBeVisible()
-    await expect.element(page.getByText(/npx circi upload/)).toBeVisible()
+    await expect.element(page.getByText(/npx @circi\/cli upload/)).toBeVisible()
     await expect.element(page.getByText('Upload or processing error.')).toBeVisible()
   })
 

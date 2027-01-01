@@ -190,7 +190,7 @@ describe('filters', () => {
       body: 'Nothing in web fits these filters.',
       action: 'Clear filters',
     })
-    expect(page.getByText(/npx circi upload/).elements()).toHaveLength(0)
+    expect(page.getByText(/npx @circi\/cli upload/).elements()).toHaveLength(0)
     await page.getByRole('button', { name: 'Clear filters' }).last().click()
     await expect.poll(() => router.state.location.search).toEqual({})
   })

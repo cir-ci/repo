@@ -9,7 +9,7 @@ import type { circi } from './types.ts'
 ignoreBrokenPipe()
 
 const program = new Command()
-  .name('circi-storybook')
+  .name('npx @circi/storybook')
   .description('Screenshot every Storybook story and upload the screenshots to CirCI')
   .version(pkg.version)
   .option('--debug', 'print the stack trace of an unexpected error (or set DEBUG=1)')

@@ -44,7 +44,7 @@ describe('CI examples', () => {
     for (const example of CI_EXAMPLES) {
       const text = example.snippet(ctx)
       expect(text).toContain('acme/web-app')
-      expect(text).toContain('npx circi upload ./screenshots --wait')
+      expect(text).toContain('npx @circi/cli upload ./screenshots --wait')
     }
     expect(CI_EXAMPLES[0]?.snippet(ctx)).toContain('CIRCI_API_URL: https://ci.acme.io')
     expect(CI_EXAMPLES[3]?.snippet(ctx)).toContain('CIRCI_API_URL=https://ci.acme.io')
