@@ -17,10 +17,7 @@
   transition:
     opacity 120ms ease-out,
     scale 120ms ease-out;
-}
-
-:root[data-circi-color-scheme='light'] .popup {
-  box-shadow: 0 8px 24px rgb(28 15 12 / 14%);
+  box-shadow: var(--circi-shadow-popup);
 }
 
 .popup[data-starting-style],
@@ -195,4 +192,73 @@
 .trigger {
   -webkit-touch-callout: none;
   user-select: none;
+}
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .popup {
+    min-width: 220px;
+    max-width: min(340px, calc(100vw - 16px));
+    transition: opacity var(--circi-motion-fast);
+  }
+
+  .popup[data-starting-style],
+  .popup[data-ending-style] {
+    scale: 1;
+  }
+
+  .item {
+    gap: 10px;
+    font-weight: 500;
+  }
+
+  .item[data-highlighted],
+  .item[aria-current='true'][data-highlighted],
+  .iconItem[data-highlighted] {
+    background: var(--circi-action-selected);
+  }
+
+  .item[data-highlighted]:focus-visible {
+    outline: 1px solid var(--circi-accent-main);
+    outline-offset: -1px;
+  }
+
+  .trailing {
+    font-weight: 400;
+  }
+
+  .shortcut {
+    border-color: var(--circi-line-strong);
+    background: transparent;
+  }
+
+  @media (min-width: 820px) {
+    .item {
+      height: 30px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .popup {
+      transition: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .item[data-highlighted],
+    .item[data-highlighted]:focus-visible,
+    .iconItem[data-highlighted] {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+
+    .item[data-disabled] {
+      color: GrayText;
+      opacity: 1;
+    }
+
+    .separator {
+      background: CanvasText;
+    }
+  }
 }

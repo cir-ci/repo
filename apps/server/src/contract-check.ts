@@ -26,6 +26,8 @@ import type {
   ActivityEvent,
   BaselineItem,
   CommentItem,
+  countBuilds,
+  countBuildsInViews,
   IgnoreRegionRow,
   ProjectOverview,
   ReviewRuleRow,
@@ -42,6 +44,7 @@ import type {
   WebhookDelivery,
   searchWorkspace,
   listTriage,
+  listWorkspaceTriage,
   listBuildsForProject,
   getBuildDetail,
   listInbox,
@@ -68,7 +71,9 @@ import type { setProjectAppearance } from '@circi/db/repositories'
 type Json<T> = T extends Date
   ? string
   : T extends readonly (infer U)[]
-    ? Json<U>[]
+    ? number extends T['length']
+      ? Json<U>[]
+      : { [K in keyof T]: Json<T[K]> }
     : T extends object
       ? { [K in keyof T]: Json<T[K]> }
       : T
@@ -104,6 +109,7 @@ export type ContractChecks = [
   Fits<getInsights.Reviewer, Insights.Reviewer>,
   Fits<Json<getInsights.Report>, Insights.Report>,
   Fits<Json<listTriage.Queue>, Triage.Queue>,
+  Fits<Json<Omit<listWorkspaceTriage.Result, 'next'>>, Omit<Triage.WorkspaceList, 'next'>>,
   Fits<Json<getTriageRotation.Rotation>, Triage.Rotation>,
   Fits<ReviewRuleRow, ReviewRule.Item>,
   Fits<Json<IgnoreRegionRow>, IgnoreRegion.Item>,
@@ -122,6 +128,8 @@ export type ContractChecks = [
   Fits<Json<getSidebar.Result>, Omit<Sidebar.Model, 'canManage'>>,
   Fits<Json<getSnapshotHistory.Result>, Snapshot.History>,
   Fits<Json<listBuildsForWorkspace.Item>, WorkspaceBuilds.Item>,
+  Fits<countBuilds.Result, WorkspaceBuilds.Counts>,
+  Fits<countBuildsInViews.Count, View.Count>,
   Fits<listBuildFilterSuggestions.Item, WorkspaceBuilds.Suggestion>,
   Fits<Json<listBranches.Item>, WorkspaceBuilds.Branch>,
   Fits<Json<WebhookDelivery>, Project.WebhookDelivery>,
@@ -131,6 +139,9 @@ export type ContractChecks = [
 
 /** Each entry must be `true`; a mismatch above makes its entry `never`, and this line fails. */
 export const contractChecks: ContractChecks = [
+  true,
+  true,
+  true,
   true,
   true,
   true,

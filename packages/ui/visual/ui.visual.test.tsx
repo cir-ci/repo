@@ -11,6 +11,9 @@ import { page } from 'vitest/browser'
 import { CirciTheme, COLOR_SCHEME_ATTRIBUTE } from '#src/index.ts'
 
 import { extraCases } from './cases.tsx'
+// The next design's cases, behind its switch.
+// oxlint-disable-next-line import/no-unassigned-import
+import './next.tsx'
 
 /**
  * CirCI tests its own design system: every `@circi/ui` component, in both colour schemes, is

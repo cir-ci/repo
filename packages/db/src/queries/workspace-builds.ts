@@ -45,6 +45,24 @@ export async function visibleWorkspace(
   return found
 }
 
+/** The project of a workspace with this slug, if the person may see it, else undefined. */
+export async function visibleProject(
+  db: Database,
+  input: { userId: string; workspaceId: string; slug: string },
+) {
+  const [found] = await db
+    .select({ id: projects.id, slug: projects.slug, name: projects.name })
+    .from(projects)
+    .where(
+      and(
+        eq(projects.workspaceId, input.workspaceId),
+        eq(projects.slug, input.slug),
+        projectVisibleTo(input.userId, projects),
+      ),
+    )
+  return found
+}
+
 /**
  * A page of the workspace's builds in `order`, with the same filters as a project's list. Build
  * numbers belong to a project, so the page cursor is a build id: `before` returns the builds that

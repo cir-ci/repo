@@ -26,6 +26,7 @@ import {
   screenshotDiffs,
   user,
 } from '#schema/index.ts'
+import { buildTitleSql } from '#shared/build-title.ts'
 import { projectVisibleTo } from '#shared/project-visibility.ts'
 import { workspaceAccepts, type SessionMethod } from '#shared/session-method.ts'
 import type { Database } from '#src/client.ts'
@@ -56,6 +57,8 @@ export namespace listInbox {
       number: number
       /** The build's name; "default" for a project's only build per commit. */
       name: string
+      /** What the build is called; null when its pull request and commit said nothing. */
+      title: string | null
       branch: string | null
       prNumber: number | null
       commitSha: string
@@ -128,6 +131,7 @@ export async function listInbox(
         id: builds.id,
         number: builds.number,
         name: builds.name,
+        title: buildTitleSql,
         branch: builds.branch,
         prNumber: builds.prNumber,
         commitSha: builds.commitSha,
@@ -251,6 +255,7 @@ export async function listInbox(
             : {
                 number: r.build.number,
                 name: r.build.name,
+                title: r.build.title,
                 branch: r.build.branch,
                 prNumber: r.build.prNumber,
                 commitSha: r.build.commitSha,

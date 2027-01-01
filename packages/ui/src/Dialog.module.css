@@ -2,13 +2,9 @@
   position: fixed;
   inset: 0;
   z-index: var(--circi-z-dialog);
-  background: rgb(0 0 0 / 50%);
+  background: var(--circi-scrim);
   opacity: 1;
   transition: opacity 120ms ease-out;
-}
-
-:root[data-circi-color-scheme='light'] .backdrop {
-  background: rgb(0 0 0 / 30%);
 }
 
 .backdrop[data-starting-style],
@@ -41,11 +37,7 @@
   line-height: 1.5;
   opacity: 1;
   transition: opacity 120ms ease-out;
-}
-
-/* The one shadow in the system: in light, hairlines alone don't lift white off white. */
-:root[data-circi-color-scheme='light'] .popup {
-  box-shadow: 0 8px 24px rgb(28 15 12 / 14%);
+  box-shadow: var(--circi-shadow-popup);
 }
 
 .popup[data-size='wide'] {
@@ -147,5 +139,21 @@
   .backdrop,
   .popup {
     transition: none;
+  }
+}
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .title {
+    font-weight: 650;
+  }
+
+  .description {
+    font-size: 13px;
+  }
+
+  .close:hover {
+    background: var(--circi-action-selected);
+    color: var(--circi-text-primary);
   }
 }

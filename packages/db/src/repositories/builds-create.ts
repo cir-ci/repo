@@ -1,9 +1,11 @@
-import { checkBuildInput, assertFound } from '@circi/core'
+import { assertFound, buildTitle, checkBuildInput } from '@circi/core'
 import { and, eq, sql } from 'drizzle-orm'
 
 import { builds, projects } from '#schema/index.ts'
 import type { Database } from '#src/client.ts'
 import type { Build } from '#src/types.ts'
+
+import { hostPrTitle } from './build-titles.ts'
 
 /** Creating a build, or joining the parallel build of the same commit. */
 
@@ -26,6 +28,8 @@ export async function createBuild(db: Database, input: createBuild.Input): Promi
     commitSha,
     branch: input.branch ?? null,
     prNumber: input.prNumber ?? null,
+    prTitle: input.prNumber ? buildTitle(input.prTitle) : null,
+    commitTitle: buildTitle(input.commitTitle),
     baseBranch: input.baseBranch ?? null,
     mergeBaseSha: input.mergeBaseSha?.toLowerCase() ?? null,
     ancestorShas,
@@ -53,7 +57,7 @@ export async function createBuild(db: Database, input: createBuild.Input): Promi
         commitSha,
         input.parallel.nonce,
       )
-      if (existing) return existing
+      if (existing) return fillTitles(tx, existing, values)
     }
     const [counter] = await tx
       .update(projects)
@@ -62,11 +66,16 @@ export async function createBuild(db: Database, input: createBuild.Input): Promi
       .returning({ number: projects.buildCounter, defaultBranch: projects.defaultBranch })
     assertFound(counter, 'project not found')
 
+    // What the git host said wins: a CI job sent again repeats the title from when it first ran.
+    const told = values.prNumber
+      ? await hostPrTitle(tx, { projectId: input.projectId, prNumber: values.prNumber })
+      : undefined
     const [created] = await tx
       .insert(builds)
       .values({
         ...values,
         number: counter.number,
+        ...(told ? { prTitle: told.title, prTitleUpdatedAt: told.updatedAt } : {}),
         // A fork's `main` isn't this repository's: under its plain name an unmerged pull request
         // would count as a default-branch build everywhere (baselines, retention, triage).
         branch:
@@ -87,7 +96,7 @@ export async function createBuild(db: Database, input: createBuild.Input): Promi
       input.parallel &&
       (await findParallelBuild(tx, input.projectId, name, commitSha, input.parallel.nonce))
     if (!joined) throw new Error('build vanished after conflict')
-    return joined
+    return fillTitles(tx, joined, values)
   })
 }
 
@@ -101,6 +110,10 @@ export namespace createBuild {
     commitSha: string
     branch?: string | null
     prNumber?: number | null
+    /** The pull request's title as CI knows it; used when the git host has told none. */
+    prTitle?: string | null
+    /** The commit's message (its first line is kept). */
+    commitTitle?: string | null
     /** The branch is in a fork of the repository, not in the repository itself. */
     fromFork?: boolean
     baseBranch?: string | null
@@ -113,6 +126,25 @@ export namespace createBuild {
     /** Who made the change; `userId` is the member it was matched to (see `startBuild`). */
     author?: { login?: string | null; email?: string | null; userId?: string | null }
   }
+}
+
+/** A later shard can know a title the first one didn't (no git checkout there). */
+async function fillTitles(
+  db: Database,
+  build: Build,
+  known: { prNumber: number | null; prTitle: string | null; commitTitle: string | null },
+): Promise<Build> {
+  const prTitle = known.prNumber === build.prNumber ? known.prTitle : null
+  if (!(prTitle && !build.prTitle) && !(known.commitTitle && !build.commitTitle)) return build
+  const [filled] = await db
+    .update(builds)
+    .set({
+      prTitle: sql`coalesce(${builds.prTitle}, ${prTitle})`,
+      commitTitle: sql`coalesce(${builds.commitTitle}, ${known.commitTitle})`,
+    })
+    .where(eq(builds.id, build.id))
+    .returning()
+  return filled ?? build
 }
 
 async function findParallelBuild(

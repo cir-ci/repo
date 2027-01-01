@@ -1,5 +1,5 @@
 import { ValidationError } from '@circi/core'
-import type { z } from 'zod'
+import { z } from 'zod'
 
 /** "defaultBranch" as "Default branch"; the last named step of the path is the field. */
 function fieldLabel(path: readonly PropertyKey[]): { key: string; label: string } {
@@ -80,3 +80,6 @@ export function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   }
   throw new ValidationError(messages.join('; '), { fields })
 }
+
+/** Text from a request that goes into a query: Postgres refuses a NUL, which would be a server error. */
+export const queryText = z.string().refine((text) => !text.includes('\0'), 'must not contain NUL')

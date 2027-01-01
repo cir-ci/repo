@@ -1,4 +1,4 @@
 {
   "extends": "@circi/typescript-config/tsconfig.web.json",
-  "include": ["src", "test", "*.ts"]
+  "include": ["src", "test", "visual", "*.ts"]
 }

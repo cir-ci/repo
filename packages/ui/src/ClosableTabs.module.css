@@ -50,7 +50,7 @@
   /* The title bar around the tabs drags the window; the tabs and their buttons are for clicking. */
   app-region: no-drag;
   border: 0;
-  border-radius: 8px 8px 0 0;
+  border-radius: var(--circi-radius-popup) var(--circi-radius-popup) 0 0;
   background: none;
   color: var(--circi-text-secondary);
   font: inherit;
@@ -103,7 +103,7 @@
   left: var(--active-tab-left);
   width: var(--active-tab-width);
   height: calc(100% - 4px);
-  border-radius: 8px 8px 0 0;
+  border-radius: var(--circi-radius-popup) var(--circi-radius-popup) 0 0;
   background: var(--circi-surface-panel);
   pointer-events: none;
   transition:
@@ -141,7 +141,7 @@
   height: 20px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--circi-radius-inline);
   background: none;
   color: var(--circi-text-secondary);
   pointer-events: auto;

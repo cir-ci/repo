@@ -47,6 +47,10 @@ describe('listInbox', () => {
       payload: { reason: 'clipped' },
       createdAt: now,
     })
+    await t.db
+      .update(schema.builds)
+      .set({ prTitle: 'Redesign' })
+      .where(eq(schema.builds.id, build.id))
     const { items, unread } = await tab(owner.id, 'for-you')
     expect(unread).toBe(2)
     expect(items[0]).toMatchObject({
@@ -54,7 +58,7 @@ describe('listInbox', () => {
       kind: 'build_rejected',
       payload: { reason: 'clipped' },
       actor: { id: teammate.id, name: teammate.name },
-      build: { number: build.number, branch: 'feature/x', prNumber: 7 },
+      build: { number: build.number, title: 'Redesign', branch: 'feature/x', prNumber: 7 },
       project: { slug: project.slug },
       workspace: { slug: workspace.slug },
       alsoInReviews: false,

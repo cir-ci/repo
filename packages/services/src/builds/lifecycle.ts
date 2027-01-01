@@ -1,4 +1,4 @@
-import { reviewDueAt, reviewersForBuild, rotationFor } from '@circi/core'
+import { buildTitle, reviewDueAt, reviewersForBuild, rotationFor } from '@circi/core'
 import { type Build, type Database, type ReviewRequest, type Project } from '@circi/db'
 import { getProjectById, isProjectMember, listStalledBuilds } from '@circi/db/queries'
 import {
@@ -23,6 +23,7 @@ import {
   setBuildError,
   setBuildResult,
   setPullRequestAuthor,
+  setPullRequestTitle,
   supersedeReviewRequests,
 } from '@circi/db/repositories'
 import { integrationRegistry } from '@circi/integrations'
@@ -344,6 +345,34 @@ export async function startBuild(
   return createBuild(db, {
     ...rest,
     author: { login: author.login ?? null, email: author.email ?? null, userId },
+  })
+}
+
+/** A pull request's title, as the git host reports it, becomes the title of all its builds. */
+export async function recordPullRequestTitle(
+  db: Database,
+  input: {
+    projectId: string
+    prNumber: number
+    title: string
+    /** When the pull request was last changed on the host (ISO 8601); reports older than the last are ignored. */
+    updatedAt?: string | undefined
+  },
+): Promise<number> {
+  const title = buildTitle(input.title)
+  if (!title) return 0
+  return db.transaction(async (tx) => {
+    const changed = await setPullRequestTitle(tx, {
+      projectId: input.projectId,
+      prNumber: input.prNumber,
+      title,
+      updatedAt: input.updatedAt ? new Date(input.updatedAt) : null,
+    })
+    for (const build of changed) {
+      // eslint-disable-next-line no-await-in-loop -- one transaction, one pull request's builds
+      await emitBuildLive(tx, 'build.updated', build)
+    }
+    return changed.length
   })
 }
 

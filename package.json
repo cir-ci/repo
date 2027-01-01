@@ -21,6 +21,8 @@
     "test": "turbo run test",
     "test:coverage": "turbo run test --filter='!@circi/ui' --filter='!@circi/web' -- --coverage",
     "test:visual": "turbo run test:visual --filter=@circi/ui",
+    "test:visual:pages": "node scripts/visual-check.mjs web",
+    "test:visual:check": "node scripts/visual-check.mjs web ui",
     "test:e2e": "pnpm --filter @circi/e2e test:e2e",
     "test:e2e:api": "pnpm --filter @circi/e2e test:e2e:api",
     "test:e2e:browser": "pnpm --filter @circi/e2e test:e2e:browser",

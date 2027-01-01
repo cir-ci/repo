@@ -199,6 +199,8 @@ describe('Bitbucket webhook', () => {
       repository,
       pullrequest: {
         id: 41,
+        title: 'New checkout',
+        updated_on: '2026-05-01T10:05:00.123456+00:00',
         author: { uuid: ANN, nickname: 'ann' },
         source: { commit: { hash: byCommit.commitSha }, branch: { name: 'feature/x' } },
       },
@@ -206,6 +208,8 @@ describe('Bitbucket webhook', () => {
     expect(res.statusCode).toBe(200)
     expect(await getBuild(t.db, byCommit.id)).toMatchObject({
       prNumber: 41,
+      prTitle: 'New checkout',
+      prTitleUpdatedAt: new Date('2026-05-01T10:05:00Z'),
       authorLogin: 'ann',
       authorUserId: acme.owner.id,
     })

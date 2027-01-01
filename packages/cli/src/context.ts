@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 
 import { detectCi } from './ci-env.ts'
 import { UsageError } from './errors.ts'
-import { type gitRunner, localHead } from './git.ts'
+import { commitSubject, type gitRunner, localHead } from './git.ts'
 
 /**
  * What the CI says about this build, with the commit and branch taken from the checkout when it
@@ -28,5 +28,7 @@ export async function buildContext(
       'Could not determine the commit. Run inside a git checkout or set CIRCI_COMMIT.',
     )
   }
-  return { ...ci, commitSha }
+  // The commit's own subject: a CI may name another commit's (a merge result), or none.
+  const commitTitle = (await commitSubject(git, commitSha)) ?? ci.commitTitle
+  return { ...ci, commitSha, ...(commitTitle ? { commitTitle } : {}) }
 }

@@ -67,3 +67,32 @@
     inset: -4px;
   }
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .root:hover,
+  .root[aria-expanded='true'],
+  .root[aria-pressed='true'],
+  .root[data-popup-open] {
+    background: var(--circi-action-selected);
+    color: var(--circi-text-primary);
+  }
+
+  .root[data-disabled]:hover {
+    background: transparent;
+    color: var(--circi-text-secondary);
+  }
+
+  @media (forced-colors: active) {
+    .root[aria-expanded='true'],
+    .root[aria-pressed='true'],
+    .root[data-popup-open] {
+      border: 1px solid ButtonText;
+    }
+
+    .root[data-disabled] {
+      color: GrayText;
+      opacity: 1;
+    }
+  }
+}

@@ -85,3 +85,90 @@
     min-height: 44px;
   }
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  /* Joined boxes, the chosen one outlined in ink: solid ink is kept for the primary action. Each tab
+     has its own border, over its neighbor's, so the row can scroll without cutting an outline. */
+  .list,
+  .list[data-size='sm'] {
+    --tabs-margin: 16px;
+
+    align-self: flex-start;
+    gap: 0;
+    max-width: calc(100% - 2 * var(--tabs-margin));
+    margin: 8px var(--tabs-margin);
+    padding: 0;
+    border: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .list[data-size='sm'] {
+    --tabs-margin: 8px;
+  }
+
+  .list::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tab,
+  .list[data-size='sm'] .tab {
+    flex: none;
+    gap: 7px;
+    box-sizing: border-box;
+    height: 28px;
+    margin: 0;
+    padding: 0 11px;
+    border: 1px solid var(--circi-line-subtle);
+    background: var(--circi-surface-panel);
+    font-size: 13px;
+    font-weight: 550;
+    white-space: nowrap;
+    transition:
+      background-color var(--circi-motion-fast),
+      color var(--circi-motion-fast);
+  }
+
+  .tab + .tab,
+  .list[data-size='sm'] .tab + .tab {
+    margin-inline-start: -1px;
+  }
+
+  .tab:hover,
+  .list[data-size='sm'] .tab:hover {
+    background: var(--circi-action-hover);
+  }
+
+  .tab[data-active],
+  .list[data-size='sm'] .tab[data-active] {
+    position: relative;
+    z-index: 1;
+    border-color: var(--circi-accent-main);
+    background: var(--circi-action-selected);
+  }
+
+  .indicator {
+    display: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .tab,
+    .list[data-size='sm'] .tab {
+      transition: none;
+    }
+  }
+
+  /* No fills or shadows here: the chosen tab is outlined. */
+  @media (forced-colors: active) {
+    .tab[data-active] {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+
+    .tab:focus-visible {
+      outline: 3px double CanvasText;
+      outline-offset: -5px;
+    }
+  }
+}

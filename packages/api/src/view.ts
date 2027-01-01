@@ -37,6 +37,18 @@ export namespace View {
     views: Item[]
   }
 
+  /** How many builds a view lists; counting stops at 100, and `more` says there are others. */
+  export interface Count {
+    id: string
+    count: number
+    more: boolean
+  }
+
+  /** `GET /api/workspaces/:workspace/views/counts`, in the order of the views. */
+  export interface Counts {
+    counts: Count[]
+  }
+
   /** `POST /api/workspaces/:workspace/views`. */
   export interface CreateBody {
     name: string

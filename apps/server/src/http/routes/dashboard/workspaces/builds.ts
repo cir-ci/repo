@@ -2,6 +2,8 @@ import type { WorkspaceBuilds } from '@circi/api'
 import { BUILD_ORDERS } from '@circi/core'
 import {
   BRANCH_LIMIT,
+  BUILD_GROUPS,
+  countBuilds,
   listBranches,
   listBuildFilterSuggestions,
   listBuildsForWorkspace,
@@ -12,12 +14,17 @@ import { z } from 'zod'
 import { currentUser } from '#http/hooks/session.ts'
 import { buildFilterShape, toBuildFilters } from '#http/lib/build-filters.ts'
 import type { Deps } from '#http/lib/deps.ts'
-import { parse } from '#http/lib/validation.ts'
+import { parse, queryText } from '#http/lib/validation.ts'
 
 const params = z.object({ workspace: z.string() })
 const listQuery = z.object({
   before: z.uuid().optional(),
   order: z.enum(BUILD_ORDERS).default('newest'),
+  ...buildFilterShape,
+})
+const countsQuery = z.object({
+  project: queryText.optional(),
+  group: z.enum(BUILD_GROUPS).default('status'),
   ...buildFilterShape,
 })
 const suggestQuery = z.object({
@@ -26,7 +33,7 @@ const suggestQuery = z.object({
 })
 
 const branchQuery = z.object({
-  project: z.string().optional(),
+  project: queryText.optional(),
   q: z.string().max(255).default(''),
   limit: z.coerce.number().int().min(1).max(100).default(BRANCH_LIMIT),
 })
@@ -66,6 +73,25 @@ export const dashboardWorkspaceBuildsRoutes: FastifyPluginAsync<Deps.Dashboard> 
         builds: found.builds.map((b) => ({ ...b, createdAt: b.createdAt.toISOString() })),
         next: found.builds.length === PAGE_SIZE && last ? last.id : null,
       }
+    },
+  )
+
+  app.get(
+    '/workspaces/:workspace/builds/counts',
+    async (req, reply): Promise<WorkspaceBuilds.Counts | void> => {
+      const p = parse(params, req.params)
+      const q = parse(countsQuery, req.query)
+      const user = currentUser(req)
+      const found = await countBuilds(deps.db, {
+        userId: user.id,
+        workspaceSlug: p.workspace,
+        method: user.method,
+        projectSlug: q.project,
+        group: q.group,
+        filters: toBuildFilters(q),
+      })
+      if (!found) return reply.code(404).send({ error: 'Workspace or project not found' })
+      return found
     },
   )
 

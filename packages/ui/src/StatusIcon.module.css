@@ -140,3 +140,8 @@
 .ink {
   stroke: var(--circi-surface-chrome);
 }
+
+/* The same, in the next design's glyphs: cut out in the pane's color, or the color of what they're on. */
+.cut {
+  stroke: var(--status-cut, var(--circi-surface-panel));
+}

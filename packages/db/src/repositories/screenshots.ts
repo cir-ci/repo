@@ -79,6 +79,8 @@ export interface DiffResult {
   ignoredChangedPixels: number
   ignoredRegions: string[]
   sizeChanged: boolean
+  footprint: string | null
+  changedAreas: [number, number, number, number][] | null
   diffFileSha256: string | null
   jobStatus: DiffJobStatus
   errorMessage: string | null
@@ -97,6 +99,8 @@ export async function updateDiffs(db: Database, results: DiffResult[]): Promise<
       ignored_changed_pixels: r.ignoredChangedPixels,
       ignored_regions: r.ignoredRegions,
       size_changed: r.sizeChanged,
+      footprint: r.footprint,
+      changed_areas: r.changedAreas,
       diff_file_sha256: r.diffFileSha256,
       job_status: r.jobStatus,
       error_message: r.errorMessage,
@@ -110,13 +114,15 @@ export async function updateDiffs(db: Database, results: DiffResult[]): Promise<
           ignored_changed_pixels = v.ignored_changed_pixels,
           ignored_regions = array(select jsonb_array_elements_text(v.ignored_regions)),
           size_changed = v.size_changed,
+          footprint = v.footprint,
+          changed_areas = v.changed_areas,
           diff_file_sha256 = v.diff_file_sha256,
           job_status = v.job_status,
           error_message = v.error_message
       from jsonb_to_recordset(${JSON.stringify(chunk)}::jsonb) as v(
         id uuid, status text, score real, changed_pixels integer, ignored_changed_pixels integer,
-        ignored_regions jsonb, size_changed boolean, diff_file_sha256 text, job_status text,
-        error_message text
+        ignored_regions jsonb, size_changed boolean, footprint text, changed_areas jsonb,
+        diff_file_sha256 text, job_status text, error_message text
       )
       where d.id = v.id
     `)

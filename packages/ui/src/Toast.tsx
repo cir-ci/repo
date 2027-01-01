@@ -1,8 +1,10 @@
 import { Toast as BaseToast } from '@base-ui/react/toast'
 import type { ReactNode } from 'react'
 
+import { useDesign } from './CirciTheme.tsx'
 import { cx } from './cx.ts'
 import { CheckCircleIcon, CloseIcon, ErrorIcon } from './icons.ts'
+import { StatusIcon } from './StatusIcon.tsx'
 
 import styles from './Toast.module.css'
 
@@ -54,6 +56,7 @@ export namespace ToastProvider {
  */
 export function ToastViewport({ className }: ToastViewport.Props) {
   const { toasts } = BaseToast.useToastManager<ToastData>()
+  const next = useDesign() === 'next'
   return (
     <BaseToast.Viewport className={cx(styles.viewport, className)}>
       {toasts.map((toast) => (
@@ -64,7 +67,9 @@ export function ToastViewport({ className }: ToastViewport.Props) {
           data-tone={toast.data?.tone ?? 'success'}
           className={styles.root}
         >
-          {toast.data?.tone === 'error' ? (
+          {toast.data?.tone === 'error' && next ? (
+            <StatusIcon status="failed" decorative className={styles.icon} />
+          ) : toast.data?.tone === 'error' ? (
             <ErrorIcon className={styles.icon} />
           ) : (
             <CheckCircleIcon className={styles.icon} />

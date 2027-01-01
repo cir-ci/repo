@@ -53,6 +53,11 @@
       "cache": false,
       "passThroughEnv": ["CIRCI_*", "PLAYWRIGHT_BROWSERS_PATH"]
     },
+    "@circi/web#test:visual": {
+      "dependsOn": ["@circi/vitest#build"],
+      "cache": false,
+      "passThroughEnv": ["CIRCI_*", "PLAYWRIGHT_BROWSERS_PATH"]
+    },
     "//#format:check": {
       "inputs": [
         "$TURBO_ROOT$/{apps,packages,e2e,dev,docs,deploy,perf,scripts,.changeset,.circleci,.github}/**",

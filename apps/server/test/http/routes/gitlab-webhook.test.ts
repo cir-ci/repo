@@ -214,6 +214,33 @@ describe('GitLab webhook', () => {
     })
   })
 
+  it("a merge request's title becomes its builds' title; an edit's user isn't its author", async () => {
+    n += 1
+    const build = await seedBuild(t.db, acme.project.id, {
+      commitSha: `def${2000 + n}`,
+      branch: 'feature',
+      prNumber: 33,
+      author: { login: 'ci-pusher' },
+    })
+    await deliver('Merge Request Hook', {
+      user: { id: 1, username: 'editor' },
+      project,
+      object_attributes: {
+        iid: 33,
+        action: 'update',
+        title: 'New menu',
+        author_id: 2,
+        updated_at: '2026-05-01 10:05:00 UTC',
+      },
+      changes: { title: { previous: 'Menu', current: 'New menu' } },
+    })
+    expect(await getBuild(t.db, build.id)).toMatchObject({
+      prTitle: 'New menu',
+      prTitleUpdatedAt: new Date('2026-05-01T10:05:00Z'),
+      authorLogin: 'ci-pusher',
+    })
+  })
+
   it('ignores merge request updates and repositories nobody linked', async () => {
     n += 1
     const build = await seedBuild(t.db, acme.project.id, {
@@ -491,10 +518,16 @@ describe('the webhook address all GitLab integrations shared', () => {
     expect(await getBuild(t.db, build.id)).toMatchObject({ authorLogin: 'ci-pusher' })
     onGitlab.set('acme/tools/web!83', {
       iid: 83,
+      title: 'As GitLab has it',
+      updated_at: '2026-05-01T10:05:00.123Z',
       author: { id: Number(GITLAB_ID), username: 'ann' },
     })
     await reportOpened()
-    expect(await getBuild(t.db, build.id)).toMatchObject({ authorLogin: 'ann' })
+    expect(await getBuild(t.db, build.id)).toMatchObject({
+      authorLogin: 'ann',
+      prTitle: 'As GitLab has it',
+      prTitleUpdatedAt: new Date('2026-05-01T10:05:00Z'),
+    })
   })
 
   it("no longer speaks for a repository once the integration's own address is in use", async () => {

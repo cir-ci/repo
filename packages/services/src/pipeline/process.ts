@@ -234,6 +234,8 @@ export async function processBuild(
           regions.length === 1 ? pair.name : `${pair.name} #${i + 1}`,
         ),
         sizeChanged: res.sizeChanged,
+        footprint: res.where?.footprint ?? null,
+        changedAreas: res.where?.areas ?? null,
         diffFileSha256,
         jobStatus: 'done',
       })
@@ -317,6 +319,8 @@ function resultOf(row: ScreenshotDiff): DiffResult {
     ignoredChangedPixels: row.ignoredChangedPixels,
     ignoredRegions: row.ignoredRegions,
     sizeChanged: row.sizeChanged,
+    footprint: row.footprint,
+    changedAreas: row.changedAreas,
     diffFileSha256: row.diffFileSha256,
     jobStatus: row.jobStatus,
     errorMessage: row.errorMessage,

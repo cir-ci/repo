@@ -15,14 +15,17 @@
     "build": "vite build",
     "typecheck": "tsc -p tsconfig.json",
     "icons": "node scripts/make-icons.ts",
-    "test": "vitest run --maxWorkers=50%"
+    "test": "vitest run --maxWorkers=50%",
+    "test:visual": "VISUAL=1 vitest run"
   },
   "dependencies": {
     "@circi/api": "catalog:",
     "@circi/core": "catalog:",
     "@circi/ui": "catalog:",
+    "@fontsource-variable/anybody": "catalog:",
     "@fontsource-variable/inter": "catalog:",
     "@fontsource-variable/jetbrains-mono": "catalog:",
+    "@fontsource-variable/libre-franklin": "catalog:",
     "@tanstack/query-persist-client-core": "catalog:",
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-router": "catalog:",
@@ -35,6 +38,7 @@
   },
   "devDependencies": {
     "@circi/typescript-config": "catalog:",
+    "@circi/vitest": "catalog:",
     "@circi/vitest-config": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",

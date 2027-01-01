@@ -24,6 +24,12 @@
               ? 'light'
               : 'dark'
         document.documentElement.setAttribute('data-circi-color-scheme', s)
+        // The next design, off unless this browser asked for it (@circi/ui's next-design.ts).
+        if (localStorage.getItem('circi-design') === 'next') {
+          document.documentElement.setAttribute('data-circi-design', 'next')
+          for (const meta of document.querySelectorAll('meta[name="theme-color"]'))
+            meta.content = meta.media.includes('dark') ? '#0a0a0b' : '#f2f2f3'
+        }
       } catch {}
     </script>
   </head>

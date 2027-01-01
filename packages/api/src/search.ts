@@ -19,6 +19,8 @@ export namespace Search {
     projectName: string
     number: number
     name: string
+    /** What the build is called (see `Build.ListItem.title`). */
+    title?: string | null
     branch: string | null
     prNumber: number | null
     status: 'pending' | 'uploading' | 'processing' | 'complete' | 'error' | 'expired'

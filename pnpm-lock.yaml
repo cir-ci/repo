@@ -266,12 +266,18 @@ catalogs:
     '@flakiness/vitest':
       specifier: 1.12.0
       version: 1.12.0
+    '@fontsource-variable/anybody':
+      specifier: 6.0.2
+      version: 6.0.2
     '@fontsource-variable/inter':
       specifier: 5.3.0
       version: 5.3.0
     '@fontsource-variable/jetbrains-mono':
       specifier: 5.3.0
       version: 5.3.0
+    '@fontsource-variable/libre-franklin':
+      specifier: 6.0.2
+      version: 6.0.2
     '@storybook/react-vite':
       specifier: 10.6.8
       version: 10.6.8
@@ -575,12 +581,18 @@ importers:
       '@circi/ui':
         specifier: 'catalog:'
         version: link:../../packages/ui
+      '@fontsource-variable/anybody':
+        specifier: 'catalog:'
+        version: 6.0.2
       '@fontsource-variable/inter':
         specifier: 'catalog:'
         version: 5.3.0
       '@fontsource-variable/jetbrains-mono':
         specifier: 'catalog:'
         version: 5.3.0
+      '@fontsource-variable/libre-franklin':
+        specifier: 'catalog:'
+        version: 6.0.2
       '@tanstack/query-persist-client-core':
         specifier: 'catalog:'
         version: 5.108.0
@@ -612,6 +624,9 @@ importers:
       '@circi/typescript-config':
         specifier: 'catalog:'
         version: link:../../packages/typescript-config
+      '@circi/vitest':
+        specifier: 'catalog:'
+        version: link:../../packages/vitest
       '@circi/vitest-config':
         specifier: 'catalog:'
         version: link:../../packages/vitest-config
@@ -1165,12 +1180,18 @@ importers:
       '@circi/vitest-config':
         specifier: 'catalog:'
         version: link:../vitest-config
+      '@fontsource-variable/anybody':
+        specifier: 'catalog:'
+        version: 6.0.2
       '@fontsource-variable/inter':
         specifier: 'catalog:'
         version: 5.3.0
       '@fontsource-variable/jetbrains-mono':
         specifier: 'catalog:'
         version: 5.3.0
+      '@fontsource-variable/libre-franklin':
+        specifier: 'catalog:'
+        version: 6.0.2
       '@tsdown/css':
         specifier: 'catalog:'
         version: 0.23.7(jiti@2.7.0)(postcss@8.5.33)(tsdown@0.23.7)(tsx@4.23.15)(yaml@2.9.1)
@@ -2303,11 +2324,17 @@ packages:
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
+  '@fontsource-variable/anybody@6.0.2':
+    resolution: {integrity: sha512-U3IZnkA1LXKJSDf0ztdbavw5qaU8PRsdgvWJfaLbQRiBuPsroRdH0jNYHfi/2xeKM08d+D3TMdS+unRnDDLAsQ==}
+
   '@fontsource-variable/inter@5.3.0':
     resolution: {integrity: sha512-OupL48va4JNofb97w6NYeF9S7W/kHNKM0Er8Dem5nqi4jeOLrVJDoE8tZEpnMJmtkvNbB1EIPPwHcdkF6b1oUA==}
 
   '@fontsource-variable/jetbrains-mono@5.3.0':
     resolution: {integrity: sha512-F32xpS2NsGYoQi2ADSkKTgpJj7ozajsGgDJ8woTnqjmIB+dxDIqImjl4pXZVEExu8UFZ2ndhmX18EBS/hdz3Lw==}
+
+  '@fontsource-variable/libre-franklin@6.0.2':
+    resolution: {integrity: sha512-RR11d4m688lIkBntXIsUxtzhV9Sle2dQ9HVPbppnKLqTDgCmzotdxsSqONcjeVNFoMpLBILYJ9kdc7CZjXDhNQ==}
 
   '@grpc/grpc-js@1.14.7':
     resolution: {integrity: sha512-W4W/fcBMGRVtG6dW2c7cw2mnpS3hvbBd+oQXjh2iYFTZDk1JJmcNqkM5KSaPubQpamlUUurrlb7G1s9NJeERmQ==}
@@ -4539,6 +4566,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:
@@ -7604,9 +7632,13 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
+  '@fontsource-variable/anybody@6.0.2': {}
+
   '@fontsource-variable/inter@5.3.0': {}
 
   '@fontsource-variable/jetbrains-mono@5.3.0': {}
+
+  '@fontsource-variable/libre-franklin@6.0.2': {}
 
   '@grpc/grpc-js@1.14.7':
     dependencies:

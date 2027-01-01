@@ -1,6 +1,6 @@
 import { canRerun, ISSUE_LINK_KIND, isSnoozed } from '@circi/core'
-import type { BuildOrder } from '@circi/core'
-import { aliasedTable, and, eq, gt, gte, ilike, inArray, lt, or, sql } from 'drizzle-orm'
+import type { BuildOrder, BuildStateName } from '@circi/core'
+import { aliasedTable, and, eq, gt, gte, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm'
 
 import {
   type AncestryStatus,
@@ -18,9 +18,11 @@ import {
   projects,
 } from '#schema/index.ts'
 import type { getBuildCounts } from '#shared/build-counts.ts'
+import { buildTitleSql } from '#shared/build-title.ts'
 import { containsPattern, prefixPattern } from '#shared/like.ts'
 import type { Database } from '#src/client.ts'
 
+import { type BuildPreview, buildPreviews } from './build-previews.ts'
 import { buildAfterCursor, buildOrderBy, projectTie } from './builds-order.ts'
 import { figmaFramesForSnapshots } from './figma.ts'
 import { type GitKinds, getProjectLink } from './git-links.ts'
@@ -39,6 +41,8 @@ export namespace listBuildsForProject {
     id: string
     number: number
     name: string
+    /** Its pull request's title, else its commit's first line; null when neither is known. */
+    title: string | null
     commitSha: string
     branch: string | null
     prNumber: number | null
@@ -47,6 +51,8 @@ export namespace listBuildsForProject {
     reviewStatus: ReviewStatus
     createdAt: Date
     counts: getBuildCounts.Counts
+    /** Its first changed, added or removed screenshots, by name (`PREVIEW_LIMIT`). */
+    preview: BuildPreview[]
     author: listBuildsForProject.Author | null
   }
 
@@ -69,9 +75,13 @@ export namespace listBuildsForProject {
     branch?: string
     /** A branch whose name contains this text, in any case. */
     branchContains?: string
-    /** Free text: a build number, PR number, commit prefix, build name, branch or author name. */
+    /** Free text: a build number, PR number, commit prefix, build name, title, branch or author name. */
     text?: string
-    /** A login (any case) or a member's user id. */
+    /** What the dashboard calls the build, one word for its status, conclusion and review. */
+    state?: BuildStateName
+    /** Only builds nobody is known to have made, or that name no branch. */
+    without?: 'author' | 'branch'
+    /** A login (any case), a member's user id, or the key of an author group (`countBuilds`). */
     author?: string
     /** A member's user id: builds with an open review request for them. */
     reviewer?: string
@@ -92,7 +102,7 @@ function toAuthor(
   return login ? { login, name: member?.name ?? null, avatarUrl: member?.image ?? null } : null
 }
 
-/** The builds a free-text `q` finds: by number, PR number, commit prefix, name, branch or author. */
+/** The builds a free-text `q` finds: by number, PR number, commit prefix, name, title, branch or author. */
 function textCondition(text: string) {
   const like = containsPattern(text)
   const numeric = /^#?(\d{1,9})$/.exec(text.trim())
@@ -104,6 +114,7 @@ function textCondition(text: string) {
       : undefined,
     ilike(builds.name, like),
     ilike(builds.branch, like),
+    ilike(buildTitleSql, like),
     ilike(builds.authorLogin, like),
     sql`exists (select 1 from ${user} where ${user.id} = ${builds.authorUserId} and ${user.name} ilike ${like})`,
   )
@@ -123,6 +134,33 @@ function reviewStatusCondition(status: NonNullable<listBuildsForProject.Filters[
   )
 }
 
+/** SQL: what the dashboard calls a build (its `buildState`), from the stored columns. */
+export const buildStateSql = sql<string>`(case
+  when ${builds.status} in ('pending', 'uploading') then 'uploading'
+  when ${builds.status} = 'processing' then 'processing'
+  when ${builds.status} = 'error' then 'failed'
+  when ${builds.status} = 'expired' then 'expired'
+  when ${builds.reviewStatus} = 'rejected' then 'rejected'
+  when ${builds.conclusion} = 'no_changes' then 'no_changes'
+  when ${builds.reviewStatus} = 'approved' then 'approved'
+  else 'review' end)`
+
+/**
+ * SQL: the author a build is counted under: `login:` and the login in lower case, whether or not it
+ * is matched to a member, else `member:` and the member's ID. An uploader can claim any login; the
+ * prefixes keep one from passing for a member's ID. The `author` filter takes these keys too.
+ */
+export const buildAuthorKeySql = sql<
+  string | null
+>`coalesce('login:' || lower(${builds.authorLogin}), 'member:' || ${builds.authorUserId})`
+
+/** A group's key finds exactly that group; other text is a login (any case) or a member's ID. */
+function authorCondition(author: string) {
+  return /^(login|member):/.test(author)
+    ? sql`${buildAuthorKeySql} = ${author}`
+    : sql`(lower(${builds.authorLogin}) = lower(${author}) or ${builds.authorUserId} = ${author})`
+}
+
 export function buildFilterConditions(f: listBuildsForProject.Filters) {
   return [
     f.text === undefined ? undefined : textCondition(f.text),
@@ -133,9 +171,10 @@ export function buildFilterConditions(f: listBuildsForProject.Filters) {
       ? undefined
       : ilike(builds.branch, containsPattern(f.branchContains)),
     f.name === undefined ? undefined : eq(builds.name, f.name),
-    f.author === undefined
-      ? undefined
-      : sql`(lower(${builds.authorLogin}) = lower(${f.author}) or ${builds.authorUserId} = ${f.author})`,
+    f.author === undefined ? undefined : authorCondition(f.author),
+    f.state ? sql`${buildStateSql} = ${f.state}` : undefined,
+    f.without === 'author' ? sql`${buildAuthorKeySql} is null` : undefined,
+    f.without === 'branch' ? isNull(builds.branch) : undefined,
     f.reviewer === undefined
       ? undefined
       : sql`exists (select 1 from ${reviewRequests} where ${reviewRequests.buildId} = ${builds.id} and ${reviewRequests.reviewerId} = ${f.reviewer} and ${reviewRequests.state} = 'open')`,
@@ -209,6 +248,10 @@ export async function hydrateBuildList(
       ),
     )
     .groupBy(screenshotDiffs.buildId, screenshotDiffs.status)
+  const previews = await buildPreviews(
+    db,
+    rows.map((r) => r.id),
+  )
   const byBuild = new Map<string, getBuildCounts.Counts>()
   for (const c of counts) {
     const entry = byBuild.get(c.buildId) ?? emptyCounts()
@@ -220,6 +263,7 @@ export async function hydrateBuildList(
     id: b.id,
     number: b.number,
     name: b.name,
+    title: b.prTitle ?? b.commitTitle,
     commitSha: b.commitSha,
     branch: b.branch,
     prNumber: b.prNumber,
@@ -228,6 +272,7 @@ export async function hydrateBuildList(
     reviewStatus: b.reviewStatus,
     createdAt: b.createdAt,
     counts: byBuild.get(b.id) ?? emptyCounts(),
+    preview: previews.get(b.id) ?? [],
     author: toAuthor(b, members.get(b.id) ?? null),
   }))
 }
@@ -250,6 +295,9 @@ export namespace getBuildDetail {
     score: number | null
     changedPixels: number | null
     sizeChanged: boolean
+    /** Where it changed: see `screenshotDiffs.footprint` and `changedAreas`. */
+    footprint: string | null
+    changedAreas: [number, number, number, number][] | null
     errorMessage: string | null
     head:
       | (getBuildDetail.ImageRef & { thumbnail: string | null; metadata: Record<string, unknown> })
@@ -399,6 +447,7 @@ export async function getBuildDetail(
       id: build.id,
       number: build.number,
       name: build.name,
+      title: build.prTitle ?? build.commitTitle,
       commitSha: build.commitSha,
       branch: build.branch,
       prNumber: build.prNumber,
@@ -413,6 +462,7 @@ export async function getBuildDetail(
       createdAt: build.createdAt,
       completedAt: build.completedAt,
       counts,
+      preview: list?.id === build.id ? list.preview : [],
       author: list?.id === build.id ? list.author : null,
     },
     baseline,
@@ -425,6 +475,8 @@ export async function getBuildDetail(
       score: r.diff.score,
       changedPixels: r.diff.changedPixels,
       sizeChanged: r.diff.sizeChanged,
+      footprint: r.diff.footprint,
+      changedAreas: r.diff.changedAreas,
       errorMessage: r.diff.errorMessage,
       head: r.head?.sha256
         ? {

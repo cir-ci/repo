@@ -148,6 +148,7 @@ describe('saved view routes', () => {
         icon: null,
         pinned: true,
         triage: 0,
+        needsReview: 0,
         memberCount: 1,
         memberPreview: [expect.objectContaining({ id: acme.owner.id, image: null })],
         siteCount: 0,

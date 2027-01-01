@@ -4,6 +4,7 @@ import '@fontsource-variable/inter'
 // oxlint-disable-next-line import/no-unassigned-import
 import '@fontsource-variable/jetbrains-mono'
 // The token variables and the base reset load first, from boot.ts (see index.html).
+import { activeDesign } from '@circi/ui'
 import { RouterProvider } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -13,6 +14,9 @@ import { router } from './app/router.tsx'
 import { startPwa } from './features/pwa/start.ts'
 import { dismissBootScreen } from './lib/boot-screen.ts'
 import { isInstalled } from './lib/document-title.ts'
+
+// The next design's fonts, only for a browser that switched it on.
+if (activeDesign() === 'next') void import('./lib/next-fonts.ts')
 
 startPwa()
 // Before the router's first redirect drops the launch address (`?source=pwa`): a launch as the app

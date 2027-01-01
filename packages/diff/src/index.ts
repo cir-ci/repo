@@ -2,6 +2,7 @@ import type sharpModule from 'sharp'
 import type { Metadata } from 'sharp'
 
 import { comparePixels, type DiffEngine } from '#src/engine.ts'
+import { footprintOf } from '#src/footprint.ts'
 import { PixelBudget } from '#src/pixel-budget.ts'
 
 export {
@@ -11,6 +12,12 @@ export {
   nativeEngineStatus,
   resolveDiffEngine,
 } from '#src/engine.ts'
+export {
+  FOOTPRINT_COLUMNS,
+  FOOTPRINT_ROWS,
+  type footprintOf,
+  MAX_CHANGED_AREAS,
+} from '#src/footprint.ts'
 
 /**
  * Image work for the worker (PLAN §7.3): validate screenshots, diff two of them, and make
@@ -126,6 +133,8 @@ export namespace diffImages {
     changed: boolean
     /** Diff visualisation (PNG); only when `changed`, and not for a canvas that is too large to compare. */
     diffPng?: Buffer
+    /** Where the changed pixels are on the canvas; with and without `diffPng` alike. */
+    where?: footprintOf.Result
     /**
      * Pixels that differ inside the ignored rectangles (what the mask hid), counted with the
      * same tolerance; 0 without regions.
@@ -276,6 +285,7 @@ async function compare(
     ignoredRegions,
   }
   if (changed && output) {
+    result.where = footprintOf(output, width, height)
     result.diffPng = await sharp(output, { raw: { width, height, channels: 4 } })
       .png({ compressionLevel: 9 })
       .toBuffer()

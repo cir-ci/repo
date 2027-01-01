@@ -41,3 +41,37 @@
 .root[data-status='no-baseline'] {
   color: var(--circi-text-secondary);
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  /* A glyph and its word, with no box around them. */
+  .root {
+    height: 20px;
+    padding-inline: 0;
+    border: 0;
+    border-radius: 0;
+    font-size: 13px;
+    font-weight: 550;
+  }
+
+  .root[data-status='added'] {
+    color: var(--circi-state-added);
+  }
+
+  .root[data-status='removed'] {
+    color: var(--circi-state-removed);
+  }
+
+  .root[data-status='flaky'] {
+    color: var(--circi-state-flaky);
+  }
+
+  .root[data-status='neutral'] {
+    color: var(--circi-text-tertiary);
+  }
+
+  .root svg {
+    width: 14px;
+    height: 14px;
+  }
+}

@@ -7,6 +7,7 @@ export {
   finalizeBuild,
   matchAuthor,
   recordPullRequestAuthor,
+  recordPullRequestTitle,
   requeueBuild,
   startBuild,
   type AuthorClaim,

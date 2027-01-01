@@ -6,7 +6,7 @@ import { projectVisibleTo } from '#shared/project-visibility.ts'
 import type { SessionMethod } from '#shared/session-method.ts'
 import type { Database } from '#src/client.ts'
 
-import { visibleWorkspace } from './workspace-builds.ts'
+import { visibleProject, visibleWorkspace } from './workspace-builds.ts'
 
 export namespace listBranches {
   export interface Item {
@@ -37,18 +37,13 @@ export async function listBranches(
 ): Promise<listBranches.Item[] | undefined> {
   const ws = await visibleWorkspace(db, input)
   if (!ws) return undefined
-  const [project] = input.projectSlug
-    ? await db
-        .select({ id: projects.id })
-        .from(projects)
-        .where(
-          and(
-            eq(projects.workspaceId, ws.id),
-            eq(projects.slug, input.projectSlug),
-            projectVisibleTo(input.userId, projects),
-          ),
-        )
-    : []
+  const project = input.projectSlug
+    ? await visibleProject(db, {
+        userId: input.userId,
+        workspaceId: ws.id,
+        slug: input.projectSlug,
+      })
+    : undefined
   if (input.projectSlug && !project) return undefined
   const q = input.query?.trim()
   const lastBuildAt = max(builds.createdAt)

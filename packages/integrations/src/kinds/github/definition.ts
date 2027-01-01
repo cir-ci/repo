@@ -2,6 +2,7 @@ import { asRecord, INSTALLATION_ID_RE } from '@circi/core'
 import { z } from 'zod'
 
 import { headerValue } from '#src/git/provider.ts'
+import { titled } from '#src/git/pull-request-title.ts'
 import { ignoredReply, parseCommand, RERUN_UNDECIDED_REPLY } from '#src/git/render.ts'
 import { connectFailure, revokedAttention, str, stubbed } from '#src/git/support.ts'
 import { defineIntegration } from '#src/sdk/define.ts'
@@ -110,7 +111,16 @@ function events(
         },
       ]
     }
-    if (p.action !== 'opened' && p.action !== 'reopened' && p.action !== 'synchronize') return []
+    // An edit matters only when it changed the title.
+    const retitled = p.action === 'edited' && 'title' in asRecord(p.changes)
+    if (
+      p.action !== 'opened' &&
+      p.action !== 'reopened' &&
+      p.action !== 'synchronize' &&
+      !retitled
+    ) {
+      return []
+    }
     const pr = asRecord(p.pull_request)
     const author = asRecord(pr.user)
     const login = str(author.login)
@@ -118,12 +128,14 @@ function events(
     const repo = repoOf(p)
     if (!login || !Number.isInteger(number) || !repo) return []
     const accountId = str(author.id)
+    const title = str(pr.title)
     return [
       {
         type: 'pull_request',
         repo,
         number,
         author: { login, ...(accountId ? { accountId } : {}) },
+        ...titled(title, pr.updated_at),
       },
     ]
   }

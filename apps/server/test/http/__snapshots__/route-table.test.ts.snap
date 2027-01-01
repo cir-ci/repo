@@ -64,6 +64,7 @@ GET /api/workspaces/:workspace
 GET /api/workspaces/:workspace/auth
 GET /api/workspaces/:workspace/builds
 GET /api/workspaces/:workspace/builds/branches
+GET /api/workspaces/:workspace/builds/counts
 GET /api/workspaces/:workspace/builds/suggestions
 GET /api/workspaces/:workspace/domains
 GET /api/workspaces/:workspace/github-import
@@ -82,7 +83,9 @@ GET /api/workspaces/:workspace/settings
 GET /api/workspaces/:workspace/sidebar
 GET /api/workspaces/:workspace/sso
 GET /api/workspaces/:workspace/storage
+GET /api/workspaces/:workspace/triage
 GET /api/workspaces/:workspace/views
+GET /api/workspaces/:workspace/views/counts
 GET /healthz
 GET /internal/tls-ask
 GET /readyz
@@ -132,6 +135,7 @@ HEAD /api/workspaces/:workspace
 HEAD /api/workspaces/:workspace/auth
 HEAD /api/workspaces/:workspace/builds
 HEAD /api/workspaces/:workspace/builds/branches
+HEAD /api/workspaces/:workspace/builds/counts
 HEAD /api/workspaces/:workspace/builds/suggestions
 HEAD /api/workspaces/:workspace/domains
 HEAD /api/workspaces/:workspace/github-import
@@ -150,7 +154,9 @@ HEAD /api/workspaces/:workspace/settings
 HEAD /api/workspaces/:workspace/sidebar
 HEAD /api/workspaces/:workspace/sso
 HEAD /api/workspaces/:workspace/storage
+HEAD /api/workspaces/:workspace/triage
 HEAD /api/workspaces/:workspace/views
+HEAD /api/workspaces/:workspace/views/counts
 HEAD /healthz
 HEAD /internal/tls-ask
 HEAD /readyz

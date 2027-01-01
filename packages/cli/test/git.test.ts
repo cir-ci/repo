@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { collectAncestry, gitRunner, remoteBranchTip } from '#src/git.ts'
+import { collectAncestry, commitSubject, gitRunner, remoteBranchTip } from '#src/git.ts'
 
 const exec = promisify(execFile)
 const env = {
@@ -94,6 +94,15 @@ async function mergeCheckout(...depth: string[]) {
   return { dir, sha }
 }
 const pr = () => ({ headSha: c.f2 ?? '', baseBranch: 'main', isBaseBranchBuild: false })
+
+describe('commitSubject', () => {
+  it("is the named commit's first line, and nothing for one that isn't here or isn't a commit", async () => {
+    const runner = gitRunner(remote)
+    expect(await commitSubject(runner, c.f1!)).toBe('f1')
+    expect(await commitSubject(runner, 'f'.repeat(40))).toBeUndefined()
+    expect(await commitSubject(runner, '--all')).toBeUndefined()
+  })
+})
 
 describe('collectAncestry in a full clone', () => {
   it('finds the fork point without turning the clone shallow', async () => {

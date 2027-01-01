@@ -1,10 +1,22 @@
 import { Tabs } from '@base-ui/react/tabs'
-import type { ReactNode } from 'react'
+import { type ReactNode, useLayoutEffect, useRef } from 'react'
 
 import { cx } from './cx.ts'
 import { Tooltip } from './Tooltip.tsx'
 
 import styles from './TabList.module.css'
+
+/**
+ * Scrolls a row that is wider than its box to the tab at `index`. Only the row: `scrollIntoView`
+ * could move the page too.
+ */
+function showTab(list: HTMLElement, index: number) {
+  const tab = list.querySelectorAll('[role=tab]')[index]
+  if (!tab || list.scrollWidth <= list.clientWidth) return
+  const [box, own] = [list.getBoundingClientRect(), tab.getBoundingClientRect()]
+  if (own.left < box.left) list.scrollLeft += own.left - box.left
+  else if (own.right > box.right) list.scrollLeft += own.right - box.right
+}
 
 /**
  * Tabs over one panel, on Base UI's `Tabs`: a `tablist` of `tab` buttons (arrow keys move and
@@ -22,6 +34,11 @@ export function TabList<T extends string>({
   panelClassName,
   children,
 }: TabList.Props<T>) {
+  const list = useRef<HTMLDivElement>(null)
+  const selected = tabs.findIndex((tab) => tab.value === value)
+  useLayoutEffect(() => {
+    if (list.current) showTab(list.current, selected)
+  }, [selected])
   return (
     <Tabs.Root
       value={value}
@@ -32,6 +49,7 @@ export function TabList<T extends string>({
       className={cx(styles.root, className)}
     >
       <Tabs.List
+        ref={list}
         aria-label={label}
         activateOnFocus
         className={styles.list}

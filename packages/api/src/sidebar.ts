@@ -12,6 +12,8 @@ export namespace Sidebar {
     pinned: boolean
     /** Triage items waiting: not snoozed, not dismissed. */
     triage: number
+    /** Builds waiting for a decision (the builds list's "Needs review" filter). Absent from older servers. */
+    needsReview?: number
     /** People in the project. */
     memberCount: number
     /** The first few members by name, up to five. */

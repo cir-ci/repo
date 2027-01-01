@@ -21,10 +21,7 @@
   transition:
     opacity 120ms ease-out,
     scale 120ms ease-out;
-}
-
-:root[data-circi-color-scheme='light'] .popup {
-  box-shadow: 0 8px 24px rgb(28 15 12 / 14%);
+  box-shadow: var(--circi-shadow-popup);
 }
 
 .popup[data-starting-style],

@@ -34,10 +34,24 @@ export namespace Build {
     total: number
   }
 
+  /** One of the screenshots a list shows of a build. */
+  export interface Preview {
+    name: string
+    status: 'changed' | 'added' | 'removed'
+    /** See `DiffItem.footprint`. */
+    footprint: string | null
+  }
+
   export interface ListItem {
     id: string
     number: number
     name: string
+    /**
+     * Its pull request's title, else the first line of its commit's message: one line of plain text
+     * from outside, at most 200 characters. Null when neither is known (every build made before
+     * titles were recorded). Absent from older servers.
+     */
+    title?: string | null
     commitSha: string
     branch: string | null
     prNumber: number | null
@@ -46,6 +60,8 @@ export namespace Build {
     reviewStatus: ReviewStatus
     createdAt: string
     counts: Counts
+    /** Its first 3 changed, added or removed screenshots, by name. Absent from older servers. */
+    preview?: Preview[]
     author: Author | null
   }
 
@@ -73,6 +89,18 @@ export namespace Build {
     score: number | null
     changedPixels: number | null
     sizeChanged: boolean
+    /**
+     * Where a changed screenshot differs, on a canvas as wide and high as the larger of the two
+     * images: a grid of 24 columns by 15 rows as 360 digits, row by row from the top left. 0: nothing
+     * changed there; 1 to 9: how much of the cell did. Null for other statuses, for a pair that
+     * couldn't be compared, and for builds made before footprints. Absent from older servers.
+     */
+    footprint?: string | null
+    /**
+     * The boxes around the changed areas, top to bottom (at most 20): `[x, y, width, height]` as
+     * fractions (0 to 1) of the same canvas. Null when `footprint` is.
+     */
+    changedAreas?: [x: number, y: number, width: number, height: number][] | null
     errorMessage: string | null
     head: (ImageRef & { thumbnail: string | null; metadata: Record<string, unknown> }) | null
     base: (ImageRef & { thumbnail: string | null }) | null
@@ -173,6 +201,32 @@ export namespace WorkspaceBuilds {
     builds: Item[]
     /** The cursor (`before`) of the next page; null on the last one. */
     next: string | null
+  }
+
+  export type Group = 'status' | 'author' | 'branch' | 'project'
+
+  /** One group of a builds list, counted over every page. */
+  export interface GroupCount {
+    /**
+     * The value of the list's filter that shows exactly these builds. `status`: for the filter
+     * `state` (uploading, processing, failed, expired, rejected, no_changes, approved or review);
+     * `author`: `login:` and a git login in lower case, or `member:` and a user ID when there is none; `branch`:
+     * its name; `project`: its slug. Null for builds with no author or branch: `without=author` or
+     * `without=branch`.
+     */
+    key: string | null
+    /** The author's or project's name; null when the key says it. */
+    label: string | null
+    count: number
+  }
+
+  /**
+   * `GET /api/workspaces/:workspace/builds/counts?project=&group=` with the filters of the list:
+   * the 100 largest groups, and the total over all of them.
+   */
+  export interface Counts {
+    total: number
+    groups: GroupCount[]
   }
 
   /** One suggestion for the author or reviewer chip. */

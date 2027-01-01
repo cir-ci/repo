@@ -123,6 +123,17 @@ describe('upload', () => {
     expect(fake.json(fake.to('/v1/builds')[0]!)).toMatchObject({ author: { login: 'zed' } })
   })
 
+  it('sends the titles it knows, and none when it knows none', async () => {
+    const mr = { CI_MERGE_REQUEST_IID: '3', CI_MERGE_REQUEST_TITLE: 'New home' }
+    await run({ env: { ...env, ...mr } })
+    expect(fake.json('POST', '/v1/builds')).toMatchObject({ prTitle: 'New home' })
+    await run({ env: { ...env, CI_COMMIT_TITLE: 'Fix it' } })
+    expect(fake.json('POST', '/v1/builds')).toMatchObject({ commitTitle: 'Fix it' })
+    await run()
+    expect(fake.json('POST', '/v1/builds')).not.toHaveProperty('prTitle')
+    expect(fake.json('POST', '/v1/builds')).not.toHaveProperty('commitTitle')
+  })
+
   it('sends the files the server asks for, finalizes, and says what happened', async () => {
     const result = await run()
     expect(result).toMatchObject({ exitCode: 0, uploaded: 1, deduplicated: 1 })

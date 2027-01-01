@@ -14,7 +14,7 @@
   height: 32px;
   padding: 0 12px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--circi-radius-control);
   background: var(--circi-surface-raised);
   color: var(--circi-text-secondary);
   font: inherit;

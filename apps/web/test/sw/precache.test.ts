@@ -20,6 +20,10 @@ describe('precacheEntries', () => {
     { fileName: 'assets/icons-DtBZtYi8.js', name: 'icons', moduleIds: [icon, `${icon}x`] },
     { fileName: 'assets/inter-latin-wght-normal-Dx4kXJAl.woff2' },
     { fileName: 'assets/inter-cyrillic-wght-normal-DqGufNeO.woff2' },
+    { fileName: 'assets/libre-franklin-latin-wght-normal-C4YXmqrt.woff2' },
+    { fileName: 'assets/next-fonts-CkT1_x9a.js', name: 'next-fonts', moduleIds: ['/n.ts'] },
+    { fileName: 'assets/next-fonts-D3kPq0Zs.css' },
+    { fileName: 'assets/anybody-latin-standard-normal-B2bKwXyz.woff2' },
     { fileName: 'assets/index-BfQYrdej.js' },
   ])
 
@@ -38,6 +42,10 @@ describe('precacheEntries', () => {
     expect(list.some((p) => p.endsWith('.map'))).toBe(false)
     expect(list).not.toContain('/assets/zap-AbCdEfGh.js')
     expect(list.some((p) => p.includes('cyrillic'))).toBe(false)
+  })
+
+  it("leaves out the next design's fonts and what declares them while it is behind its switch", () => {
+    expect(list.some((p) => /next-fonts|anybody|libre-franklin/.test(p))).toBe(false)
   })
 })
 

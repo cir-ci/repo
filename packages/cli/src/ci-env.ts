@@ -63,6 +63,10 @@ export namespace detectCi {
     commitSha?: string
     branch?: string
     prNumber?: number
+    /** The PR's title, when the CI knows it. */
+    prTitle?: string
+    /** The message of the commit that was built, when the CI says it; `buildContext` prefers git's. */
+    commitTitle?: string
     /** Branch the PR targets. */
     baseBranch?: string
     /** The PR comes from a fork (PLAN §7.6: forks never move branch links); undefined when unknown. */
@@ -215,6 +219,7 @@ function workflowRun(event: unknown): Omit<detectCi.Context, 'provider'> {
     commitSha: str(field(run, 'head_sha')),
     branch: branch && foreign ? `${owner}:${branch}` : branch,
     prNumber,
+    commitTitle: firstLine(str(field(field(run, 'head_commit'), 'message'))),
     baseBranch: str(field(field(pr, 'base'), 'ref')),
     fromFork,
   }
@@ -249,6 +254,7 @@ function github(env: Env, readJson: ReadJson, provider: 'github' | 'gitea'): det
       commitSha: str(field(head, 'sha')) ?? env.GITHUB_SHA,
       branch: str(field(head, 'ref')) ?? env.GITHUB_HEAD_REF,
       prNumber: num(field(pr, 'number')),
+      prTitle: firstLine(str(field(pr, 'title'))),
       baseBranch: str(field(base, 'ref')) ?? env.GITHUB_BASE_REF,
       // The repository of a fork deleted since is sent as null.
       fromFork:
@@ -268,6 +274,7 @@ function github(env: Env, readJson: ReadJson, provider: 'github' | 'gitea'): det
       branch: headRef,
       // gh-readonly-queue/<base>/pr-<number>-<base sha>: the last pull request of the group.
       prNumber: num(headRef?.match(/\/pr-(\d+)-[0-9a-f]+$/)?.[1]),
+      commitTitle: firstLine(str(field(field(group, 'head_commit'), 'message'))),
       baseBranch: stripRef(str(field(group, 'base_ref'))),
       jobUrl,
     }
@@ -278,6 +285,7 @@ function github(env: Env, readJson: ReadJson, provider: 'github' | 'gitea'): det
       provider,
       // A comment on a pull request: its number is known, its commit is whatever was checked out.
       prNumber: field(issue, 'pull_request') ? num(field(issue, 'number')) : undefined,
+      prTitle: field(issue, 'pull_request') ? firstLine(str(field(issue, 'title'))) : undefined,
       jobUrl,
       borrowed: borrowedCommit(env),
     }
@@ -297,6 +305,7 @@ function gitlab(env: Env): detectCi.Context {
       commitSha: nonEmpty(env.CI_MERGE_REQUEST_SOURCE_BRANCH_SHA) ?? env.CI_COMMIT_SHA,
       branch: env.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME,
       prNumber: num(env.CI_MERGE_REQUEST_IID),
+      prTitle: firstLine(env.CI_MERGE_REQUEST_TITLE),
       baseBranch: env.CI_MERGE_REQUEST_TARGET_BRANCH_NAME,
       fromFork:
         env.CI_MERGE_REQUEST_SOURCE_PROJECT_ID && env.CI_MERGE_REQUEST_PROJECT_ID
@@ -308,6 +317,7 @@ function gitlab(env: Env): detectCi.Context {
   return {
     provider: 'gitlab',
     commitSha: env.CI_COMMIT_SHA,
+    commitTitle: firstLine(env.CI_COMMIT_TITLE),
     branch: env.CI_COMMIT_BRANCH,
     jobUrl: env.CI_JOB_URL,
   }
@@ -343,6 +353,7 @@ function buildkite(env: Env): detectCi.Context {
   return {
     provider: 'buildkite',
     commitSha: env.BUILDKITE_COMMIT,
+    commitTitle: firstLine(env.BUILDKITE_MESSAGE),
     branch: env.BUILDKITE_BRANCH,
     prNumber: pr && pr !== 'false' ? num(pr) : undefined,
     baseBranch: pr && pr !== 'false' ? nonEmpty(env.BUILDKITE_PULL_REQUEST_BASE_BRANCH) : undefined,
@@ -366,6 +377,7 @@ function jenkins(env: Env): detectCi.Context {
       ? env.CHANGE_BRANCH
       : (env.BRANCH_NAME ?? env.GIT_BRANCH?.replace(/^origin\//, '')),
     prNumber: num(env.CHANGE_ID),
+    prTitle: firstLine(env.CHANGE_TITLE),
     baseBranch: isPr ? env.CHANGE_TARGET : undefined,
     // Set only for the pull requests of forks.
     ...(isPr && env.CHANGE_FORK ? { fromFork: true } : {}),
@@ -395,6 +407,7 @@ function azure(env: Env): detectCi.Context {
   return {
     provider: 'azure',
     commitSha: env.BUILD_SOURCEVERSION,
+    commitTitle: firstLine(env.BUILD_SOURCEVERSIONMESSAGE),
     branch: stripRef(env.BUILD_SOURCEBRANCH),
     jobUrl,
   }
@@ -453,11 +466,16 @@ function detectAuthor(
 /** `CIRCI_*` variables win over anything detected, for CIs we don't know or odd setups. */
 function applyOverrides(ctx: detectCi.Context, env: Env): detectCi.Context {
   const author = nonEmpty(env.CIRCI_AUTHOR)
+  const commitSha = nonEmpty(env.CIRCI_COMMIT) ?? ctx.commitSha
+  const prNumber = num(env.CIRCI_PR_NUMBER) ?? ctx.prNumber
   return {
     ...ctx,
-    commitSha: nonEmpty(env.CIRCI_COMMIT) ?? ctx.commitSha,
+    commitSha,
     branch: nonEmpty(env.CIRCI_BRANCH) ?? ctx.branch,
-    prNumber: num(env.CIRCI_PR_NUMBER) ?? ctx.prNumber,
+    prNumber,
+    // The CI's titles are about the commit and pull request it named itself.
+    prTitle: prNumber === ctx.prNumber ? ctx.prTitle : undefined,
+    commitTitle: commitSha === ctx.commitSha ? ctx.commitTitle : undefined,
     baseBranch: nonEmpty(env.CIRCI_BASE_BRANCH) ?? ctx.baseBranch,
     ...(author ? { author: { login: author } } : {}),
   }
@@ -470,6 +488,10 @@ function field(obj: unknown, key: string): unknown {
 }
 function str(v: unknown): string | undefined {
   return typeof v === 'string' && v !== '' ? v : undefined
+}
+/** A title's line, cut to what the server could keep (it cleans and limits it again). */
+function firstLine(text: string | undefined): string | undefined {
+  return nonEmpty(text?.trim().split(/[\r\n]/, 1)[0])?.slice(0, 1000)
 }
 function num(v: unknown): number | undefined {
   const n = typeof v === 'number' ? v : typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : NaN
