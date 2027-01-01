@@ -100,11 +100,33 @@ describe('deploy/docker-compose.yml', () => {
     expect(passed.filter((name) => !listed.has(name))).toEqual([])
   })
 
+  it('runs the released app and Caddy unless CIRCI_VERSION says another', () => {
+    const { version } = z
+      .object({ version: z.string() })
+      .parse(JSON.parse(readFileSync(join(root, 'apps/server/package.json'), 'utf8')))
+    expect(deploy('docker-compose.yml')).toContain(
+      `image: ghcr.io/cir-ci/circi:\${CIRCI_VERSION:-${version}}\n`,
+    )
+    expect(deploy('docker-compose.caddy.yml')).toContain(
+      `image: ghcr.io/cir-ci/circi-caddy:\${CIRCI_VERSION:-${version}}\n`,
+    )
+    expect(deploy('.env.example')).toContain(`\n# CIRCI_VERSION=${version}\n`)
+  })
+
   it('deploy/.env.example names every setting', () => {
     const example = deploy('.env.example')
     const named = new Set([...example.matchAll(/^#? ?([A-Z0-9_]+)=/gm)].map((m) => m[1]))
     // Compose builds DATABASE_URL from POSTGRES_PASSWORD.
     expect(passed.filter((name) => !named.has(name) && name !== 'DATABASE_URL')).toEqual([])
+  })
+})
+
+describe('deploy/docker-compose.caddy.yml', () => {
+  it("closes the app's own port, so Caddy is the only way in", () => {
+    const overlay = deploy('docker-compose.caddy.yml')
+    const app = /\n {2}circi:\n((?: {4}.*\n|\n)*)/.exec(overlay)?.[1]
+    // `!reset` drops the base file's port; an empty list alone would keep it.
+    expect(app).toMatch(/^ {4}ports: !reset \[\]$/m)
   })
 })
 

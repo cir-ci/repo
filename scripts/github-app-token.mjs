@@ -1,18 +1,21 @@
 #!/usr/bin/env node
 // Prints a short-lived (one hour) installation token of the organization's `cir-ci` GitHub App for
-// one repository: `node scripts/github-app-token.mjs cir-ci/repo`. The CircleCI `renovate` job runs
+// one or more repositories: `node scripts/github-app-token.mjs cir-ci/repo cir-ci/action`. The CircleCI `renovate` job runs
 // Renovate with it (.circleci/config.yml), so no person's token is involved.
 //
 // Reads CIRCI_APP_CLIENT_ID (the app's client ID) and CIRCI_APP_PRIVATE_KEY (its private key, the
 // PEM as is or base64-encoded, since a CI variable may not keep the newlines). The token gets the
-// permissions the app's installation has, for that one repository only.
+// permissions the app's installation has, for those repositories only (all of one owner).
 import { createSign } from 'node:crypto'
 
 const clientId = process.env.CIRCI_APP_CLIENT_ID
 const rawKey = process.env.CIRCI_APP_PRIVATE_KEY
-const [owner, repo] = (process.argv[2] ?? '').split('/')
+const repositories = process.argv.slice(2).map((name) => name.split('/'))
+const [owner, repo] = repositories[0] ?? []
 if (!clientId || !rawKey) throw new Error('Set CIRCI_APP_CLIENT_ID and CIRCI_APP_PRIVATE_KEY')
-if (!owner || !repo) throw new Error('Usage: github-app-token.mjs <owner>/<repo>')
+if (!owner || repositories.some(([o, name]) => o !== owner || !name)) {
+  throw new Error('Usage: github-app-token.mjs <owner>/<repo> [<owner>/<another repo> ...]')
+}
 const key = rawKey.includes('-----BEGIN')
   ? rawKey.replaceAll('\\n', '\n')
   : Buffer.from(rawKey, 'base64').toString('utf8')
@@ -39,6 +42,6 @@ async function github(path, init = {}) {
 const installation = await github(`/repos/${owner}/${repo}/installation`)
 const { token } = await github(`/app/installations/${installation.id}/access_tokens`, {
   method: 'POST',
-  body: JSON.stringify({ repositories: [repo] }),
+  body: JSON.stringify({ repositories: repositories.map(([, name]) => name) }),
 })
 process.stdout.write(token)

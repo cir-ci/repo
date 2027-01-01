@@ -2,8 +2,8 @@
 # live S3 tests. For production, point S3_* at AWS S3, Cloudflare R2, Backblaze B2 or similar
 # instead of running this (any S3-compatible service works, MinIO included).
 #
-#   docker compose -f docker-compose.yml -f docker-compose.s3.yml up -d --build
-#   CIRCI_TEST_S3_ENDPOINT=http://localhost:9000 pnpm test   # from the repo root
+#   docker compose -f docker-compose.yml -f docker-compose.s3.yml up -d
+#   CIRCI_TEST_S3_ENDPOINT=http://localhost:9000 pnpm --filter @circi/storage test   # from the repo root
 
 services:
   seaweedfs:

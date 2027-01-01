@@ -1,10 +1,12 @@
 # TLS for the dashboard and the sites domain, with Caddy.
-#   docker compose -f docker-compose.yml -f docker-compose.caddy.yml up -d --build
+#   docker compose -f docker-compose.yml -f docker-compose.caddy.yml up -d
 # Needs DASHBOARD_HOST and SITES_HOST in .env, and AWS credentials for Route53 (an instance role
 # works without any variables). Read https://circi.dev/self-hosting/site-domains/ first, including the domain warning.
 services:
   caddy:
-    build: ./caddy
+    # Released with the app, at the same version, with the Route53 module. For another DNS provider, change
+    # caddy/Dockerfile and add docker-compose.caddy-build.yml.
+    image: ghcr.io/cir-ci/circi-caddy:${CIRCI_VERSION:-0.2.1}
     restart: unless-stopped
     ports:
       - '80:80'
@@ -28,6 +30,10 @@ services:
       - circi
 
   circi:
+    # Caddy is the only way in: it reaches the app on the internal network. Without this, the base file's port
+    # stays open on every interface, with the dashboard on plain HTTP and /internal/*, which Caddy hides.
+    # Needs Docker Compose 2.24 or later. To reach the app without Caddy: docker compose exec circi ...
+    ports: !reset []
     environment:
       PUBLIC_URL: https://${DASHBOARD_HOST}
       # Believe the client address Caddy forwards, and no one else's.

@@ -1,17 +1,24 @@
 # CirCI's CI. Two workflows:
 #
 #   gate  every push and pull request: `pnpm gate` (format check, lint, typecheck, the Node, UI and web
-#         browser tests, build). No Docker. Required status check: `gate`.
+#         browser tests, build). No Docker.
 #         The `changeset` job (branches other than main) fails when a published package changed without a
 #         changeset. The `terraform` job checks and tests deploy/terraform (`terraform test`, a mocked
 #         Docker provider: no Docker); the `helm` job lints deploy/helm/circi and checks its renders
-#         with kubeconform (`pnpm test:helm`, no cluster).
-#   e2e   pushes to main and the nightly pipeline: the end-to-end tests against the real Docker stack
-#         (`e2e`) and the shipped Compose files (`compose-smoke`). Machine executor, so Docker works.
+#         with kubeconform (`pnpm test:helm`, no cluster); the `native-diff` job tests the Rust diff engine.
+#   e2e   the end-to-end tests against the real Docker stack (`e2e`) and the shipped Compose files
+#         (`compose-smoke`). Machine executor, so Docker works. Both jobs start on every pull request, so
+#         they can be required checks, and stop at once, green, when the branch changes nothing they
+#         cover (scripts/e2e-needed.sh). main, the nightly pipeline and the release pull request always
+#         run them.
 #   renovate  the scheduled pipeline with `renovate` = true: Renovate opens and updates the dependency
-#         pull requests (.github/renovate.json). Self-hosted here, not the hosted app, because its
+#         pull requests, here and in cir-ci/action and cir-ci/documentation (each repository's own
+#         .github/renovate.json). Self-hosted here, not the hosted app, because its
 #         post-upgrade task (scripts/renovate-changeset.mjs, the changeset) must be allowed by
 #         Renovate's own configuration. It signs in as the organization's `cir-ci` GitHub App.
+#
+# Every job of the `gate` and `e2e` workflows but `changeset` must be green on a release's commit before anything is
+# published (scripts/wait-for-ci.mjs lists them: add a new job there too).
 #
 # The nightly run is a scheduled pipeline that sets the `nightly` parameter to true. Scheduled pipelines
 # are created in the CircleCI UI (Project Settings > Triggers > Add Trigger), not in this file: pick the
@@ -99,6 +106,20 @@ commands:
       - node/install-packages:
           pkg-manager: pnpm
 
+  # Ends the job, green, when this branch changes nothing the end-to-end tests cover.
+  stop-unless-e2e-needed:
+    steps:
+      - run:
+          name: Does this branch need the end-to-end tests?
+          command: |
+            code=0
+            scripts/e2e-needed.sh "$CIRCLE_BRANCH" || code=$?
+            case $code in
+              0) ;;
+              3) circleci-agent step halt ;;
+              *) exit "$code" ;; # the script itself is broken: red, not skipped
+            esac
+
   # Turborepo's cache (.turbo/cache) makes an unchanged task instant. The key is per revision, so every
   # run saves; the restore falls back to the branch's latest, then to any run.
   restore-turbo:
@@ -177,8 +198,8 @@ commands:
             - ~/.cache/Cypress
 
 jobs:
-  # Required status check. Everything in `pnpm gate`, without Docker. The image has no Rust toolchain, so
-  # the build skips the native diff engine and the JS engine (the default) is what the tests use.
+  # Everything in `pnpm gate`, without Docker. The image has no Rust toolchain, so the build skips the native
+  # diff engine and the tests use the JS one; the `native-diff` job tests the native one, the server's default.
   gate:
     executor: node-postgres
     environment:
@@ -205,11 +226,50 @@ jobs:
           no_output_timeout: 20m
       - save-turbo
 
+  # The native diff engine (packages/diff/native, Rust), the server's default: @circi/diff's tests with the
+  # addon built, which hold it to pixelmatch's exact answers. They skip without it, so the job first checks
+  # that it loads.
+  native-diff:
+    docker:
+      - image: cimg/rust:1.100.1-node
+    resource_class: medium
+    working_directory: ~/circi
+    environment:
+      CI: 'true'
+      TURBO_TELEMETRY_DISABLED: '1'
+    steps:
+      - checkout
+      - setup
+      - restore_cache:
+          keys:
+            - cargo-v1-{{ arch }}-1.100.1-{{ checksum "packages/diff/native/Cargo.lock" }}
+      - run:
+          name: Build the addon and check that it loads
+          command: |
+            pnpm --filter @circi/diff build
+            pnpm exec node --conditions=@circi/source --input-type=module -e "
+              const { nativeEngineStatus } = await import('./packages/diff/src/engine.ts')
+              const status = nativeEngineStatus()
+              console.log(status)
+              process.exit(status.available ? 0 : 1)"
+      - save_cache:
+          key: cargo-v1-{{ arch }}-1.100.1-{{ checksum "packages/diff/native/Cargo.lock" }}
+          paths:
+            - ~/.cargo/registry
+            - packages/diff/native/target
+      - run:
+          name: '@circi/diff tests'
+          command: pnpm --filter @circi/diff test
+
   # A change to a published package (@circi/cli, @circi/vitest) needs a changeset (`pnpm changeset`).
-  # Not run on main or on the release workflow's "Version Packages" branch, which consumes the changesets.
+  # Not run on main. The release pull request consumes the changesets, so there the job only succeeds: it has to
+  # report something, or a required `changeset` check would block every release.
   changeset:
     executor: node
     steps:
+      - run:
+          name: Is this the release pull request?
+          command: if [ "$CIRCLE_BRANCH" = changeset-release/main ]; then circleci-agent step halt; fi
       - checkout
       - run:
           name: Fetch main for the comparison
@@ -228,6 +288,7 @@ jobs:
       E2E_WORKERS: '2'
     steps:
       - checkout
+      - stop-unless-e2e-needed
       - setup
       - install-chromium
       - restore-turbo
@@ -255,6 +316,7 @@ jobs:
     executor: docker-vm
     steps:
       - checkout
+      - stop-unless-e2e-needed
       - setup
       - run:
           name: Compose smoke test
@@ -301,10 +363,12 @@ jobs:
     resource_class: medium
     environment:
       RENOVATE_PLATFORM: github
-      RENOVATE_REPOSITORIES: '["cir-ci/repo"]'
+      # A repository without a Renovate config of its own (.github/renovate.json) is skipped, see
+      # RENOVATE_REQUIRE_CONFIG: action and documentation are updated once they have one.
+      RENOVATE_REPOSITORIES: '["cir-ci/repo", "cir-ci/action", "cir-ci/documentation"]'
       # The one command the post-upgrade task may run.
       RENOVATE_ALLOWED_COMMANDS: '["^node scripts/renovate-changeset\\.mjs$"]'
-      # The repository has its config already; commits go through GitHub's API, as the app.
+      # No onboarding pull requests; commits go through GitHub's API, as the app.
       RENOVATE_ONBOARDING: 'false'
       RENOVATE_REQUIRE_CONFIG: required
       RENOVATE_PLATFORM_COMMIT: enabled
@@ -313,7 +377,7 @@ jobs:
       - run:
           name: Renovate
           command: |
-            RENOVATE_TOKEN=$(node scripts/github-app-token.mjs cir-ci/repo)
+            RENOVATE_TOKEN=$(node scripts/github-app-token.mjs cir-ci/repo cir-ci/action cir-ci/documentation)
             export RENOVATE_TOKEN
             renovate
 
@@ -328,6 +392,8 @@ workflows:
       # reports to Flakiness.io (packages/vitest-config/shared.ts).
       - gate:
           context: Flakiness
+      - native-diff:
+          context: Flakiness
       - terraform
       - helm
       - changeset:
@@ -335,22 +401,21 @@ workflows:
             branches:
               ignore:
                 - main
-                # The release PR's branch, and the temporary branch changesets/action pushes its commit to
-                # first (changesets-ghcommit-temp/changeset-release/main) before moving the PR's branch there.
-                - /^(changesets-ghcommit-temp\/)?changeset-release\/main$/
+                # The temporary branch changesets/action pushes the release PR's commit to before moving
+                # the PR's branch there.
+                - /^changesets-ghcommit-temp\/.*/
 
   e2e:
-    when:
-      and:
-        - not: << pipeline.parameters.renovate >>
-        - or:
-            - << pipeline.parameters.nightly >>
-            - equal: [main, << pipeline.git.branch >>]
+    unless: << pipeline.parameters.renovate >>
     jobs:
       - e2e:
           context: Flakiness
+          filters: &not-the-temporary-branch
+            branches:
+              ignore: /^changesets-ghcommit-temp\/.*/
       - compose-smoke:
           context: Flakiness
+          filters: *not-the-temporary-branch
 
   renovate:
     when: << pipeline.parameters.renovate >>

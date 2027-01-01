@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
 import { BaselinesPage } from '#features/baselines/BaselinesPage.tsx'
+import { fixedClock } from '#test/support/clock.ts'
 import { expectEmptyState } from '#test/support/empty-state.ts'
 import { fakeFetch, json } from '#test/support/fetch.ts'
 import { menuItemNames } from '#test/support/menu.ts'
@@ -260,6 +261,7 @@ describe('BaselinesPage on a phone', () => {
   const longName = `checkout/${'a-very-long-screenshot-name-'.repeat(4)}end`
 
   it('makes the whole row the tap target: no arrow button, the flaky chip at the end before the age, no sideways scroll', async () => {
+    fixedClock(new Date('2026-11-10T10:00:00.000Z'))
     await page.viewport(390, 844)
     fakeFetch({
       [`GET ${PATH}`]: list([
@@ -280,16 +282,12 @@ describe('BaselinesPage on a phone', () => {
     ).toHaveLength(0)
     const rowBox = row.element().getBoundingClientRect()
     expect(rowBox.height).toBeGreaterThanOrEqual(44)
-    const chip = page
-      .getByText('Differed across 2 runs of one commit')
-      .element()
-      .getBoundingClientRect()
-    // The age label (whatever it reads today: the item's date is fixed, the clock isn't).
-    const age = page
-      .getByText(/^\d+[mhdw]$/)
-      .first()
-      .element()
-      .getBoundingClientRect()
+    // The marker comes with an answer of its own, after the rows.
+    const marker = page.getByText('Differed across 2 runs of one commit')
+    await expect.element(marker).toBeInTheDocument()
+    const chip = marker.element().getBoundingClientRect()
+    // Two days after the baselines were approved.
+    const age = page.getByText('2d', { exact: true }).first().element().getBoundingClientRect()
     // Right after the name and the build, at the row's end, just before the age.
     expect(chip.right).toBeLessThanOrEqual(age.left + 1)
     expect(chip.right).toBeGreaterThan(rowBox.right - 80)

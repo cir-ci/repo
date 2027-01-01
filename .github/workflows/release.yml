@@ -2,10 +2,21 @@
 # (`id-token: write`), which CircleCI can't issue. Everything else (the gate, the end-to-end tests) stays on
 # CircleCI; see .circleci/config.yml.
 #
-# On every push to main, changesets/action either opens or updates the "Version Packages" pull request (when
-# unreleased changesets exist) or, when that pull request has just been merged, publishes @circi/cli and
-# @circi/vitest to npm. The repo ruleset requires pull requests into main, so the action only ever pushes the
-# `changeset-release/main` branch and opens a pull request; merging it is the release.
+# On every push to main, `version-pr` opens or updates the "Version Packages" pull request when unreleased changesets
+# exist. The repo ruleset requires pull requests into main, so it only ever pushes the `changeset-release/main` branch;
+# merging that pull request is the release. `plan` recognizes that merge (scripts/release-plan.mjs): a commit that
+# changes versions and leaves no changeset. Any other push publishes nothing. A push that raises versions but also
+# brings a changeset can't be released as it is: `plan` fails and says to merge the next Version Packages pull request.
+#
+# Nothing is published until CircleCI is green for the release's own commit: `ci` waits for its jobs
+# (scripts/wait-for-ci.mjs), and every publishing job comes after it. If a job is red, never starts, or takes more than
+# two hours, `ci` fails and says which. Rerun that job in CircleCI, then "Re-run failed jobs" here. If only a new commit
+# can fix it, merge that one, then release from it: merge the next Version Packages pull request or, when there is none
+# (the fix needed no changeset), start this workflow by hand on main ("Run workflow"), which publishes whatever
+# isn't published yet, after the same wait.
+#
+# `npm` publishes @circi/cli, @circi/vitest, @circi/storybook and @circi/cypress, and tags every package's version.
+# A release that a newer one has overtaken on main publishes nothing: the newer one publishes it all.
 #
 # The app is released the same way: its version is @circi/server's (Changesets versions it like the npm packages), and
 # the `image` job publishes ghcr.io/<owner>/circi:<version> and circi-caddy:<version> the first time a version is on main.
@@ -21,102 +32,237 @@
 # Images and the chart still go to ghcr.io with the job's GITHUB_TOKEN (packages: write), which an app token can't do.
 #
 # Needs: the NPM_TOKEN Actions secret, and the CIRCI_APP_CLIENT_ID variable and CIRCI_APP_PRIVATE_KEY secret.
+#
+# Actions are pinned to a commit, since these jobs can publish as CirCI and a tag can be moved. The comment is the
+# version; Renovate updates both.
 name: Release
 
 on:
   push:
     branches: [main]
-
-concurrency: ${{ github.workflow }}-${{ github.ref }}
+  workflow_dispatch: # publish what main has unpublished, see the top
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/circi
 
 permissions:
-  contents: write # push the changeset-release/main branch and tags, create releases
-  pull-requests: write # open and update the Version Packages pull request
-  id-token: write # npm provenance
+  contents: read # what is written to GitHub is written with the app's token (see the top)
 
 jobs:
-  release:
+  # Waits for nothing: the pull request can be open before the commit's CI is done.
+  version-pr:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    outputs:
-      published: ${{ steps.changesets.outputs.published }}
+    concurrency: version-pr # one at a time; a newer push replaces the one that waits
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v6 # reads the pnpm version from package.json's packageManager
-      - uses: actions/setup-node@v7
+      - id: changesets
+        run: |
+          files=$(find .changeset -name '*.md' ! -name README.md)
+          echo "pending=$([ -n "$files" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - if: steps.changesets.outputs.pending == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: steps.changesets.outputs.pending == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: package.json # devEngines.runtime
           cache: pnpm
-          registry-url: https://registry.npmjs.org
-      - run: pnpm install --frozen-lockfile
-      # The app's token, so the pull request, its commit, the tags and the releases are cir-ci[bot]'s (see the top).
-      - id: token
-        uses: actions/create-github-app-token@v3
+      - if: steps.changesets.outputs.pending == 'true'
+        run: pnpm install --frozen-lockfile
+      # The app's token, so the pull request and its commit are cir-ci[bot]'s (see the top).
+      - if: steps.changesets.outputs.pending == 'true'
+        id: token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.CIRCI_APP_CLIENT_ID }}
           private-key: ${{ secrets.CIRCI_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-      # v2: v1 read what was published from the CLI's output, which Changesets v3 changed, so it skipped the
-      # tags and GitHub releases. v2 reads the file CHANGESETS_OUTPUT names, which `pnpm release` passes down.
       # It commits through the GitHub API (not git), so the commit's author is the token's: cir-ci[bot].
-      - id: changesets
-        uses: changesets/action@v2
+      - if: steps.changesets.outputs.pending == 'true'
+        uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           github-token: ${{ steps.token.outputs.token }}
           version-script: pnpm version-packages
+          # Never publishes from here: `false` fails. Only its presence counts, for the pull request's text
+          # ("the packages will be published automatically").
+          publish-script: 'false'
+
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: plan
+        run: |
+          plan=$(node scripts/release-plan.mjs "$BEFORE")
+          echo "$plan" | tee -a "$GITHUB_OUTPUT"
+        env:
+          BEFORE: ${{ github.event.before }} # empty when started by hand
+
+  # Holds everything below back until CircleCI is green for this commit.
+  ci:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 130 # the script gives up first, with a message
+    permissions:
+      contents: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: node scripts/wait-for-ci.mjs "$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_TIMEOUT_MINUTES: '120' # the end-to-end job alone takes about 15, more when CircleCI queues it
+
+  npm:
+    needs: ci
+    runs-on: ubuntu-latest
+    concurrency: npm-publish # one release at a time
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+    outputs:
+      published: ${{ steps.changesets.outputs.published }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: newer
+        run: |
+          git fetch --quiet origin main
+          newer=$(node scripts/release-plan.mjs --superseded)
+          echo "$newer" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.newer.outputs.superseded == 'true'
+        run: echo "::warning title=Overtaken::main has a newer release than this commit, which publishes what this one hasn't. Not publishing to npm. Check that its Release run went through."
+      - if: steps.newer.outputs.superseded == 'false'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: steps.newer.outputs.superseded == 'false'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json # devEngines.runtime
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - if: steps.newer.outputs.superseded == 'false'
+        run: pnpm install --frozen-lockfile
+      # The app's token, so the tags and the releases are cir-ci[bot]'s (see the top).
+      - if: steps.newer.outputs.superseded == 'false'
+        id: token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.CIRCI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CIRCI_APP_PRIVATE_KEY }}
+          permission-contents: write
+      # v2: v1 read what was published from the CLI's output, which Changesets v3 changed, so it skipped the
+      # tags and GitHub releases. v2 reads the file CHANGESETS_OUTPUT names, which `pnpm release` passes down.
+      # The tags go on this run's commit.
+      - if: steps.newer.outputs.superseded == 'false'
+        id: changesets
+        uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
+        with:
+          github-token: ${{ steps.token.outputs.token }}
           publish-script: pnpm release
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }} # what setup-node's registry-url .npmrc reads
           NPM_CONFIG_PROVENANCE: 'true'
+      # The action only warns when it can't create a tag, and the GitHub release it makes next then creates the tag on
+      # main's newest commit instead.
+      - if: ${{ !cancelled() && steps.changesets.outputs.published == 'true' }}
+        run: |
+          set -o pipefail
+          wrong=
+          while read -r tag; do
+            commit=$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" | tail -n 1 | cut -f 1)
+            if [ "$commit" != "$GITHUB_SHA" ]; then
+              echo "::error title=Wrong release tag::$tag is on ${commit:-no commit}, not on $GITHUB_SHA, which was published. Move it there, then use \"Re-run all jobs\"."
+              wrong=1
+            fi
+          done < <(jq -r '.[] | "\(.name)@\(.version)"' <<< "$PACKAGES")
+          [ -z "$wrong" ]
+        env:
+          PACKAGES: ${{ steps.changesets.outputs.published-packages }}
 
   # The app's images, once per version: ghcr.io/<owner>/circi:<version> (also :<major>.<minor> and :latest) and the
-  # matching Caddy image, each for linux/amd64 and linux/arm64. `image-version` decides the mode: `build` when the
-  # version has no tag, `retag` when it has one but :latest isn't it (a run that failed between the tags; a version is
-  # never rebuilt), `none` otherwise (any merge that isn't a release). `image-build` builds and starts each platform on
-  # a native runner (no QEMU: the Rust diff and the pnpm install would take many times longer emulated) and pushes it
-  # by digest; `image` tags: the Caddy version, the app version, then :<major>.<minor> and :latest. A failed build's
-  # digests are kept 7 days; after that, rerun with "Re-run all jobs".
+  # matching Caddy image, each for linux/amd64 and linux/arm64. A version is what the release's tag holds
+  # (@circi/server@<version>, which the `npm` job puts on the released commit), so everything from here on is built from
+  # that tag's commit, never from whatever commit this run is for, and only what isn't published yet.
+  # `image-build` builds and starts each platform on a native runner (no QEMU: the Rust diff and the pnpm install would
+  # take many times longer emulated) and pushes it by digest; `image` tags. A failed build's digests are kept 7 days;
+  # after that, rerun with "Re-run all jobs".
   image-version:
-    needs: release
+    needs: npm
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
-      mode: ${{ steps.version.outputs.mode }}
+      commit: ${{ steps.version.outputs.commit }} # empty when the version has no tag, so there is nothing to build
+      image: ${{ steps.published.outputs.image }} # whether the image is published already
+      chart: ${{ steps.published.outputs.chart }} # and the chart
+      module: ${{ steps.published.outputs.module }} # and the Terraform module; empty without the mirror's key
     permissions:
       contents: read
       packages: read # read the tags on ghcr.io
+      statuses: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/login-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: version
+        run: |
+          version=$(node -p "require('./apps/server/package.json').version")
+          tag="refs/tags/@circi/server@$version"
+          # An annotated tag lists its commit as `<tag>^{}`, after the tag itself.
+          refs=$(git ls-remote origin "$tag" "$tag^{}")
+          commit=$(tail -n 1 <<< "$refs" | cut -f 1)
+          [ -n "$commit" ] || echo "::notice::@circi/server $version has no release tag: no image, chart or Terraform module."
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - if: steps.version.outputs.commit
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - id: version
+      - if: steps.version.outputs.commit
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      - if: steps.version.outputs.commit
+        id: published
         run: |
-          version=$(node -p "require('./apps/server/package.json').version")
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}' 2> /dev/null; }
-          # 0.0.0 has never been released. main always holds the newest version, so :latest must be its image.
-          if [ "$version" = 0.0.0 ]; then
-            mode=none
-          elif ! tagged=$(digest "$IMAGE:$version"); then
-            mode=build
-          elif [ "$(digest "$IMAGE:latest")" != "$tagged" ]; then
-            mode=retag
+          image=$(scripts/is-published.sh image "$IMAGE:$VERSION")
+          chart=$(scripts/is-published.sh chart "ghcr.io/${{ github.repository_owner }}/charts/circi:$VERSION")
+          module=
+          if [ "$MIRROR_KEY" = true ]; then
+            # The mirror is public, so this needs no key.
+            tag=$(git ls-remote "https://github.com/${{ github.repository_owner }}/terraform-docker-circi.git" "refs/tags/v$VERSION")
+            module=$([ -n "$tag" ] && echo true || echo false)
           else
-            mode=none
+            echo "::notice::TERRAFORM_MIRROR_DEPLOY_KEY is not set, so the Terraform module is not mirrored."
           fi
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "image=$image" "chart=$chart" "module=$module" | tee -a "$GITHUB_OUTPUT"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          MIRROR_KEY: ${{ secrets.TERRAFORM_MIRROR_DEPLOY_KEY != '' }}
+      # Only when something is missing: a release that leaves the app's version alone (the CLI's, say) mustn't depend on
+      # the CI of the app's last one. The tag's commit is usually this run's, already green; it is an older one when
+      # that release left something unpublished.
+      - if: steps.published.outputs.image == 'false' || steps.published.outputs.chart == 'false' || steps.published.outputs.module == 'false'
+        run: |
+          node scripts/release-plan.mjs --check-tag "$COMMIT" "$VERSION"
+          node scripts/wait-for-ci.mjs "$COMMIT"
+        env:
+          COMMIT: ${{ steps.version.outputs.commit }}
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
 
   image-build:
     needs: image-version
-    if: needs.image-version.outputs.mode == 'build'
+    if: needs.image-version.outputs.image == 'false'
     strategy:
       matrix:
         include:
@@ -133,15 +279,17 @@ jobs:
     env:
       VERSION: ${{ needs.image-version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/login-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.image-version.outputs.commit }}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - id: caddy
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: deploy/caddy
           platforms: ${{ matrix.platform }}
@@ -150,12 +298,13 @@ jobs:
           cache-to: type=gha,scope=caddy-${{ matrix.pair }},mode=max
       # The OCI labels (source, revision, and the version: the tag is never pushed, the build pushes by digest).
       - id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
           tags: type=raw,value=${{ env.VERSION }}
+          labels: org.opencontainers.image.revision=${{ needs.image-version.outputs.commit }}
       - id: app
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: deploy/Dockerfile
@@ -182,90 +331,103 @@ jobs:
         env:
           APP: ${{ steps.app.outputs.digest }}
           CADDY: ${{ steps.caddy.outputs.digest }}
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digests-${{ matrix.pair }}
           path: digests
           if-no-files-found: error
           retention-days: 7
 
-  # Runs whenever `image-version` has and `image-build` didn't fail, so the jobs below always get the version and mode.
+  # Tags the version's digests. The version's own tag comes last: once it exists the release is complete, and no later run
+  # tags anything for it, so :latest moved back to an older version by hand (CONTRIBUTING.md, "Rolling back a release")
+  # stays there until the next version. :latest and :<major>.<minor> only move forward: a release that finishes after a
+  # newer one leaves them alone.
   image:
     needs: [image-version, image-build]
-    if: ${{ !cancelled() && needs.image-version.result == 'success' && needs.image-build.result != 'failure' }}
     runs-on: ubuntu-latest
+    concurrency: image-tags
     outputs:
-      version: ${{ needs.image-version.outputs.version }}
-      mode: ${{ needs.image-version.outputs.mode }}
+      published: ${{ steps.tag.outputs.published }}
     permissions:
       contents: read
       packages: write # push to ghcr.io with the job's GITHUB_TOKEN
     env:
       VERSION: ${{ needs.image-version.outputs.version }}
-      MODE: ${{ needs.image-version.outputs.mode }}
     steps:
-      - if: env.MODE == 'build'
-        uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: digests-*
           path: digests
           merge-multiple: true
-      - if: env.MODE != 'none'
-        uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - if: env.MODE != 'none'
-        uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # The annotations go on the multi-platform index, which is what ghcr.io reads the description and source from.
-      - if: env.MODE != 'none'
-        id: meta
-        uses: docker/metadata-action@v6
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         env:
           DOCKER_METADATA_ANNOTATIONS_LEVELS: index
         with:
           images: ${{ env.IMAGE }}
-          tags: |
-            type=semver,pattern={{major}}.{{minor}},value=${{ env.VERSION }}
-            type=raw,value=latest
-      - if: env.MODE != 'none'
+          tags: type=raw,value=${{ env.VERSION }}
+          annotations: org.opencontainers.image.revision=${{ needs.image-version.outputs.commit }}
+      - id: tag
         run: |
+          set -o pipefail
           shopt -s nullglob
-          if [ "$MODE" = build ]; then
-            app=() caddy=() annotations=()
-            for f in digests/app/*; do app+=("$IMAGE@sha256:$(basename "$f")"); done
-            for f in digests/caddy/*; do caddy+=("$IMAGE-caddy@sha256:$(basename "$f")"); done
-            if [ "${#app[@]}" -ne 2 ] || [ "${#caddy[@]}" -ne 2 ]; then
-              echo "Expected one digest per platform (2) of each image, got ${#app[@]} and ${#caddy[@]}."
-              echo "The digests are kept 7 days; after that, rebuild with \"Re-run all jobs\"."
-              exit 1
-            fi
-            while read -r a; do annotations+=(--annotation "$a"); done < <(jq -r '.annotations[]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
-            docker buildx imagetools create -t "$IMAGE-caddy:$VERSION" "${caddy[@]}"
-            docker buildx imagetools create "${annotations[@]}" -t "$IMAGE:$VERSION" "${app[@]}"
+          published=$(scripts/is-published.sh image "$IMAGE:$VERSION")
+          if [ "$published" = true ]; then
+            echo "::notice::$IMAGE:$VERSION was published by an earlier run."
+            exit 0
           fi
-          # Copies the version's index as it is, so :latest has its digest (what `image-version` compares).
-          tags=()
-          while read -r tag; do tags+=(-t "$tag"); done < <(jq -r '.tags[]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
-          docker buildx imagetools create "${tags[@]}" "$IMAGE:$VERSION"
-          docker buildx imagetools inspect "$IMAGE:latest"
+          app=() caddy=() annotations=() moving=()
+          for f in digests/app/*; do app+=("$IMAGE@sha256:$(basename "$f")"); done
+          for f in digests/caddy/*; do caddy+=("$IMAGE-caddy@sha256:$(basename "$f")"); done
+          if [ "${#app[@]}" -ne 2 ] || [ "${#caddy[@]}" -ne 2 ]; then
+            echo "Expected one digest per platform (2) of each image, got ${#app[@]} and ${#caddy[@]}."
+            echo "The digests are kept 7 days; after that, rebuild with \"Re-run all jobs\"."
+            exit 1
+          fi
+          while read -r a; do annotations+=(--annotation "$a"); done < <(jq -r '.annotations[]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          # The released versions, from the release tags: the newest of all, and the newest of this <major>.<minor>.
+          minor=${VERSION%.*}
+          released=$(git ls-remote --refs origin 'refs/tags/@circi/server@*' | sed 's/.*@//' | sort -V)
+          if ! grep -qxF "$VERSION" <<< "$released"; then
+            echo "::error::The release tags don't include $VERSION, so :latest can't be decided. Nothing was tagged."
+            exit 1
+          fi
+          if [ "$(tail -n 1 <<< "$released")" = "$VERSION" ]; then moving+=(-t "$IMAGE:latest"); fi
+          if [ "$(grep "^${minor//./\\.}\." <<< "$released" | tail -n 1)" = "$VERSION" ]; then moving+=(-t "$IMAGE:$minor"); fi
+          docker buildx imagetools create -t "$IMAGE-caddy:$VERSION" "${caddy[@]}"
+          if [ "${#moving[@]}" -gt 0 ]; then
+            docker buildx imagetools create "${annotations[@]}" "${moving[@]}" "${app[@]}"
+          fi
+          docker buildx imagetools create "${annotations[@]}" -t "$IMAGE:$VERSION" "${app[@]}"
+          echo "published=true" >> "$GITHUB_OUTPUT"
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
 
-  # The Helm chart (deploy/helm/circi) as an OCI chart, once per version, when the image job has just published that
-  # version (or only moved :latest to it, after a failed run): the chart runs that image (its appVersion is the app's
-  # version, which `pnpm version-packages` keeps in step), so a version never has a chart without an image. Needs no secret beyond the job's GITHUB_TOKEN.
+  # The Helm chart (deploy/helm/circi) as an OCI chart, once per version, from the release's tag and after its image: the
+  # chart runs that image (its appVersion is the app's version, which `pnpm version-packages` keeps in step), so a
+  # version never has a chart without an image. Needs no secret beyond the job's GITHUB_TOKEN.
   helm-chart:
-    needs: image
-    if: ${{ !cancelled() && needs.image.result == 'success' && needs.image.outputs.mode != 'none' }}
+    needs: [image-version, image]
+    # `image` is skipped when the image was published by an earlier run; a skipped job fails the implicit success().
+    if: ${{ !cancelled() && needs.image-version.result == 'success' && needs.image-version.outputs.chart == 'false' && (needs.image.result == 'success' || needs.image-version.outputs.image == 'true') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write # push to ghcr.io with the job's GITHUB_TOKEN
     env:
-      VERSION: ${{ needs.image.outputs.version }}
+      VERSION: ${{ needs.image-version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: azure/setup-helm@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.image-version.outputs.commit }}
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
       - run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io --username "${{ github.actor }}" --password-stdin
       - run: helm package deploy/helm/circi --destination chart
       - run: helm push "chart/circi-$VERSION.tgz" "oci://ghcr.io/${{ github.repository_owner }}/charts"
@@ -273,47 +435,27 @@ jobs:
   # The Terraform module on the Terraform Registry (cir-ci/circi/docker), which needs a repository of its own with the
   # module at its root and `vX.Y.Z` tags: each app version is copied to cir-ci/terraform-docker-circi once its image is
   # up (the module runs that image). A version already tagged there is skipped, so a rerun repairs a failed push.
-  # Pushes with a deploy key of the mirror (TERRAFORM_MIRROR_DEPLOY_KEY); without it the job only says so.
+  # Pushes with a deploy key of the mirror (TERRAFORM_MIRROR_DEPLOY_KEY); without it `image-version` only says so.
   terraform-mirror:
-    needs: image
-    # A skipped `image-build` (any push that isn't a release) fails the implicit success(), as for helm-chart and docs.
-    if: ${{ !cancelled() && needs.image.result == 'success' && needs.image.outputs.version != '0.0.0' }}
+    needs: [image-version, image]
+    if: ${{ !cancelled() && needs.image-version.result == 'success' && needs.image-version.outputs.module == 'false' && (needs.image.result == 'success' || needs.image-version.outputs.image == 'true') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
     env:
-      VERSION: ${{ needs.image.outputs.version }}
+      VERSION: ${{ needs.image-version.outputs.version }}
     steps:
-      - id: key
-        run: |
-          if [ "${{ secrets.TERRAFORM_MIRROR_DEPLOY_KEY != '' }}" = true ]; then
-            echo "set=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::TERRAFORM_MIRROR_DEPLOY_KEY is not set, so the Terraform module was not mirrored."
-          fi
-      # Asks the mirror (public, so no key) whether this version is there, whatever its newest commit is.
-      - if: steps.key.outputs.set
-        id: tag
-        run: |
-          if git ls-remote --exit-code --tags "https://github.com/${{ github.repository_owner }}/terraform-docker-circi.git" "refs/tags/v$VERSION" > /dev/null; then
-            echo "The mirror already has v$VERSION."
-          else
-            echo "missing=true" >> "$GITHUB_OUTPUT"
-          fi
       # The module as it was released, from the release's tag, not as it is on this commit of main.
-      - if: steps.tag.outputs.missing
-        uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/@circi/server@${{ env.VERSION }}
+          ref: ${{ needs.image-version.outputs.commit }}
           persist-credentials: false
-      - if: steps.tag.outputs.missing
-        uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/terraform-docker-circi
           ssh-key: ${{ secrets.TERRAFORM_MIRROR_DEPLOY_KEY }}
           path: mirror
-      - if: steps.tag.outputs.missing
-        working-directory: mirror
+      - working-directory: mirror
         run: |
           # Every file of the module; the registry page's README instead of the module's own (which is about the code);
           # the Caddyfile the module runs (deploy/Caddyfile, which the module reads from ../ in this repository); and
@@ -335,13 +477,13 @@ jobs:
   # GitHub App, installed on cir-ci/documentation with Contents: write: its client ID is the CIRCI_APP_CLIENT_ID
   # variable, its private key the CIRCI_APP_PRIVATE_KEY secret.
   docs:
-    needs: [release, image]
-    if: ${{ !cancelled() && (needs.release.outputs.published == 'true' || (needs.image.result == 'success' && needs.image.outputs.mode != 'none')) }}
+    needs: [npm, image]
+    if: ${{ !cancelled() && (needs.npm.outputs.published == 'true' || needs.image.outputs.published == 'true') }}
     runs-on: ubuntu-latest
     permissions: {}
     steps:
       - id: token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.CIRCI_APP_CLIENT_ID }}
           private-key: ${{ secrets.CIRCI_APP_PRIVATE_KEY }}
