@@ -94,6 +94,19 @@
 
 .grow {
   flex: 1;
+  /* The room in this row: on a wide window the toasts go there (`Toast.module.css`). */
+  anchor-name: --toast-room;
+}
+
+.replaced {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--circi-line-strong);
+  text-underline-offset: 3px;
+}
+
+.replaced:hover {
+  color: var(--circi-text-primary);
 }
 
 .request svg {
@@ -181,6 +194,15 @@
 }
 
 @media (max-width: 760px) {
+  /* A line of its own, as the facts have no room. */
+  .replaced {
+    flex: none;
+    padding: var(--circi-space-2) var(--circi-space-4);
+    border-bottom: 1px solid var(--circi-line-subtle);
+    color: var(--circi-text-secondary);
+    font-size: var(--circi-text-body);
+  }
+
   .facts,
   .approveAll,
   .toggles {

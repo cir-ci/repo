@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
 import { ProjectsSettingsPage } from '#features/project-settings/ProjectsSettingsPage.tsx'
@@ -104,6 +104,27 @@ describe('Settings, Projects', () => {
     expect(header.contains(page.getByRole('button', { name: 'New project' }).element())).toBe(true)
   })
 
+  it('on a phone in the new design, shows whole names, and the field lines up with the list', async () => {
+    await page.viewport(390, 844)
+    await show()
+    document.documentElement.dataset['circiDesign'] = 'next'
+    onTestFinished(() => {
+      delete document.documentElement.dataset['circiDesign']
+    })
+    const list = page.getByRole('list', { name: 'Projects' })
+    await expect.element(list).toBeVisible()
+    const field = page.getByRole('textbox', { name: 'Find projects' }).element()
+    const [a, b] = [field.getBoundingClientRect(), list.element().getBoundingClientRect()]
+    expect(a.left).toBeCloseTo(b.left, 0)
+    expect(a.right).toBeCloseTo(b.right, 0)
+    expect(
+      list
+        .getByText(/^\d+ members?$/)
+        .elements()
+        .filter((el) => el.checkVisibility()),
+    ).toEqual([])
+  })
+
   it('invites an owner or admin to create the first project', async () => {
     await renderEmpty(true)
     await expectEmptyState('No projects yet', {
@@ -115,7 +136,9 @@ describe('Settings, Projects', () => {
 
   it('tells a member whom to ask, without a button', async () => {
     await renderEmpty(false)
-    await expectEmptyState('No projects yet', { body: 'Ask an owner or admin to create one.' })
+    await expectEmptyState('No projects yet', {
+      body: 'Ask an owner or admin to create one, or to add you to one.',
+    })
   })
 
   it("opens a project's settings from its row, owners and admins on General", async () => {

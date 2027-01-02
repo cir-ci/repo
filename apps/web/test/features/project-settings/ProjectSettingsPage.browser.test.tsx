@@ -343,6 +343,26 @@ describe('ProjectSettingsPage', () => {
     ).toHaveLength(1)
   })
 
+  it('keeps the keyboard focus in the section after Discard and after Save', async () => {
+    api()
+    await show()
+    const keep = page.getByRole('textbox', { name: 'Keep builds for (days)' })
+    const section = () => keep.element().closest('form')
+    await keep.fill('60')
+    page.getByRole('button', { name: 'Discard' }).element().focus()
+    await userEvent.keyboard('{Enter}')
+    await expect.element(page.getByRole('button', { name: 'Discard' })).not.toBeInTheDocument()
+    await expect.poll(() => document.activeElement).toBe(section())
+    await keep.fill('60')
+    page
+      .getByRole('button', { name: /^Save / })
+      .element()
+      .focus()
+    await userEvent.keyboard('{Enter}')
+    await expect.element(page.getByRole('button', { name: 'Discard' })).not.toBeInTheDocument()
+    await expect.poll(() => document.activeElement).toBe(section())
+  })
+
   it("keeps a section's Save at the bottom of the scrolling panel while the section is in view", async () => {
     api()
     await page.viewport(1000, 500)

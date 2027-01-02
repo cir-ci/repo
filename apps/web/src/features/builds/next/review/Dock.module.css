@@ -101,6 +101,11 @@
   white-space: nowrap;
 }
 
+.undo {
+  height: 34px;
+  padding-inline: var(--circi-space-2);
+}
+
 /* Short of room, a control keeps its name for the screen reader and shows its icon. */
 @container work (max-width: 1080px) {
   .label {
@@ -160,7 +165,8 @@
     height: 44px;
   }
 
-  .one > button {
+  .one > button,
+  .undo {
     height: 44px;
   }
 

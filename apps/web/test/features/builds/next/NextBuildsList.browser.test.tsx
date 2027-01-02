@@ -455,6 +455,22 @@ describe('states', () => {
     expectNoSidewaysScroll()
   })
 
+  it('shows no cut word in the find field of a phone, and gives it the row while typing', async () => {
+    await open('/acme/web', { viewport: PHONE })
+    await expect.poll(() => rows().length).toBe(8)
+    const find = page.getByRole('textbox', { name: 'Find builds' })
+    const input = find.element()
+    const placeholder = () => getComputedStyle(input, '::placeholder').color
+    expect(input.clientWidth).toBeLessThan(128)
+    expect(placeholder()).toBe('rgba(0, 0, 0, 0)')
+    await find.click()
+    await expect.poll(() => input.clientWidth).toBeGreaterThan(200)
+    expect(placeholder()).not.toBe('rgba(0, 0, 0, 0)')
+    input.blur()
+    await expect.element(page.getByRole('link', { name: 'Baselines' })).toBeVisible()
+    expectNoSidewaysScroll()
+  })
+
   it('fits 320 pixels', async () => {
     await open('/acme/web?state=review&branch=feature/12', { viewport: [320, 640] })
     await expect.poll(rows).toEqual(['b12'])

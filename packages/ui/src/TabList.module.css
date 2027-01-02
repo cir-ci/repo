@@ -108,6 +108,10 @@
     --tabs-margin: 8px;
   }
 
+  .list[data-flush] {
+    --tabs-margin: 0px;
+  }
+
   .list::-webkit-scrollbar {
     display: none;
   }

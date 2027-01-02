@@ -7,7 +7,7 @@ import { BannerSlot } from './BannerSlot.tsx'
 import {
   clearLink,
   describeCodeFailure,
-  describeFailure,
+  describeCodeRequestFailure,
   RESEND_COOLDOWN_SECONDS,
   text,
 } from './login-helpers.ts'
@@ -39,7 +39,7 @@ export function EmailForm({ initial, email, onEmailChange, onBack }: EmailForm.P
     setError(undefined)
     const failure = await send(address)
     setBusy(false)
-    if (failure) return setError(describeFailure(failure))
+    if (failure) return setError(describeCodeRequestFailure(failure))
     // Same step whether or not the address has an account: nothing to learn from here.
     onEmailChange(address)
     setNotice(undefined)
@@ -54,7 +54,7 @@ export function EmailForm({ initial, email, onEmailChange, onBack }: EmailForm.P
     const failure = await send(email)
     setResending(false)
     if (failure) {
-      setError(describeFailure(failure))
+      setError(describeCodeRequestFailure(failure))
       // Rate limited: ask the person to wait rather than offering the button again at once.
       cooldown.start(failure.status === 429 ? 60 : RESEND_COOLDOWN_SECONDS)
       return

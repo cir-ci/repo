@@ -81,3 +81,9 @@
   color: var(--circi-text-secondary);
   font-variant-numeric: tabular-nums;
 }
+
+:where(:root[data-circi-design='next']) {
+  .history {
+    border-radius: 0;
+  }
+}

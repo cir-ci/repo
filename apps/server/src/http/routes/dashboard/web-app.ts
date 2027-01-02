@@ -50,6 +50,10 @@ export const webAppRoutes: FastifyPluginAsync<Deps.Dashboard> = async (app, deps
   })
   app.get('/*', async (req, reply) => {
     if (isApiPath(req.url)) return reply.code(404).send({ error: 'Not found' })
+    // A built file this version doesn't have (another instance's page asked, mid-update). Never the
+    // page: browsers, caches and proxies would take it for the script.
+    if (req.url.startsWith('/assets/'))
+      return reply.code(404).header('cache-control', 'no-store').send({ error: 'Not found' })
     return reply.header('cache-control', 'no-cache').sendFile('index.html')
   })
 }

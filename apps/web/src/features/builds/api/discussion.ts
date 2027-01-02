@@ -26,7 +26,10 @@ import { type Said, useChange } from '#lib/use-change.ts'
 
 /** The project's members as @mention candidates (empty while they load). */
 export function useMentionMembers(workspace: string, project: string): Mention.Member[] {
-  const { data } = useQuery(projectMembersQuery(workspace, project))
+  const { data } = useQuery({
+    ...projectMembersQuery(workspace, project),
+    enabled: workspace !== '' && project !== '',
+  })
   return (data?.members ?? []).map((m) => ({
     userId: m.id,
     name: m.name,

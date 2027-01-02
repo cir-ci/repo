@@ -7,6 +7,7 @@ import { workspaceSettingsQuery, useSaveWorkspaceSettings } from '#features/memb
 import { ProjectAvatars } from '#lib/ProjectAvatars.tsx'
 import { toast } from '#lib/toast.ts'
 import { useDraft } from '#lib/use-draft.ts'
+import { useFocusAfterSave } from '#lib/use-focus-after-save.ts'
 
 import { inheritance } from './model.ts'
 
@@ -29,9 +30,12 @@ function Defaults({ workspace, data }: Defaults.Props) {
   const draft = useDraft({ flaky: saved, assign: savedAssign })
   const { flaky, assign } = draft.values
   const dirty = flaky !== saved || assign !== savedAssign
+  const { ref: formRef, tabIndex, onFocus } = useFocusAfterSave(dirty)
   return (
     <>
       <SettingsSection
+        ref={formRef}
+        tabIndex={tabIndex}
         title="Merge gate defaults"
         description="Every project follows these unless its own settings override them."
       >
@@ -88,7 +92,12 @@ function Defaults({ workspace, data }: Defaults.Props) {
       </SettingsSection>
       {save.error ? <Banner tone="danger">{save.error.message}</Banner> : null}
       {data.canManage ? (
-        <div className={styles.footer} data-save-bar="" data-clean={dirty ? undefined : ''}>
+        <div
+          className={styles.footer}
+          onFocus={onFocus}
+          data-save-bar=""
+          data-clean={dirty ? undefined : ''}
+        >
           <Button
             variant="ghost"
             disabled={!dirty || save.isPending}

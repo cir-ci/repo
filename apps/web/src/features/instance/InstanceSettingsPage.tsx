@@ -17,6 +17,7 @@ import { type ReactNode, useState } from 'react'
 import { useDocumentTitle } from '#lib/document-title.ts'
 import { toast } from '#lib/toast.ts'
 import { useDraft } from '#lib/use-draft.ts'
+import { useFocusAfterSave } from '#lib/use-focus-after-save.ts'
 
 import { AdminFrame } from './AdminFrame.tsx'
 import {
@@ -81,6 +82,7 @@ function SettingsForm({ settings }: { settings: InstanceAdmin.Settings }) {
   const [shown, setShown] = useState(false)
   const problems = configProblems(config, draft)
   const dirty = isDirty(config, draft)
+  const keepFocus = useFocusAfterSave(dirty)
 
   const update = (change: (d: ConfigDraft) => ConfigDraft) => {
     edit(change(draft))
@@ -99,7 +101,7 @@ function SettingsForm({ settings }: { settings: InstanceAdmin.Settings }) {
   }
 
   return (
-    <div className={styles.page}>
+    <div {...keepFocus} className={styles.page}>
       <AddressSection settings={settings} />
       <SignInSection config={config} draft={draft} update={update} disabled={save.isPending} />
       <SsoProvidersSection providers={config.sso} origin={settings.publicUrl} />

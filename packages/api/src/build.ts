@@ -205,6 +205,11 @@ export namespace Build {
     watchers: { id: string; name: string; image: string | null }[]
     /** The pull request the build is for; `repo` (`owner/name`) when a repository is connected. */
     pullRequest: { number: number; repo: string | null } | null
+    /**
+     * The newest build that replaced this one on its branch; null on the default branch and when
+     * the project keeps older reviews open. Absent from older servers.
+     */
+    replacedBy?: { number: number } | null
   }
 }
 

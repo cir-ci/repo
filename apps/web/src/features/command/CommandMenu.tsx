@@ -17,6 +17,7 @@ import { useOverlayStore } from '#lib/stores/overlay-store.ts'
 import { useRecentSearchesStore } from '#lib/stores/recent-searches-store.ts'
 import { type RecentEntry, useRecentStore } from '#lib/stores/recent-store.ts'
 import { useSettingsReturnStore } from '#lib/stores/settings-return-store.ts'
+import { useShortcutStore } from '#lib/stores/shortcut-store.ts'
 import { type ShownBuildStore, useShownBuildStore } from '#lib/stores/shown-build-store.ts'
 import { useToastStore } from '#lib/stores/toast-store.ts'
 import { useWorkspaceStore } from '#lib/stores/workspace-store.ts'
@@ -269,6 +270,8 @@ export function CommandMenu({
 
   function onClosed() {
     reset()
+    // Asked for once more while it was open: nothing waits for its field any longer.
+    useShortcutStore.getState().setAhead(undefined)
     const run = afterClose.current
     afterClose.current = undefined
     run?.()
@@ -654,6 +657,10 @@ export function CommandMenu({
             placeholder={page ? PAGE_META[page.page].placeholder : placeholderFor(chips)}
             value={text}
             onChange={(e) => type(e.target.value)}
+            onFocus={() => {
+              const ahead = useShortcutStore.getState().takeAhead()
+              if (ahead) type(ahead)
+            }}
             onKeyDown={onKeyDown}
           />
           {/* The full-screen sheet on a phone has no Escape key: a visible way out (hidden elsewhere). */}

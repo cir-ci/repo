@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   describeCodeFailure,
+  describeCodeRequestFailure,
   describeFailure,
   isOriginRefusal,
   ORIGIN_REFUSED,
@@ -47,6 +48,15 @@ describe('text', () => {
     expect(text(form, 'a')).toBe('hello')
     expect(text(form, 'f')).toBe('')
     expect(text(form, 'nope')).toBe('')
+  })
+})
+
+describe('describeCodeRequestFailure', () => {
+  it('speaks about the address, never about a password', () => {
+    expect(describeCodeRequestFailure(400)).toBe(
+      "Couldn't send a code to that address. Check how it's spelled.",
+    )
+    expect(describeCodeRequestFailure(429)).toBe(describeFailure(429))
   })
 })
 

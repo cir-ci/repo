@@ -466,6 +466,17 @@ describe('the focus and the picture', () => {
 /** A change near the foot of a long screenshot. */
 const LOW: [number, number, number, number] = [0.1, 0.985, 0.2, 0.01]
 
+describe('the names in the strip', () => {
+  it('show the ends that tell them apart', async () => {
+    await open([changed('buttons/button-01-light'), changed('buttons/button-01-dark')])
+    for (const end of ['01-light', '-01-dark']) {
+      const tail = page.getByText(end, { exact: true }).element()
+      const row = tail.closest('a')!.getBoundingClientRect()
+      expect(tail.getBoundingClientRect().right).toBeLessThanOrEqual(row.right)
+    }
+  })
+})
+
 describe('a change that is out of view', () => {
   const HIGH: [number, number, number, number] = [0.1, 0.01, 0.2, 0.01]
   it('opens where the first change is, also the next one while zoomed in', async () => {
@@ -475,6 +486,42 @@ describe('a change that is out of view', () => {
     await key('j')
     await expect.poll(shown).toBe('b')
     await expect.poll(() => showsAt(0.505)).toBe(true)
+  })
+
+  it('stays at the place when it is compared another way', async () => {
+    await open([long('a', [HIGH, LOW])])
+    await look()
+    await key('nn')
+    await expect.poll(() => showsAt(0.99)).toBe(true)
+    for (const way of ['2', '3', '1']) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await key(way)
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await wait(200)
+      expect(showsAt(0.99), `after ${way}`).toBe(true)
+    }
+    // Also a place that is no change.
+    view().scrollTop = view().scrollHeight / 2
+    await wait(100)
+    await key('2')
+    await wait(200)
+    expect(showsAt(0.58)).toBe(true)
+  })
+
+  it('asks for all of a long new screenshot, not only its top', async () => {
+    const tall = shot('a', 'added', {
+      head: { ...image('pic-head-a', 1280, 6000), thumbnail: null, metadata: {} },
+      base: null,
+      diff: null,
+    })
+    const { api } = await open([tall, changed('b')], { url: `${ROOT}?shot=a` })
+    await look()
+    await key('k')
+    await expect.poll(shown).toBe('b')
+    await look()
+    await key('{Shift>}A{/Shift}')
+    await expect.element(dialog().getByText(/haven't seen every change in 1 of them/)).toBeVisible()
+    expect(api.reviews).toEqual([])
   })
 
   it('goes to a change nobody saw before approving it', async () => {
@@ -580,6 +627,245 @@ describe('a press that comes too early', () => {
     await expect.poll(() => sent(api)).toHaveLength(1)
     expect(sent(api)[0]).toMatchObject({ snapshotNames: ['b'], decision: 'rejected' })
     expect(JSON.stringify(sent(api)[0])).toContain('header is bad')
+  })
+})
+
+const message = (text: string) => page.getByText(text, { exact: true })
+const back = () => page.getByRole('button', { name: 'Undo this decision' })
+
+describe('the message about a decision', () => {
+  it('is one at a time, and an earlier decision is taken back on its screenshot', async () => {
+    const { api } = await open([changed('a'), changed('b'), changed('c')])
+    await look()
+    await key('a')
+    await expect.poll(shown).toBe('b')
+    await look()
+    await key('a')
+    await expect.poll(shown).toBe('c')
+    await expect.element(message('Approved b')).toBeVisible()
+    await expect.poll(() => message('Approved a').elements()).toHaveLength(0)
+    expect(page.getByRole('button', { name: 'Undo', exact: true }).elements()).toHaveLength(1)
+    // c has no decision: nothing to take back.
+    expect(back().elements()).toHaveLength(0)
+    await key('kk')
+    await expect.poll(shown).toBe('a')
+    await back().click()
+    await expect.poll(() => api.undos).toHaveLength(1)
+    await expect.element(message('Undone')).toBeVisible()
+    await expect.poll(() => back().elements()).toHaveLength(0)
+    expect(document.activeElement).toBe(stage())
+  })
+
+  it('of everything at once is taken back as a whole', async () => {
+    const { api } = await open([changed('a'), changed('b')])
+    await look()
+    await question()
+    await dialog()
+      .getByRole('button', { name: /^Approve/ })
+      .click()
+    await expect.element(message('Approved 2 screenshots')).toBeVisible()
+    await page.getByRole('button', { name: 'Undo all 2' }).click()
+    await expect.poll(() => api.undos).toHaveLength(1)
+  })
+
+  it('of everything is still taken back for the rest when one is decided the other way', async () => {
+    const { api } = await open([changed('a'), changed('b'), changed('c')])
+    await look()
+    await question()
+    await dialog()
+      .getByRole('button', { name: /^Approve/ })
+      .click()
+    await expect.element(message('Approved 3 screenshots')).toBeVisible()
+    await key('r')
+    await key('No{Meta>}{Enter}{/Meta}')
+    await expect.element(message('Rejected a')).toBeVisible()
+    await key('j')
+    await page.getByRole('button', { name: 'Undo all 2' }).click()
+    await expect.poll(() => api.undoOnly).toEqual([['b', 'c']])
+  })
+
+  it('offers Undo again when it failed without an answer, but not after a refusal', async () => {
+    const { api } = await open([changed('a'), changed('b')])
+    await look()
+    await key('a')
+    await expect.poll(shown).toBe('b')
+    await key('k')
+    api.undoDown = true
+    await back().click()
+    await says(/Couldn't undo/)
+    api.undoDown = false
+    api.undoRefusal = 'Someone changed this review since'
+    await back().click()
+    await says(/Someone changed this review since/)
+    expect(back().elements()).toHaveLength(0)
+    expect(api.undos).toHaveLength(2)
+  })
+
+  it('offers no Undo on a screenshot that was left out', async () => {
+    const { api } = await open([changed('a'), changed('b')])
+    await look()
+    api.meanwhile = () => {
+      api.build = {
+        ...api.build,
+        diffs: api.build.diffs.map((d) =>
+          d.name === 'a'
+            ? { ...d, review: { ...colleague('Grace Hopper'), decision: 'approved' as const } }
+            : d,
+        ),
+      }
+      api.meanwhile = null
+    }
+    await question()
+    await dialog()
+      .getByRole('button', { name: /^Approve/ })
+      .click()
+    await says(/^Approved b, but not a: it was approved by Grace/)
+    await expect.poll(shown).toBe('a')
+    expect(back().elements()).toHaveLength(0)
+    // It says more than that it was saved, so the next decision's message leaves it there.
+    await key('j')
+    await back().click()
+    await expect.element(message('Undone')).toBeVisible()
+  })
+
+  it('never takes the place of a failure, or of one that says what was left out', async () => {
+    const { api } = await open([changed('a'), changed('b'), changed('c'), changed('d')])
+    api.kept = [3]
+    await look()
+    await key('a')
+    await says(/stays as it is/)
+    api.kept = []
+    api.reviewError = 'Down'
+    await look()
+    await key('a')
+    await says(/Couldn't review the screenshots/)
+    api.reviewError = null
+    await look()
+    await key('a')
+    await expect.element(message('Approved c')).toBeVisible()
+    await says(/stays as it is/)
+    await says(/Couldn't review the screenshots/)
+  })
+
+  it('lies in the row above on a wide window, over nothing', async () => {
+    await open([changed('a'), changed('b')])
+    await look()
+    await key('a')
+    await expect.element(message('Approved a')).toBeVisible()
+    const box = message('Approved a').element().closest('[data-tone]')!.getBoundingClientRect()
+    expect(box.bottom).toBeLessThanOrEqual(stage()!.getBoundingClientRect().top)
+    const room = [...document.querySelectorAll('button, a')].filter(
+      (el) => !el.closest('[data-tone]') && el.checkVisibility(),
+    )
+    const under = room.filter((el) => {
+      const at = el.getBoundingClientRect()
+      const beside = at.right <= box.left || at.left >= box.right
+      return !beside && at.bottom > box.top && at.top < box.bottom
+    })
+    expect(under.map((el) => el.textContent)).toEqual([])
+  })
+})
+
+const box = () => document.querySelector<HTMLElement>('[role="group"][aria-label^="Region."]')
+/** As a person types: each screenshot would have the time to be approved. */
+const type = async (text: string) => {
+  for (const letter of text) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other
+    await key(letter)
+    // oxlint-disable-next-line no-await-in-loop -- a person's pace
+    await wait(150)
+  }
+}
+
+/** P, and a click on the image, which takes the focus off the box. */
+const place = async () => {
+  await key('p')
+  await expect.poll(box).not.toBeNull()
+  const at = box()!.parentElement!.getBoundingClientRect()
+  const from = view().getBoundingClientRect()
+  await userEvent.click(view(), {
+    // The box lies over what is clicked: it is the image under the pointer that gets it.
+    force: true,
+    position: {
+      x: at.left + at.width * 0.7 - from.left,
+      y: at.top + at.height * 0.7 - from.top,
+    },
+  })
+  expect(box()!.contains(document.activeElement)).toBe(false)
+}
+const stray = async () => {
+  await open([changed('a'), changed('b'), changed('c')])
+  await look()
+  await place()
+  await key('x')
+}
+
+describe('while a region is placed', () => {
+  it('no letter moves on or decides, wherever the focus is', async () => {
+    const { api } = await open([changed('a'), changed('b'), changed('c')], {
+      url: `${ROOT}?shot=b`,
+    })
+    await look()
+    await place()
+    await type('looks bad jar')
+    await key('{Shift>}A{/Shift}')
+    expect(shown()).toBe('b')
+    expect(box()).not.toBeNull()
+    expect(dialog().elements()).toHaveLength(0)
+    expect(sent(api)).toEqual([])
+    await key('{Escape}')
+    await expect.poll(box).toBeNull()
+  })
+
+  it.each(['Cancel', 'Escape'])('what is typed on after %s decides nothing', async (end) => {
+    const { api } = await open([changed('a'), changed('b'), changed('c')], {
+      url: `${ROOT}?shot=b`,
+    })
+    await look()
+    await place()
+    await type('looks')
+    if (end === 'Cancel') await page.getByRole('button', { name: /^Cancel/ }).click()
+    else await key('{Escape}')
+    await expect.poll(box).toBeNull()
+    await type(' a bad jar')
+    await wait(300)
+    expect(sent(api)).toEqual([])
+  })
+
+  it('a stray letter and Escape: the next shortcut somebody means works', async () => {
+    await stray()
+    await key('{Escape}')
+    await expect.poll(box).toBeNull()
+    await wait(400)
+    await key('j')
+    await expect.poll(shown).toBe('b')
+  })
+
+  it('a stray letter and Cancel: the keys are back after a second, also while they are pressed', async () => {
+    await stray()
+    await page.getByRole('button', { name: /^Cancel/ }).click()
+    await expect.poll(box).toBeNull()
+    await key('j')
+    expect(shown()).toBe('a')
+    for (let i = 0; i < 3; i += 1) {
+      // eslint-disable-next-line no-await-in-loop -- as a person presses them
+      await wait(400)
+      // eslint-disable-next-line no-await-in-loop
+      await key('j')
+    }
+    await expect.poll(shown).not.toBe('a')
+  })
+
+  it('Space on one of its buttons is no typing', async () => {
+    await open([changed('a'), changed('b')])
+    await look()
+    await place()
+    page.getByRole('button', { name: 'Larger' }).element().focus()
+    await key(' ')
+    await key('{Escape}')
+    await expect.poll(box).toBeNull()
+    await key('j')
+    await expect.poll(shown).toBe('b')
   })
 })
 

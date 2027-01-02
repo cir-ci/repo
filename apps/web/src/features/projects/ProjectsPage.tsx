@@ -101,7 +101,7 @@ export function ProjectsPage() {
               <ProjectsEmpty
                 canCreateProject={canCreateProject}
                 canCreateWorkspace={canCreateWorkspace}
-                hasWorkspace={workspace !== undefined}
+                hasWorkspace={workspace !== undefined || caps?.belongsToWorkspace === true}
               />
             ) : (
               <>

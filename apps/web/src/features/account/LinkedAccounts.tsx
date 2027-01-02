@@ -8,7 +8,7 @@ import { ErrorState } from '#lib/ErrorState.tsx'
 import { toast } from '#lib/toast.ts'
 
 import { accountsKey, accountsQuery } from './api.ts'
-import { providerRows } from './model.ts'
+import { isPassword, providerRows } from './model.ts'
 
 /** The accounts you can sign in with: remove one, or link a provider this instance offers. */
 export function LinkedAccounts() {
@@ -63,7 +63,9 @@ export function LinkedAccounts() {
           <ErrorState error={accounts.error} onRetry={() => void accounts.refetch()} />
         ) : accounts.data && rows.length === 0 ? (
           <Text tone="secondary">
-            You sign in with your password. No other sign-in accounts are available on this server.
+            You sign in with{' '}
+            {accounts.data.some(isPassword) ? 'your password' : 'a code sent by email'}. No other
+            sign-in accounts are available on this server.
           </Text>
         ) : accounts.data ? (
           rows.map((r) => (

@@ -130,6 +130,10 @@ export interface FakeApi {
   undos: string[]
   /** Answers the undo POST with this refusal (409) instead. */
   undoRefusal: string | null
+  /** The undo POST fails without the server's word about it (500). */
+  undoDown: boolean
+  /** The screenshots each undo POST was only about. */
+  undoOnly: (string[] | undefined)[]
   /** Default-branch builds the next decisions leave as they are (`keptOnDefaultBranch`). */
   kept: number[]
   /** `GET …/comments`; a POST appends to it. */
@@ -211,6 +215,8 @@ export function fakeBuildApi(
     meanwhile: null,
     undos: [],
     undoRefusal: null,
+    undoDown: false,
+    undoOnly: [],
     kept: [],
     comments: [],
     activity: [],
@@ -302,6 +308,8 @@ export function fakeBuildApi(
     if (undoRoute && method === 'POST') {
       const id = undoRoute[1] ?? ''
       api.undos.push(id)
+      api.undoOnly.push(parsed(call).only)
+      if (api.undoDown) return json({ error: 'Down' }, 500)
       if (api.undoRefusal) return json({ error: api.undoRefusal }, 409)
       const previous = before.get(id)
       if (previous) api.build = previous

@@ -104,3 +104,9 @@
     max-width: 112px;
   }
 }
+
+:where(:root[data-circi-design='next']) {
+  .list {
+    border-radius: 0;
+  }
+}

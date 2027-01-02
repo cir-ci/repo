@@ -10,6 +10,7 @@ import {
   imageServable,
   imagesToEvict,
   isKeepable,
+  isPageForAsset,
   mayKeep,
   notificationOptions,
   parsePushPayload,
@@ -66,6 +67,17 @@ describe('isKeepable', () => {
     expect(isKeepable({ status: 404, type: 'basic' })).toBe(false)
     expect(isKeepable({ status: 200, type: 'opaque' })).toBe(false)
     expect(isKeepable({ status: 200, type: 'basic', redirected: true })).toBe(false)
+  })
+})
+
+describe('isPageForAsset', () => {
+  const html = new Response('', { headers: { 'content-type': 'text/html; charset=utf-8' } })
+  const script = new Response('', { headers: { 'content-type': 'application/javascript' } })
+
+  it('knows a page that came instead of a built file, and leaves pages and files alone', () => {
+    expect(isPageForAsset('/assets/index-CZ5nQhT8.js', html)).toBe(true)
+    expect(isPageForAsset('/assets/index-CZ5nQhT8.js', script)).toBe(false)
+    expect(isPageForAsset('/', html)).toBe(false)
   })
 })
 
@@ -288,6 +300,16 @@ describe('respondFromCache', () => {
     const response = await respondFromCache('asset', request, value)
     expect(await response.text()).toBe('from network')
     await expect(Promise.all(waiting)).resolves.toBeDefined()
+  })
+
+  it("never serves a page kept under a script's name, and fetches the script again", async () => {
+    const page = new Response('<!doctype html>', {
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+    })
+    const { value, waiting, fetched } = serving({ kept: page })
+    expect(await (await respondFromCache('asset', request, value)).text()).toBe('from network')
+    expect(fetched).toHaveLength(1)
+    expect(waiting).toHaveLength(1)
   })
 
   it('goes to the network when the cache cannot be read', async () => {

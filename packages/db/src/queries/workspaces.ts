@@ -106,6 +106,21 @@ export async function listManageableWorkspaces(
   }))
 }
 
+/** Whether the person belongs to any workspace this session may open, with or without a project in it. */
+export async function belongsToWorkspace(
+  db: Database,
+  userId: string,
+  method?: SessionMethod,
+): Promise<boolean> {
+  const [row] = await db
+    .select({ id: workspace.id })
+    .from(member)
+    .innerJoin(workspace, eq(workspace.id, member.workspaceId))
+    .where(and(eq(member.userId, userId), workspaceAccepts(workspace.id, method)))
+    .limit(1)
+  return row !== undefined
+}
+
 export namespace getWorkspacePicture {
   export interface Result {
     sha256: string

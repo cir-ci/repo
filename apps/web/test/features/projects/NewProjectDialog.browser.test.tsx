@@ -171,6 +171,12 @@ describe('New project dialog', () => {
     await expect.element(panel).toMatchTextContent(new RegExp(`CIRCI_API_URL: ${location.origin}`))
     await expect.element(panel).not.toMatchTextContent(/circi_secret_token_value/)
 
+    // The example is under the tabs, as wide as the dialog allows, and begins where they begin.
+    const code = panel.element().querySelector('pre')!.getBoundingClientRect()
+    expect(code.width).toBeGreaterThan(dialog.element().getBoundingClientRect().width * 0.7)
+    for (const note of panel.element().querySelectorAll('p'))
+      expect(note.getBoundingClientRect().top).toBeGreaterThanOrEqual(code.bottom)
+
     // Arrow keys move between the tabs; the panel follows.
     // Click (not `.focus()`) so the dialog's own focus handling has settled before the key press.
     await dialog.getByRole('tab', { name: 'GitHub Actions' }).click()

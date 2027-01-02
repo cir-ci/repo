@@ -12,6 +12,8 @@ import { useOverlayStore } from '#lib/stores/overlay-store.ts'
 
 import { findProjects } from './projects-list.ts'
 
+import styles from './ProjectsSettingsPage.module.css'
+
 /**
  * Workspace settings, Projects (the canvas's SettingsProjects board): every project of the workspace the
  * person can see, with its people and whether they are in it. A row opens the project's settings
@@ -59,7 +61,7 @@ export function ProjectsSettingsPage() {
         <EmptyState icon={<LayersIcon />} size="section" title="No projects yet">
           {canManage
             ? 'Create a project to start uploading screenshots.'
-            : 'Ask an owner or admin to create one.'}
+            : 'Ask an owner or admin to create one, or to add you to one.'}
         </EmptyState>
       }
     >
@@ -86,7 +88,9 @@ export function ProjectsSettingsPage() {
             detail={`${owner.slug}/${project.slug}`}
             trailing={
               <>
-                <MemberStack count={project.memberCount} people={project.memberPreview} />
+                <span className={styles.members}>
+                  <MemberStack count={project.memberCount} people={project.memberPreview} />
+                </span>
                 <Badge shape="tag">{project.youAreMember ? 'Member' : 'Not a member'}</Badge>
               </>
             }

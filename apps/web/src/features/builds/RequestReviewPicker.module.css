@@ -37,3 +37,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+:where(:root[data-circi-design='next']) {
+  /* The menu's own padding is enough: everything begins where the names begin. */
+  .heading,
+  .asked,
+  .footer {
+    padding-inline: 0;
+  }
+
+  .asked {
+    gap: 10px;
+  }
+}

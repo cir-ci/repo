@@ -168,6 +168,18 @@ describe('ProfilePage', () => {
     await expect.element(page.getByText(/No other sign-in accounts are available/)).toBeVisible()
   })
 
+  it("doesn't speak of a password to someone who signs in with email codes", async () => {
+    fakeFetch({
+      ...signedIn,
+      'GET /api/auth/list-accounts': [],
+      'GET /api/auth/list-sessions': sessions,
+    })
+    await renderPage(<ProfilePage />)
+    await expect
+      .element(page.getByText(/^You sign in with a code sent by email\. No other sign-in accounts/))
+      .toBeVisible()
+  })
+
   it("removes an account only after confirming, and shows the server's refusal", async () => {
     const calls = fakeFetch({
       ...signedIn,

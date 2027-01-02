@@ -225,6 +225,17 @@
     inset-block: 108px auto;
   }
 
+  /* With room for them in the row above, they cover nothing of the page. */
+  @media (min-width: 1400px) {
+    @supports (anchor-name: --toast-room) {
+      .viewport:where(:root:has([data-toasts='top']) *) {
+        position-anchor: --toast-room;
+        inset-block-start: calc(anchor(center, 128px) - 20px);
+        inset-inline: anchor(left, 16px) anchor(right, 16px);
+      }
+    }
+  }
+
   @media (max-width: 760px) {
     .viewport:where(:root:has([data-toasts='top']) *) {
       inset-block: auto 188px;

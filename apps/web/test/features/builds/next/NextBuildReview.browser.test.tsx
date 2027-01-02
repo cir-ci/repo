@@ -267,6 +267,29 @@ describe('the stage', () => {
     await expect
       .element(page.getByText("1 screenshot couldn't be read", { exact: false }))
       .toBeVisible()
+    // No picture that the browser would draw as broken.
+    expect(document.querySelectorAll('[data-strip] img')).toHaveLength(0)
+  })
+})
+
+describe('a build that a newer one replaced', () => {
+  for (const viewport of [
+    [1440, 900],
+    [390, 844],
+  ] as [number, number][]) {
+    it(`says by which, and can still be decided, at ${viewport[0]} px`, async () => {
+      await open({ data: detail({}, { replacedBy: { number: 12 } }), viewport })
+      const link = page.getByRole('link', { name: 'Replaced by #12' })
+      await expect.element(link).toBeVisible()
+      await expect.element(link).toHaveAttribute('href', '/acme/web-app/builds/12')
+      await expect.element(button('Approve this screenshot')).toBeVisible()
+    })
+  }
+
+  it('says nothing of it otherwise', async () => {
+    await open()
+    await ready()
+    expect(page.getByText('Replaced by').elements()).toHaveLength(0)
   })
 })
 

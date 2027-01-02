@@ -64,7 +64,9 @@ import { RelativeTime } from '#lib/RelativeTime.tsx'
 import { copyText, menuEntries, separator } from '#lib/row-menu.ts'
 import { useShortcutHandlers } from '#lib/shortcuts.ts'
 import { useNextReviewStore } from '#lib/stores/next-review-store.ts'
+import { useShortcutStore } from '#lib/stores/shortcut-store.ts'
 import { type ShownBuildStore, useShownBuildStore } from '#lib/stores/shown-build-store.ts'
+import { useKeptUndo, useToastStore } from '#lib/stores/toast-store.ts'
 import { toast } from '#lib/toast.ts'
 import { useClientLink } from '#lib/use-client-link.ts'
 import { useFocusKept } from '#lib/use-focus-kept.ts'
@@ -452,6 +454,15 @@ export function NextBuildReview({ data }: NextBuildReview.Props) {
         }
       : undefined
 
+  // Meanwhile no letter is a shortcut, wherever the focus is: J would end it, and A decide.
+  const isPlacing = placing !== undefined
+  useEffect(() => {
+    if (!isPlacing) return undefined
+    const { setHeld: hold } = useShortcutStore.getState()
+    hold('placing', true)
+    return () => hold('placing', false)
+  }, [isPlacing])
+
   /* The rest of the page. */
   const queue = useQueue(data)
   const [requesting, setRequesting] = useState(false)
@@ -466,6 +477,19 @@ export function NextBuildReview({ data }: NextBuildReview.Props) {
   const cancelReject = () => {
     review.cancelReject()
     focusStage()
+  }
+  const decision = selected ? shotDecision(selected, buildReview) : 'pending'
+  const made = useKeptUndo(
+    `${project.workspaceSlug}/${project.slug}/${build.number}`,
+    selected?.name,
+    decision,
+  )
+  const undo = made && {
+    count: made.names.length,
+    run: () => {
+      void useToastStore.getState().undo(made.id)
+      focusStage()
+    },
   }
   // Back to where it was opened from: Reviews, or the project's builds.
   const close = () =>
@@ -527,8 +551,10 @@ export function NextBuildReview({ data }: NextBuildReview.Props) {
 
   // Escape goes back one step at a time, and last to the list it was opened from.
   const onEscape = useStable(() => {
-    if (placing) placing.onCancel()
-    else if (review.rejecting) cancelReject()
+    if (placing) {
+      useShortcutStore.getState().noteEscape()
+      placing.onCancel()
+    } else if (review.rejecting) cancelReject()
     else if (held?.draft) setHeld(text.trim() === '' ? undefined : { ...held, draft: null })
     else if (area !== undefined) focusArea(undefined)
     else if (drawer && onShots) closeDrawer()
@@ -555,6 +581,17 @@ export function NextBuildReview({ data }: NextBuildReview.Props) {
   const baselineFrom = baseline
     ? `#${baseline.number}${baseline.branch ? ` on ${baseline.branch}` : ''}`
     : undefined
+  const replaced = data.replacedBy ? (
+    <a
+      className={styles.replaced}
+      {...clientLink({
+        to: ROUTE,
+        params: { ...params, number: String(data.replacedBy.number) },
+      })}
+    >
+      Replaced by #{data.replacedBy.number}
+    </a>
+  ) : null
   const tabLink = (to: 'activity' | 'comments' | undefined) => {
     const { tab: _was, ...rest } = search
     return clientLink({ to: ROUTE, params, search: to ? { ...rest, tab: to } : rest })
@@ -701,6 +738,7 @@ export function NextBuildReview({ data }: NextBuildReview.Props) {
               </span>
             ) : null}
             <span className={styles.facts}>
+              {phone ? null : replaced}
               <ReviewTarget target={data.reviewTarget} />
               {build.prNumber ? (
                 <span>PR #{build.prNumber}</span>
@@ -792,6 +830,7 @@ export function NextBuildReview({ data }: NextBuildReview.Props) {
           </span>
         ) : null}
       </PaneTabs>
+      {phone ? replaced : null}
 
       <SaveBar
         review={review}
@@ -965,7 +1004,8 @@ export function NextBuildReview({ data }: NextBuildReview.Props) {
               <Dock
                 shot={selected}
                 kind={kind}
-                decision={shotDecision(selected, buildReview)}
+                decision={decision}
+                undo={undo}
                 review={gated}
                 waiting={sight.sight === 'loading' || sight.sight === 'baseline-loading'}
                 comparable={comparable}

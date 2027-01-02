@@ -392,3 +392,9 @@
     max-height: none;
   }
 }
+
+:where(:root[data-circi-design='next']) {
+  .chip {
+    border-radius: 0;
+  }
+}

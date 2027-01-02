@@ -6,6 +6,7 @@ import { useSaveSettings } from '#features/projects/api/index.ts'
 import { HttpError } from '#lib/http.ts'
 import { toast } from '#lib/toast.ts'
 import { useDraft } from '#lib/use-draft.ts'
+import { useFocusAfterSave } from '#lib/use-focus-after-save.ts'
 
 import {
   formProblems,
@@ -48,6 +49,7 @@ export function ReviewsForm(props: ReviewsForm.Props) {
   const rotationChanged =
     rotationDirty(props.rotation, values.rotationIds, values.rotationDate) || dateUnreadable
   const dirty = settingsChanged || rotationChanged
+  const keepFocus = useFocusAfterSave(dirty)
   const disabled = !props.canManage
   const fields = failure instanceof HttpError ? failure.fields : {}
 
@@ -101,7 +103,7 @@ export function ReviewsForm(props: ReviewsForm.Props) {
   const fieldMessages = ['reviewTargetHours', 'reviewOverdueNotifyUserId', 'flakyAfterChanges']
   const shownByField = fieldMessages.some((f) => fields[f])
   return (
-    <form onSubmit={(e) => void submit(e)} noValidate className={projectStyles.form}>
+    <form {...keepFocus} onSubmit={(e) => void submit(e)} noValidate className={projectStyles.form}>
       <ReviewTargetSection
         hours={values.hours}
         notifyUserId={values.notifyUserId}

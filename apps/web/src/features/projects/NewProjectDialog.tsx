@@ -225,6 +225,7 @@ export function CreatedStep({
       )}
       <TabList
         label="CI system"
+        flush
         tabs={CI_EXAMPLES.map((e) => ({ value: e.key, label: e.label }))}
         value={ci}
         onChange={(next) => {
@@ -232,26 +233,28 @@ export function CreatedStep({
           reset()
         }}
       >
-        <div className={styles.snippetBox}>
-          <pre className={styles.snippet}>{snippet}</pre>
-          <Button
-            size="sm"
-            onClick={() => void copy(snippet)}
-            aria-label={`Copy ${example.label} example`}
-          >
-            {state === 'copied' ? 'Copied' : 'Copy'}
-          </Button>
+        <div className={styles.example}>
+          <div className={styles.snippetBox}>
+            <pre className={styles.snippet}>{snippet}</pre>
+            <Button
+              size="sm"
+              onClick={() => void copy(snippet)}
+              aria-label={`Copy ${example.label} example`}
+            >
+              {state === 'copied' ? 'Copied' : 'Copy'}
+            </Button>
+          </div>
+          {compact ? null : (
+            <>
+              <Text as="p" variant="small" tone="tertiary">
+                {example.note(context)}
+              </Text>
+              <Text as="p" variant="small" tone="tertiary">
+                {gateNote(created.linked)}
+              </Text>
+            </>
+          )}
         </div>
-        {compact ? null : (
-          <>
-            <Text as="p" variant="small" tone="tertiary">
-              {example.note(context)}
-            </Text>
-            <Text as="p" variant="small" tone="tertiary">
-              {gateNote(created.linked)}
-            </Text>
-          </>
-        )}
       </TabList>
     </div>
   )

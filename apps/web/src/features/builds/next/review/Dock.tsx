@@ -120,13 +120,15 @@ export function Dock(props: Dock.Props) {
       <div className={styles.decision}>
         {!needsDecision(shot) || !(review.canApprove || review.canReject) ? (
           decision !== 'pending' && needsDecision(shot) ? (
-            <Verdict shot={shot} decision={decision} />
+            <Verdict shot={shot} decision={decision} undo={props.undo} />
           ) : (
             <span className={styles.none}>No decision needed</span>
           )
         ) : (
           <>
-            {decision === 'pending' ? null : <Verdict shot={shot} decision={decision} />}
+            {decision === 'pending' ? null : (
+              <Verdict shot={shot} decision={decision} undo={props.undo} />
+            )}
             <span
               className={decision === 'pending' ? `${styles.joined} ${styles.both}` : styles.one}
             >
@@ -170,7 +172,7 @@ function changeText(shot: Build.DiffItem, kind: ShotKind): string {
   return badge ? `${badge} changed` : DIFF_LABEL[kind]
 }
 
-function Verdict({ shot, decision }: { shot: Build.DiffItem; decision: ReviewStatus }) {
+function Verdict({ shot, decision, undo }: Verdict.Props) {
   const by = shot.review?.reviewer?.name
   return (
     <span className={styles.verdict}>
@@ -178,8 +180,26 @@ function Verdict({ shot, decision }: { shot: Build.DiffItem; decision: ReviewSta
         {decision === 'rejected' ? 'Rejected' : 'Approved'}
       </StatusChip>
       {by ? <span className={styles.by}>by {by}</span> : null}
+      {undo ? (
+        <Button
+          variant="ghost"
+          className={styles.undo}
+          aria-label={undo.count > 1 ? undefined : 'Undo this decision'}
+          onClick={undo.run}
+        >
+          {undo.count > 1 ? `Undo all ${undo.count}` : 'Undo'}
+        </Button>
+      ) : null}
     </span>
   )
+}
+
+namespace Verdict {
+  export interface Props {
+    shot: Build.DiffItem
+    decision: ReviewStatus
+    undo: Dock.Props['undo']
+  }
 }
 
 /** Press and hold to look at the baseline, or press once to keep it there. */
@@ -246,6 +266,8 @@ export namespace Dock {
     kind: ShotKind
     /** The decision on it, or the build's as a whole. */
     decision: ReviewStatus
+    /** Takes the decision back, while the server still does; `count` is how many it was about. */
+    undo: { count: number; run: () => void } | undefined
     /** The images are still loading: Approve only says so. */
     waiting: boolean
     review: ReviewControls

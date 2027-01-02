@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react'
 
 import { DESIGN_MODE, VIEW_MODES, type ViewMode } from '#features/builds/search.ts'
 import { hasAppTabs } from '#lib/document-title.ts'
-import { useShortcutStore } from '#lib/stores/shortcut-store.ts'
+import { RUN_MS, useShortcutStore } from '#lib/stores/shortcut-store.ts'
 import { useSingleKeyStore } from '#lib/stores/single-key-store.ts'
 
 /**
@@ -695,6 +695,55 @@ export function isHandledElsewhere(
 /** How long after a chord's first key (`g`) its second one still counts. */
 const CHORD_MS = 1000
 
+/** How long typing waits for the command menu's field. */
+const AHEAD_MS = 1500
+
+/** In typing, the next key comes sooner than this. */
+const KEY_GAP_MS = 300
+
+/**
+ * Whether plain keys do nothing just now: while something holds them (`setHeld`), and if a letter
+ * was typed meanwhile, for a second after it, so the rest of a sentence decides nothing. No key
+ * makes that second longer. When it was Escape that let them go, it ends sooner, with the first key
+ * that doesn't follow the one before as in typing; and another Escape ends it at once.
+ */
+export function keysHeld(event: Pick<KeyboardEvent, 'key' | 'timeStamp' | 'target'>): boolean {
+  const { held, releasedAt, escaped, typedAt, noteTyped, endPause } = useShortcutStore.getState()
+  const at = event.timeStamp
+  if (held.size > 0) {
+    // Space on a button presses it.
+    const presses =
+      event.key === ' ' && event.target instanceof Element && event.target.closest('button')
+    if (event.key.length === 1 && !presses) noteTyped(at)
+    return true
+  }
+  const inPause = at - releasedAt <= RUN_MS
+  if (!inPause) return false
+  if (escaped && at - typedAt > KEY_GAP_MS) {
+    endPause()
+    return false
+  }
+  // Not the Escape that let the keys go, which may get here after it did.
+  if (event.key === 'Escape' && at > releasedAt) endPause()
+  else noteTyped(at)
+  return true
+}
+
+/** Keeps what is typed between ⌘K and the focus in the menu's field, for that field. */
+function typesAhead(event: KeyboardEvent, now: number): boolean {
+  const { ahead, setAhead } = useShortcutStore.getState()
+  if (!ahead) return false
+  const where = event.target instanceof Element ? event.target : document.activeElement
+  if (now - ahead.at > AHEAD_MS || event.key === 'Escape' || (where && isEditable(where))) {
+    setAhead(undefined)
+    return false
+  }
+  if (event.key.length === 1) setAhead({ text: ahead.text + event.key, at: now })
+  else if (event.key === 'Backspace') setAhead({ text: ahead.text.slice(0, -1), at: now })
+  event.preventDefault()
+  return true
+}
+
 function run(shortcut: Shortcut, event: KeyboardEvent): boolean {
   const type = shortcut.action.type
   for (const entry of useShortcutStore.getState().bindings.toReversed()) {
@@ -712,6 +761,12 @@ function run(shortcut: Shortcut, event: KeyboardEvent): boolean {
     // to another shortcut of the same key (⌘↵ on the build page sends the comment).
     if (handler(shortcut.action, event) === false) return false
     event.preventDefault()
+    if (type === 'command' && activeDesign() === 'next') {
+      // Pressed in a field (also the menu's own, when it is open) there is nothing to wait for.
+      const where = event.target instanceof Element ? event.target : document.activeElement
+      if (!where || !isEditable(where))
+        useShortcutStore.getState().setAhead({ text: '', at: Date.now() })
+    }
     return true
   }
   return false
@@ -729,6 +784,7 @@ export function handleKeydown(event: KeyboardEvent, now = Date.now()): void {
   } else if (!token.startsWith('mod+')) {
     // WCAG 2.1.4: the person may turn every single-key shortcut off.
     if (!useSingleKeyStore.getState().enabled) return
+    if (!event.isComposing && typesAhead(event, now)) return
     // A shortcut with ⌘/Ctrl is meant to work anywhere; the rest leave typing and dialogs alone.
     if (
       isHandledElsewhere(event.target, event, token === '[' || token === ']') ||
@@ -736,7 +792,7 @@ export function handleKeydown(event: KeyboardEvent, now = Date.now()): void {
     )
       return
     // An open comment or reply box with unsent text keeps every plain key, wherever focus is.
-    if (useShortcutStore.getState().drafting.size > 0) return
+    if (useShortcutStore.getState().drafting.size > 0 || keysHeld(event)) return
   }
   const { pending, setPending } = useShortcutStore.getState()
   const chord = pending && now - pending.at <= CHORD_MS ? `${pending.prefix} ${token}` : undefined

@@ -8,6 +8,7 @@ import {
   imageServable,
   type KeptImage,
   isKeepable,
+  isPageForAsset,
   MAX_ASSETS,
   mayKeep,
   META_CACHE,
@@ -95,6 +96,8 @@ self.addEventListener('activate', (event) => {
 /** Stores a copy of a kept-worthy answer (no eviction: see `evictOldAssets`). */
 async function store(request: Request | string, response: Response): Promise<void> {
   if (!isKeepable(response)) return
+  const url = typeof request === 'string' ? request : request.url
+  if (isPageForAsset(new URL(url, self.location.origin).pathname, response)) return
   const cache = await caches.open(SHELL_CACHE)
   await cache.put(request, response.clone())
 }

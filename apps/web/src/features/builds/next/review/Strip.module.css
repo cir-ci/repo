@@ -170,6 +170,20 @@ button.group:hover {
   white-space: nowrap;
 }
 
+.short {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.short .name {
+  white-space: pre;
+}
+
+.tail {
+  flex: none;
+}
+
 .threads,
 .badge {
   display: inline-flex;

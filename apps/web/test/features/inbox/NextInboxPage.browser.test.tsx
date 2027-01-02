@@ -2,6 +2,7 @@ import type { Build, Inbox } from '@circi/api'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
+import { spanText } from '#features/reviews/review-facts.ts'
 import { deferred, type FakeRequest, json } from '#test/support/fetch.ts'
 import {
   drawerOf,
@@ -49,6 +50,28 @@ describe('the notification in the pane', () => {
       .toBeVisible()
     await expect.element(paneButton('Approve')).toBeVisible()
     expectOnePrimaryPerArea()
+  })
+
+  it("doesn't say there is nothing while the rail counts unread ones in Everything", async () => {
+    routes['GET /api/inbox'] = (call: FakeRequest) => {
+      const all = inboxAnswer(call)
+      return call.search.includes('everything') ? all : { ...all, items: [], unread: 2 }
+    }
+    const { search } = await open('/inbox')
+    await expect.element(pane().getByText('2 unread in Everything.')).toBeVisible()
+    await paneButton('Show everything').click()
+    await expect.poll(search).toMatchObject({ tab: 'everything' })
+    await expect.poll(shownId).toBeTruthy()
+  })
+
+  it('counts the days until it is due as Reviews does', async () => {
+    const dueAt = new Date(Date.now() + 47.5 * HOUR).toISOString()
+    routes['GET /api/inbox'] = (call: FakeRequest) => ({
+      ...inboxAnswer(call),
+      items: [inboxItem('n1', HOUR, { request: { dueAt, overdueByMs: 0 } })],
+    })
+    await open()
+    await expect.element(pane().getByText(`Due in ${spanText(47 * HOUR)}`)).toBeVisible()
   })
 
   it('goes to the next with J and back with K, and the drawer follows', async () => {

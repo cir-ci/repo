@@ -18,6 +18,7 @@ import { useDocumentTitle } from '#lib/document-title.ts'
 import { numberOf, textOf } from '#lib/number-field.ts'
 import { toast } from '#lib/toast.ts'
 import { useDraft } from '#lib/use-draft.ts'
+import { useFocusAfterSave } from '#lib/use-focus-after-save.ts'
 
 import {
   dayCount,
@@ -145,6 +146,7 @@ function RetentionSection({ workspace, saved, canManage }: RetentionSection.Prop
   const [showProblem, setShowProblem] = useState(false)
   const problem = showProblem ? retentionProblem(text) : null
   const dirty = retentionDirty(saved, text)
+  const keepFocus = useFocusAfterSave(dirty)
 
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -163,7 +165,13 @@ function RetentionSection({ workspace, saved, canManage }: RetentionSection.Prop
   }
 
   return (
-    <form onSubmit={submit} noValidate aria-labelledby="retention" className={styles.form}>
+    <form
+      {...keepFocus}
+      onSubmit={submit}
+      noValidate
+      aria-labelledby="retention"
+      className={styles.form}
+    >
       <SettingsSection
         title={<span id="retention">Retention</span>}
         description="Builds and hosted site versions expire after their project's retention. Each project can set its own in its settings."

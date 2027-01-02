@@ -27,8 +27,9 @@ export function withUndo(
     : inboxPath('undo', undo.id)
   return {
     message,
-    undo: async () => {
-      await post(path, {})
+    undo: async (only) => {
+      const input: Undo.Input = only ? { only } : {}
+      await post(path, input)
       await refresh()
     },
     ...(undoFailed ? { undoFailed } : {}),

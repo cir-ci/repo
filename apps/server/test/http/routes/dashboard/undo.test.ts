@@ -44,6 +44,14 @@ describe('POST …/undo/:id', () => {
     expect(await reviewStatus()).toBe('approved')
   })
 
+  it('takes back only the screenshots named in `only`', async () => {
+    const { undo } = (await review('rejected')).json()
+    const send = (only: unknown) => client.send('POST', `${project}/undo/${undo.id}`, { only })
+    expect((await send([])).statusCode).toBe(400)
+    expect((await send(['not one of them'])).statusCode).toBe(409)
+    expect(await reviewStatus()).toBe('rejected')
+  })
+
   it('keeps outsiders and other scopes out', async () => {
     const outsider = await fx.addMember('outsider')
     const { undo } = (await review('rejected')).json()

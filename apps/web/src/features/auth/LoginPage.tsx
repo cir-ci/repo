@@ -82,7 +82,9 @@ export function LoginPage() {
         </>
       )}
       <p className={styles.note}>
-        Got an invitation? Open the link in the email to join your workspace.
+        {invitedEmail
+          ? "Sign in with this email to join the workspace you're invited to."
+          : 'Got an invitation? Open the link in the email to join your workspace.'}
       </p>
     </AuthPage>
   )

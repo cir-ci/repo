@@ -1,4 +1,5 @@
 import type { Build, Flaky, Review, ReviewState } from '@circi/api'
+import { useDesign } from '@circi/ui'
 import { queryOptions } from '@tanstack/react-query'
 
 import { withSnapshotDecisions } from '#features/builds/api/optimistic.ts'
@@ -9,7 +10,7 @@ import { reviewChanged } from '#lib/live-keys.ts'
 import { livePoll } from '#lib/live.ts'
 import { patchOf } from '#lib/optimistic.ts'
 import { keys } from '#lib/query-keys.ts'
-import { useChange } from '#lib/use-change.ts'
+import { type Change, useChange } from '#lib/use-change.ts'
 
 import { decidedMessage, leftOutNote, nothingDecided, savedNames } from './seen.ts'
 
@@ -59,11 +60,15 @@ export interface SnapshotDecision {
   reason?: string
   /** What the toast says once it is saved ("Approved home"). */
   message: string
+  /** The message also says what was left out. */
+  leftOut?: boolean
   /** Called once the person took it back. */
   undone?: () => void
   /** Called with the names the server left as they were, if any. */
   onLeftOut?: (names: string[]) => void
 }
+
+const NOTHING = 'Nothing to change'
 
 /** The queue of one project's decisions: they reach the server in the order they were made. */
 export const decisionQueue = (workspace: string, project: string) =>
@@ -92,7 +97,8 @@ export function useReviewSnapshots(
   /** Who decides, shown on the screenshots until the server answers. */
   me: { id: string; name: string } | null = null,
 ) {
-  return useChange({
+  const next = useDesign() === 'next'
+  const change: Change<SnapshotDecision, Review.Decided> = {
     what: 'review the screenshots',
     send: ({ snapshotNames, seen, decision, reason }: SnapshotDecision) => {
       const input: Build.SnapshotReviewInput = {
@@ -126,7 +132,7 @@ export function useReviewSnapshots(
         message:
           answer.undo || keptNote(answer) || leftOut.length > 0
             ? `${message}${keptNote(answer)}`
-            : 'Nothing to change',
+            : NOTHING,
         undo: answer.undo,
         scope: { workspace, project },
         undoFailed: `Couldn't undo: ${decidedMessage(decision, saved).toLowerCase()}`,
@@ -134,5 +140,25 @@ export function useReviewSnapshots(
       }
     },
     queue: () => decisionQueue(workspace, project),
-  })
+  }
+  return useChange(next ? withOneToast(change, `${workspace}/${project}/${number}`) : change)
 }
+
+/** The decisions' toasts in the next design: one at a time (see `ToastInput.decision`). */
+const withOneToast = (
+  change: Change<SnapshotDecision, Review.Decided>,
+  build: string,
+): Change<SnapshotDecision, Review.Decided> => ({
+  ...change,
+  said: (answer, vars) => {
+    const said = change.said?.(answer, vars)
+    if (!said) return null
+    const { snapshotNames, decision, message, leftOut = false } = vars
+    // Undo is offered on what was decided, not on what the server left as it was.
+    const names = savedNames(snapshotNames, answer)
+    // What the answer adds to the message (what was left out, a build that stays as it is) is
+    // there to be read.
+    const added = said.message !== message && said.message !== NOTHING
+    return { ...said, decision: { build, names, decision, stays: leftOut || added } }
+  },
+})

@@ -17,17 +17,20 @@ import { unreadableReason } from '#features/builds/review-model.ts'
 import type { ImageMode } from '#features/builds/search.ts'
 import { type Annotations, RegionLayer, useRegionGesture } from '#features/regions/RegionLayer.tsx'
 import { COMPARE_CONTROL_ATTRIBUTE } from '#lib/shortcuts.ts'
+import { useStable } from '#lib/use-stable.ts'
 
 import { type Area, seamBands } from '../seam.ts'
 import { type Placing, PlacerBox } from './Placer.tsx'
 import {
   areaCenter,
+  type Box,
   type FileState,
   imageSize,
   inBand,
   type Panes,
   type Size,
   piecesOf,
+  samePlace,
   viewOn,
 } from './stage-model.ts'
 import { scrollStage, viewOf } from './use-looked.ts'
@@ -47,6 +50,14 @@ export function Stage(props: Stage.Props) {
   const areas = shot.changedAreas ?? NO_AREAS
   const focused = area === undefined ? undefined : areas[area]
 
+  /** What showed of which screenshot, for the next way of comparing it. */
+  const place = useRef<{ name: string; canvas: Size; view: Box } | undefined>(undefined)
+  const notePlace = () => {
+    const view = viewOf(stageRef.current, scale)
+    if (view) place.current = { name: shot.name, canvas, view }
+  }
+  const onPlace = useStable(notePlace)
+
   // Zoomed in, the images scroll together, and the area in focus comes to the middle.
   useEffect(() => {
     const stage = stageRef.current
@@ -54,7 +65,9 @@ export function Stage(props: Stage.Props) {
     let copying = false
     const onScroll = (event: Event) => {
       const from = event.target
-      if (copying || !(from instanceof HTMLElement) || !from.matches('[data-viewport]')) return
+      if (!(from instanceof HTMLElement) || !from.matches('[data-viewport]')) return
+      onPlace()
+      if (copying) return
       copying = true
       for (const other of viewports(stage)) {
         if (other !== from) other.scrollTo(from.scrollLeft, from.scrollTop)
@@ -65,23 +78,41 @@ export function Stage(props: Stage.Props) {
     }
     stage.addEventListener('scroll', onScroll, true)
     return () => stage.removeEventListener('scroll', onScroll, true)
-  }, [stageRef])
+  }, [stageRef, onPlace])
   /** What the stage was last scrolled for. */
-  const drawn = useRef({ name: shot.name, scale })
-  // It opens where its first change is on screen, at the top if it is there.
+  const drawn = useRef({ name: shot.name, scale, zoomed })
+  // It opens where its first change is on screen, at the top if it is there. Compared another way,
+  // it stays where the person was.
   useLayoutEffect(() => {
     const stage = stageRef.current
+    const was = place.current
+    const stays =
+      was?.name === shot.name &&
+      was.canvas.width === canvas.width &&
+      was.canvas.height === canvas.height
     scrollStage(stage, TOP, scale)
     const view = viewOf(stage, scale)
-    const to = view && viewOn(piecesOf(shot, canvas), view, TOP)
+    const to =
+      view &&
+      (stays ? samePlace(was.view, view, canvas) : viewOn(piecesOf(shot, canvas), view, TOP))
     if (to) scrollStage(stage, to, scale)
-    drawn.current = { name: shot.name, scale }
+    drawn.current = { name: shot.name, scale, zoomed }
+    notePlace()
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- as it opens, not as it is zoomed
   }, [stageRef, shot.name, mode, panes, pane !== undefined, canvas.width, canvas.height])
   useLayoutEffect(() => {
     const was = drawn.current
-    drawn.current = { name: shot.name, scale }
+    drawn.current = { name: shot.name, scale, zoomed }
     const center = focused ? areaCenter(focused, canvas) : undefined
+    const view = viewOf(stageRef.current, scale)
+    // Another way of comparing leaves it another size: nobody zoomed, so the place stays.
+    const before = place.current
+    if (!center && !zoomed && !was.zoomed && before?.name === shot.name && view) {
+      if (was.scale !== scale)
+        scrollStage(stageRef.current, samePlace(before.view, view, canvas), scale)
+      notePlace()
+      return
+    }
     for (const el of viewports(stageRef.current)) {
       const [x, y] = [el.clientWidth / 2, el.clientHeight / 2]
       if (center) el.scrollTo(center.x * scale - x, center.y * scale - y)
@@ -91,6 +122,7 @@ export function Stage(props: Stage.Props) {
         el.scrollTo((el.scrollLeft + x) * by - x, (el.scrollTop + y) * by - y)
       }
     }
+    notePlace()
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- once for each area, and when zooming
   }, [stageRef, focused, scale, shot.name])
 

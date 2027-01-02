@@ -168,6 +168,19 @@ export function isKeepable(response: ResponseLike): boolean {
   return response.status === 200 && response.type === 'basic' && response.redirected !== true
 }
 
+/**
+ * Whether an answer is a page where a built file was asked for. A server that doesn't have the file
+ * (an instance still on the version before, while an update rolls out) may answer with the app's
+ * page and a 200. Kept under a script's name, which is kept for good, it would leave the browser on
+ * the start screen after every reload.
+ */
+export function isPageForAsset(path: string, response: { headers: Headers }): boolean {
+  return (
+    path.startsWith('/assets/') &&
+    (response.headers.get('content-type') ?? '').toLowerCase().startsWith('text/html')
+  )
+}
+
 /** What `respondFromCache` needs of the worker: the cache, the network and the worker's lifetime. */
 export interface CacheServing {
   /** The kept copy of the request, if any. A cache that can't be read is a miss. */
@@ -192,7 +205,10 @@ export async function respondFromCache(
   request: Request,
   serving: CacheServing,
 ): Promise<Response> {
-  const kept = await serving.match(request).catch(() => undefined)
+  const path = new URL(request.url).pathname
+  const found = await serving.match(request).catch(() => undefined)
+  // An older worker may have kept one: a miss, so the file itself replaces it.
+  const kept = found && isPageForAsset(path, found) ? undefined : found
   if (strategy === 'asset' && kept) return kept
   const fresh = serving.fetch(request).then((response) => {
     serving.waitUntil(serving.keep(request, response.clone()).catch(() => undefined))

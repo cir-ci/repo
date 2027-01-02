@@ -15,6 +15,7 @@ export const capabilities = (over: object = {}) => ({
   instanceAdmin: true,
   setupPending: false,
   lastWorkspace: 'acme',
+  belongsToWorkspace: true,
   manageableWorkspaces: workspaces,
   refusingWorkspaces: [],
   mailConfigured: true,

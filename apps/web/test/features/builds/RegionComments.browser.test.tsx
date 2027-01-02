@@ -425,6 +425,21 @@ describe('@mentions in the region popover', () => {
     expect(api.commentPosts[0]?.body).toBe('Check this @member')
   })
 
+  it('puts the caret after the pick with the text, not a frame later', async () => {
+    const { box } = await openWithMembers()
+    await userEvent.keyboard('@ma, please')
+    const field = box.element()
+    if (!(field instanceof HTMLTextAreaElement)) throw new Error('no text area')
+    await userEvent.keyboard('{ArrowLeft>8/}')
+    await expect.element(page.getByRole('option', { name: /Max Member/ })).toBeVisible()
+    // Someone who types on is faster than the next frame.
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(0)
+    await userEvent.keyboard('{Enter}')
+    await expect.poll(() => field.value).toMatch(/^@member /)
+    expect(field.selectionStart).toBe('@member '.length)
+    frame.mockRestore()
+  })
+
   it('Esc closes the picker first; the next Esc cancels the popover', async () => {
     await openWithMembers()
     await userEvent.keyboard('@ma')

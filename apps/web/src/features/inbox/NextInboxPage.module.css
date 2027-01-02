@@ -44,6 +44,10 @@
   font-weight: 400;
 }
 
+.mention {
+  font-weight: 600;
+}
+
 .late {
   color: var(--circi-state-review-text);
 }

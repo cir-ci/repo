@@ -262,7 +262,11 @@ const Card = memo(function Card(props: Card.Props) {
         {wide ? null : picture}
         <span className={styles.line}>
           <StatusIcon status={screenshotStatus(kind, decision)} size={12} decorative />
-          <span className={styles.name}>{wide ? shot.name : lastPart(shot.name)}</span>
+          {wide ? (
+            <span className={styles.name}>{shot.name}</span>
+          ) : (
+            <ShortName name={lastPart(shot.name)} tail={phone ? 3 : TAIL} />
+          )}
         </span>
         {wide && threads > 0 ? (
           <span className={styles.threads}>
@@ -277,6 +281,23 @@ const Card = memo(function Card(props: Card.Props) {
   )
 })
 
+/** Letters at the end of a short name that always show. */
+const TAIL = 8
+
+/**
+ * The end of a name in the little room under a footprint. What doesn't fit goes from its middle:
+ * "button-01-light" and "button-01-dark" differ at the end, which "button-0…" would cut.
+ */
+function ShortName({ name, tail }: { name: string; tail: number }) {
+  const at = name.length > TAIL + 3 ? name.length - tail : name.length
+  return (
+    <span className={styles.short}>
+      <span className={styles.name}>{name.slice(0, at)}</span>
+      {at < name.length ? <span className={styles.tail}>{name.slice(at)}</span> : null}
+    </span>
+  )
+}
+
 const lastPart = (name: string) => name.split('/').at(-1)?.trim() || name
 
 /** Where a screenshot changed; a small picture of it where nothing says that. */
@@ -288,6 +309,8 @@ function Mark({ shot, small }: { shot: Build.DiffItem; small: boolean }) {
     )
   const image = shot.head ?? shot.base
   if (!image || small) return null
+  // Nothing can draw a file that isn't an image: an empty frame, not the browser's broken picture.
+  if (status === 'failed') return <span className={styles.thumbnail} />
   return (
     <img
       src={fileUrl(image.thumbnail ?? image.sha256)}

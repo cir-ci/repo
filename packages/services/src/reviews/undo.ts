@@ -42,11 +42,16 @@ export interface BuildReviewUndo {
 
 const STALE = "Someone changed this review since, so it can't be undone"
 
-export async function undoBuildReview(tx: Database, data: BuildReviewUndo): Promise<void> {
+/** `only`: some of its screenshots, when the person decided the others again since. */
+export async function undoBuildReview(
+  tx: Database,
+  data: BuildReviewUndo,
+  only?: string[],
+): Promise<void> {
   const addedFlaky: string[] = []
   const { stale, build, changed, withdrawn, restored } = await restoreSnapshotReviews(
     tx,
-    data,
+    { ...data, only },
     addedFlaky,
   )
   if (stale) throw new ConflictError(STALE)
