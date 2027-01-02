@@ -1,5 +1,11 @@
 # @circi/vitest-config
 
+## 0.0.3
+
+### Patch Changes
+
+- [#65](https://github.com/cir-ci/repo/pull/65) [`17ebde3`](https://github.com/cir-ci/repo/commit/17ebde32dcdd751b400f4f89bbf3b5e6c768b202) Thanks [@michaelhazan](https://github.com/michaelhazan)! - Visual tests of the dashboard's main pages (`pnpm test:visual:pages`), in light and dark, on a desktop and a phone.
+
 ## 0.0.2
 
 ### Patch Changes

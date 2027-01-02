@@ -1,5 +1,13 @@
 # @circi/e2e
 
+## 0.0.4
+
+### Patch Changes
+
+- [#72](https://github.com/cir-ci/repo/pull/72) [`41949bd`](https://github.com/cir-ci/repo/commit/41949bd5afdf0add871c0839187a1174c8085e74) Thanks [@michaelhazan](https://github.com/michaelhazan)! - The end-to-end suite now also covers the new design, for its most important path: a reviewer opens a review from Inbox and approves it, and the person who asked sees it without a reload.
+
+- [#72](https://github.com/cir-ci/repo/pull/72) [`41949bd`](https://github.com/cir-ci/repo/commit/41949bd5afdf0add871c0839187a1174c8085e74) Thanks [@michaelhazan](https://github.com/michaelhazan)! - Tidied the code behind the kept keyboard focus, mentions and the new design's end-to-end test. Nothing changes for you.
+
 ## 0.0.3
 
 ### Patch Changes

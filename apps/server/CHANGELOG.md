@@ -1,5 +1,37 @@
 # @circi/server
 
+## 0.4.0
+
+### Minor Changes
+
+- [#65](https://github.com/cir-ci/repo/pull/65) [`17ebde3`](https://github.com/cir-ci/repo/commit/17ebde32dcdd751b400f4f89bbf3b5e6c768b202) Thanks [@michaelhazan](https://github.com/michaelhazan)! - Comparing a screenshot now also stores where it changed: a small grid and the boxes around the changed areas. It adds about 2% to the time of a comparison and under 1 KB per changed screenshot. Builds made before this have none.
+
+- [#65](https://github.com/cir-ci/repo/pull/65) [`17ebde3`](https://github.com/cir-ci/repo/commit/17ebde32dcdd751b400f4f89bbf3b5e6c768b202) Thanks [@michaelhazan](https://github.com/michaelhazan)! - Builds have a title: their pull request's, or else the first line of the commit's message. It comes from CI and from the git host's webhooks, and follows when the pull request is renamed. Searching and filtering builds finds it too. Builds made before this have none.
+  
+  The database gets an index to find a pull request's builds. Creating it takes well under a second for 100,000 builds; builds can't be added or changed in that moment.
+
+- [#65](https://github.com/cir-ci/repo/pull/65) [`17ebde3`](https://github.com/cir-ci/repo/commit/17ebde32dcdd751b400f4f89bbf3b5e6c768b202) Thanks [@michaelhazan](https://github.com/michaelhazan)! - The dashboard API can count what its lists hold: the builds of a list by status, author, branch or project, the builds of each saved view (up to 100), and, in the sidebar, the builds of each project that wait for a decision. Every group comes with the filter that lists its builds, for which the lists have two new filters, `state` and `without`. Only projects you may see are counted.
+
+- [#65](https://github.com/cir-ci/repo/pull/65) [`17ebde3`](https://github.com/cir-ci/repo/commit/17ebde32dcdd751b400f4f89bbf3b5e6c768b202) Thanks [@michaelhazan](https://github.com/michaelhazan)! - The dashboard API can list the triage queues of a whole workspace in one paged list, with counts by kind and project. Projects you don't belong to are in neither the list nor the counts.
+
+### Patch Changes
+
+- [#72](https://github.com/cir-ci/repo/pull/72) [`41949bd`](https://github.com/cir-ci/repo/commit/41949bd5afdf0add871c0839187a1174c8085e74) Thanks [@michaelhazan](https://github.com/michaelhazan)! - Someone who joined a workspace but is in none of its projects is told to ask for a project, not for a workspace.
+
+- [#70](https://github.com/cir-ci/repo/pull/70) [`4ab2a52`](https://github.com/cir-ci/repo/commit/4ab2a52bfe72341e84bbe26094a4d2599c09bce2) Thanks [@michaelhazan](https://github.com/michaelhazan)! - Dashboard, next design only: the review of a build. The screenshots fill the page, beside a strip of footprints: side by side, diff or slider, Space held down shows the baseline in place, and the changed areas are one key apart. Approve, reject, undo and retry stay with the screenshot they were made for, and Approve all asks first about the ones you haven't seen.
+
+- [#70](https://github.com/cir-ci/repo/pull/70) [`4ab2a52`](https://github.com/cir-ci/repo/commit/4ab2a52bfe72341e84bbe26094a4d2599c09bce2) Thanks [@michaelhazan](https://github.com/michaelhazan)! - Dashboard, next design only: the list of builds. Groups with the server's counts, footprints, filters as tokens, display options, a peek beside the list, and a list that stays smooth however long it is. Baselines and Sites are one press away.
+
+- [#70](https://github.com/cir-ci/repo/pull/70) [`4ab2a52`](https://github.com/cir-ci/repo/commit/4ab2a52bfe72341e84bbe26094a4d2599c09bce2) Thanks [@michaelhazan](https://github.com/michaelhazan)! - Dashboard, next design only: a screenshot can be approved only while it is in sight. Approve waits for the image, a lost image can be loaded again or approved after a question that names it, and Approve all asks about every screenshot that was never seen. Trying a decision again first looks at the build: it doesn't overwrite what somebody decided since. Full-page screenshots open at a width you can read. The builds list is as you left it after Back, and a live update only asks for the part in view. A long or enlarged screenshot opens at its first change, and is approved only once a change was on screen; Approve all asks until every change was. A press of A or R just after the screenshot changed is dropped. A build without changes that waits for a person has Approve build.
+
+- [#72](https://github.com/cir-ci/repo/pull/72) [`41949bd`](https://github.com/cir-ci/repo/commit/41949bd5afdf0add871c0839187a1174c8085e74) Thanks [@michaelhazan](https://github.com/michaelhazan)! - New design: on a build, only the newest decision shows a message, and on a wide window it covers nothing of the page. For half a minute, an earlier decision can be taken back on its screenshot, with Undo beside "Approved" or "Rejected". After Approve all, that also works for the rest once you decided one of them again, and an Undo that failed because the connection did can be tried again. Messages about something that failed or was left out stay.
+
+- [#72](https://github.com/cir-ci/repo/pull/72) [`41949bd`](https://github.com/cir-ci/repo/commit/41949bd5afdf0add871c0839187a1174c8085e74) Thanks [@michaelhazan](https://github.com/michaelhazan)! - New design: a build that a newer one on its branch replaced says so, with a link to the newer one: a finished build of the same name and the same pull request. It can still be decided.
+
+- [#71](https://github.com/cir-ci/repo/pull/71) [`340e6c8`](https://github.com/cir-ci/repo/commit/340e6c828932381d398316c27e7886174a7361ee) Thanks [@michaelhazan](https://github.com/michaelhazan)! - A decision can say what the reviewer saw: which comparison of each screenshot, and the decision it had. Screenshots that were compared again or decided by someone else in the meantime are then left as they are, and the answer lists them with the reason. The same goes for approving a build without changes. Requests that don't say it work as before. Undo no longer reopens review requests of a build that someone else has since decided.
+
+- [#72](https://github.com/cir-ci/repo/pull/72) [`41949bd`](https://github.com/cir-ci/repo/commit/41949bd5afdf0add871c0839187a1174c8085e74) Thanks [@michaelhazan](https://github.com/michaelhazan)! - After an update with several servers, a browser could stay on the start screen after every reload. The server now answers a file it doesn't have with a 404 instead of the page, and a browser that kept such an answer repairs itself.
+
 ## 0.3.0
 
 ### Minor Changes

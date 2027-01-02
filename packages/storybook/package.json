@@ -1,6 +1,6 @@
 {
   "name": "@circi/storybook",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Screenshot every Storybook story with Playwright and upload them to CirCI",
   "keywords": [
     "playwright",

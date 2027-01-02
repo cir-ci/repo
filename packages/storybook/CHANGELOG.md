@@ -1,5 +1,15 @@
 # @circi/storybook
 
+## 0.3.0
+
+### Minor Changes
+
+- [#65](https://github.com/cir-ci/repo/pull/65) [`17ebde3`](https://github.com/cir-ci/repo/commit/17ebde32dcdd751b400f4f89bbf3b5e6c768b202) Thanks [@michaelhazan](https://github.com/michaelhazan)! - Uploads send the pull request's title, where the CI knows it (GitHub, Gitea, GitLab and Jenkins), and the first line of the commit's message, so builds are easy to tell apart in the dashboard. Older servers ignore them.
+
+### Patch Changes
+
+- [#67](https://github.com/cir-ci/repo/pull/67) [`abbb628`](https://github.com/cir-ci/repo/commit/abbb6281f7a7c1f3b881e52529396feffa916e15) Thanks [@michaelhazan](https://github.com/michaelhazan)! - The documented command is now `npx @circi/storybook upload`, the package's own name, so npx can't fetch a different package when the plugin isn't installed. `circi-storybook` still works.
+
 ## 0.2.0
 
 ### Minor Changes
