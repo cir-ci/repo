@@ -133,6 +133,7 @@ describe('approving one', () => {
   it('leaves the pointer on the rail, which the next test must not notice', async () => {
     await open([changed('a')])
     await page.getByRole('button', { name: 'Search', exact: true }).hover()
+    await expect.element(page.getByLabelText('Search drawer')).toBeVisible()
   })
 
   it('waits for the image, by key, button and menu, and keeps no key press', async () => {
