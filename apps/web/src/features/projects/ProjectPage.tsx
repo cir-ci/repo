@@ -1,7 +1,7 @@
-import { flakyReasonText } from '@circi/core'
-import { Banner, Button, Link, Avatar, Text, Tooltip } from '@circi/ui'
+import { Avatar, Button, Text, useDesign } from '@circi/ui'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { lazy } from 'react'
 
 import {
   type BuildFilters,
@@ -12,16 +12,27 @@ import {
 import { BuildsBrowser } from '#features/builds/list/BuildsBrowser.tsx'
 import { BuildsFind } from '#features/builds/list/BuildsFind.tsx'
 import { GitAttentionBanner } from '#features/builds/list/GitAttentionBanner.tsx'
-import { flakyQuery, projectQuery } from '#features/projects/api/index.ts'
+import { projectQuery } from '#features/projects/api/index.ts'
 import { useSidebarModel } from '#features/sidebar/api.ts'
 import { useDocumentTitle } from '#lib/document-title.ts'
 import { crumbsFor, PageHeading } from '#lib/PageHeading.tsx'
 import { useDisplayStore } from '#lib/stores/display-store.ts'
 import { useClientLink } from '#lib/use-client-link.ts'
 
+import { FlakyBanner } from './FlakyBanner.tsx'
+
 import styles from './ProjectPage.module.css'
 
+const NextProjectPage = lazy(() =>
+  import('./NextProjectPage.tsx').then((m) => ({ default: m.NextProjectPage })),
+)
+
+/** A project's builds, in the design in force. */
 export function ProjectPage() {
+  return useDesign() === 'next' ? <NextProjectPage /> : <TodayProjectPage />
+}
+
+function TodayProjectPage() {
   const { workspace, project } = useParams({ from: '/$workspace/$project' })
   const search = parseBuildsSearch(useSearch({ from: '/$workspace/$project' }))
   const { before, ...filters } = search
@@ -38,7 +49,6 @@ export function ProjectPage() {
         ? previous
         : undefined,
   })
-  const { data: flaky } = useQuery(flakyQuery(workspace, project))
   const { data: sidebar } = useSidebarModel(workspace)
   // Pinning and the project's settings are in its right-click menu (and the sidebar's), not here.
   const sidebarProject = sidebar?.projects.find((p) => p.slug === project)
@@ -101,36 +111,11 @@ export function ProjectPage() {
           </div>
         ) : null}
         <GitAttentionBanner attention={data?.gitAttention} />
-        {flaky && flaky.flaky.length > 0 ? (
-          // One line (a phone's screen is short): the count and a way to Triage, which lists each
-          // screenshot with its reason and where to ignore the part that changes.
-          <Banner
-            tone="flaky"
-            action={
-              <Link
-                className={styles.openTriage}
-                {...clientLink({
-                  to: '/$workspace/$project/triage',
-                  params: { workspace, project },
-                })}
-              >
-                Open Triage <span aria-hidden="true">↗</span>
-              </Link>
-            }
-          >
-            <Tooltip
-              content={`These change with no code change on ${data?.project.defaultBranch ?? 'the default branch'}: ${flaky.flaky
-                .map((f) => `${f.name} (${flakyReasonText(f.reason, { inline: true })})`)
-                .join(
-                  ', ',
-                )}. They are probably not stable (a clock, an animation, random content).`}
-            >
-              <strong>
-                {flaky.flaky.length} flaky {flaky.flaky.length === 1 ? 'screenshot' : 'screenshots'}
-              </strong>
-            </Tooltip>
-          </Banner>
-        ) : null}
+        <FlakyBanner
+          workspace={workspace}
+          project={project}
+          defaultBranch={data?.project.defaultBranch}
+        />
         <BuildsBrowser
           workspace={workspace}
           project={project}

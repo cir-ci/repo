@@ -85,3 +85,41 @@
     transition: none;
   }
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .text {
+    gap: 2px;
+  }
+
+  .description {
+    max-width: 62ch;
+    color: var(--circi-text-secondary);
+    font-weight: 400;
+  }
+
+  :global([data-form]) .row {
+    gap: var(--circi-space-5);
+    font-weight: 600;
+  }
+
+  .track {
+    border: 1px solid var(--circi-line-strong);
+    border-radius: 0;
+    background: var(--circi-surface-panel);
+  }
+
+  .track[data-checked] {
+    border-color: var(--circi-accent-main);
+  }
+
+  .thumb {
+    border-radius: 0;
+    width: 12px;
+    height: 12px;
+  }
+
+  .thumb[data-checked] {
+    left: 16px;
+  }
+}

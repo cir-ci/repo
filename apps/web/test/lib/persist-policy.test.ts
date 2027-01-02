@@ -36,6 +36,7 @@ describe('which queries are stored', () => {
     expect(isPersistable(keys.build('acme', 'web', 3))).toBe(true)
     expect(isPersistable(keys.workspaceTriage('acme', 'open'))).toBe(true)
     expect(isPersistable(keys.viewCounts('acme'))).toBe(true)
+    expect(isPersistable(keys.buildCounts('acme', 'web', 'status'))).toBe(true)
     expect(isPersistable(keys.project('acme', 'web'))).toBe(true)
     for (const key of [
       keys.token('acme', 'web'),

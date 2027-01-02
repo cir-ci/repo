@@ -17,6 +17,8 @@ export interface BuildSearch {
   mode?: ViewMode
   /** `comments` opens the sidebar on its Comments tab (a link to a discussion). */
   sidebar?: 'comments'
+  /** The next design's page tabs; the screenshots when left out. */
+  tab?: 'activity' | 'comments'
   /** A comment to show: its thread is focused, and its snapshot selected if it is pinned to one. */
   comment?: string
 }
@@ -33,6 +35,7 @@ export function validateBuildSearch(search: Record<string, unknown>): BuildSearc
     ...(typeof search.shot === 'string' && search.shot ? { shot: search.shot } : {}),
     ...(isViewMode(search.mode) ? { mode: search.mode } : {}),
     ...(search.sidebar === 'comments' ? { sidebar: 'comments' as const } : {}),
+    ...(search.tab === 'activity' || search.tab === 'comments' ? { tab: search.tab } : {}),
     ...(typeof search.comment === 'string' && search.comment ? { comment: search.comment } : {}),
   }
 }

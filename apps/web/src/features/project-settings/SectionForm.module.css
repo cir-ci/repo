@@ -27,3 +27,23 @@
     flex: 1 1 0;
   }
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  /* Part of the section's box: it closes it while there is something to save. */
+  .form {
+    gap: 0;
+  }
+
+  .form > [role='alert'],
+  .form > [role='status'] {
+    margin-top: var(--circi-space-2);
+  }
+
+  .footer {
+    bottom: 0;
+    margin-top: -1px;
+    padding: 10px var(--circi-space-4);
+    background: var(--circi-fill-quiet);
+  }
+}

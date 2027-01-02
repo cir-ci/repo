@@ -22,6 +22,8 @@ const SETTINGS_FILES: RegExp[] = [
   // The slug editor on the project's General settings page; it only renders there.
   /^features\/projects\/ProjectIdentity\.tsx$/,
   /^features\/sidebar\/SettingsNav\.tsx$/,
+  // The next design's settings menu, and the project pages both menus list.
+  /^features\/sidebar\/(SettingsMenu\.tsx|project-pages\.ts)$/,
 ]
 
 /** Entry points into settings (the workspace and account menus, ⌘K, the project page's Settings button, context menus) and shared redirects. */
@@ -115,6 +117,7 @@ describe('settings is a closed area', () => {
   it('the settings nav and the hub only point at settings pages, the bare address included', () => {
     const navFiles = [
       'features/sidebar/SettingsNav.tsx',
+      'features/sidebar/SettingsMenu.tsx',
       'features/workspace-settings/WorkspaceSettingsHubPage.tsx',
       'features/workspace-settings/WorkspaceSettingsEntry.tsx',
       'features/instance/WorkspacesPage.tsx',

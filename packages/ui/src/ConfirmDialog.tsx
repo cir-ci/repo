@@ -21,6 +21,7 @@ export function ConfirmDialog({
   description,
   confirmLabel = 'Delete',
   cancelLabel = 'Cancel',
+  confirmVariant = 'danger',
   confirmText,
   loading = false,
   onConfirm,
@@ -32,6 +33,8 @@ export function ConfirmDialog({
 
   function submit(event: FormEvent) {
     event.preventDefault()
+    // Already closed: the second press of a double click, while the dialog fades out.
+    if (rest.open === false) return
     if (matches && !loading) onConfirm()
   }
 
@@ -79,7 +82,7 @@ export function ConfirmDialog({
                 />
                 <Button
                   type="submit"
-                  variant="danger"
+                  variant={confirmVariant}
                   className={styles.confirm}
                   disabled={!matches}
                   loading={loading}
@@ -104,6 +107,8 @@ export namespace ConfirmDialog {
     /** The destructive button's label; "Delete" by default. */
     confirmLabel?: string
     cancelLabel?: string
+    /** `primary` for an action that destroys nothing but covers a lot (approving many). `danger`. */
+    confirmVariant?: 'danger' | 'primary'
     /** If set, the user must type exactly this before the destructive button works. */
     confirmText?: string
     /** Shows a spinner on the destructive button and ignores it while the action runs. */

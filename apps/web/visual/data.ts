@@ -29,7 +29,7 @@ export const ada = { id: 'u1', name: 'Ada Lovelace', image: null }
 export const grace = { id: 'u2', name: 'Grace Hopper', image: null }
 export const alan = { id: 'u3', name: 'Alan Turing', image: null }
 
-const counts = (over: Partial<Build.Counts> = {}): Build.Counts => ({
+export const counts = (over: Partial<Build.Counts> = {}): Build.Counts => ({
   added: 0,
   removed: 0,
   changed: 0,
@@ -93,7 +93,7 @@ const builds = (): Build.ListItem[] => [
 ]
 
 /** A changed screenshot with images named after it, not by a running count: the pictures stay the same. */
-const pictured = (
+export const pictured = (
   name: string,
   status: 'changed' | 'added' | 'removed' | 'unchanged',
   over: Partial<Build.DiffItem> = {},
@@ -388,3 +388,11 @@ export const answers = (): Record<string, unknown> => ({
   [`${WEB}/snapshots/${encodeURIComponent('checkout / payment')}/history`]: history(),
   [`${WEB}/snapshots/${encodeURIComponent('home / hero')}/history`]: history(),
 })
+
+/** A footprint (24 by 15 cells) with a block of change in it. */
+export const footprint = (left: number, top: number, width: number, height: number): string =>
+  Array.from({ length: 360 }, (_, i) => {
+    const [x, y] = [i % 24, Math.floor(i / 24)]
+    const inside = x >= left && x < left + width && y >= top && y < top + height
+    return inside ? (x === left || y === top ? '1' : '6') : '0'
+  }).join('')

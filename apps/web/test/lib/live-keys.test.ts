@@ -47,8 +47,10 @@ describe('liveInvalidations', () => {
     for (const event of events) {
       expect(reached(event, counts)).toBe(true)
       expect(reached(event, triage)).toBe(true)
+      expect(reached(event, keys.buildCounts('acme', 'web', 'status'))).toBe(true)
     }
     expect(reached(build, keys.viewCounts('rival'))).toBe(false)
+    expect(reached(build, keys.buildCounts('rival'))).toBe(false)
     expect(reached(build, keys.workspaceTriage('rival', 'open'))).toBe(false)
     for (const event of [
       { type: 'triage.changed', ...project },

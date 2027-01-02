@@ -4,6 +4,8 @@ import {
   crumbsFor,
   projectCrumb,
   projectsSettingsCrumb,
+  settingsCrumbsFor,
+  withoutWorkspace,
   workspaceCrumb,
   workspaceSettingsCrumb,
 } from '#lib/crumbs.ts'
@@ -52,5 +54,33 @@ describe('breadcrumb rule', () => {
       'Workspace: opens the Inbox',
       'Project: opens its Builds page',
     ])
+  })
+})
+
+const labels = (crumbs: Parameters<typeof withoutWorkspace>[0]) =>
+  withoutWorkspace(crumbs).map((c) => c.label)
+
+describe("the next design's crumbs, beside a rail that shows the workspace", () => {
+  it('leaves the workspace out of a page in the app', () => {
+    expect(labels(crumbsFor({ workspace: acme, project: web }))).toEqual(['Web app'])
+  })
+
+  it("starts a project's settings at the project", () => {
+    const crumbs = settingsCrumbsFor(acme, [
+      workspaceSettingsCrumb('acme'),
+      projectsSettingsCrumb('acme'),
+      {
+        label: 'Web app',
+        link: {
+          to: '/$workspace/$project/settings',
+          params: { workspace: 'acme', project: 'web-app' },
+        },
+      },
+    ])
+    expect(labels(crumbs)).toEqual(['Web app'])
+  })
+
+  it("keeps the workspace's name in its own settings, without Settings", () => {
+    expect(labels(settingsCrumbsFor(acme, [workspaceSettingsCrumb('acme')]))).toEqual(['Acme'])
   })
 })

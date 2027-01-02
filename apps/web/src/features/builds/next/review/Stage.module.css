@@ -1,0 +1,301 @@
+.stage {
+  position: relative;
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 0;
+  overflow: hidden;
+  outline-color: transparent;
+  background: var(--circi-stage);
+  font-size: var(--circi-text-body);
+}
+
+/* It takes the focus after a decision; the keys work everywhere on the page, so only the keyboard's own arrival shows. */
+.stage:focus-visible {
+  outline: 2px solid var(--circi-accent-main);
+  outline-offset: -2px;
+}
+
+.compare {
+  display: grid;
+  align-items: start;
+  justify-content: center;
+  padding-bottom: 28px;
+}
+
+.compare[data-panes='beside'] {
+  grid-template-columns: auto 28px auto;
+}
+
+.picture {
+  min-width: 0;
+  margin: 0;
+}
+
+.picture figcaption {
+  display: flex;
+  align-items: center;
+  gap: var(--circi-space-2);
+  height: 28px;
+  overflow: hidden;
+  color: var(--circi-text-secondary);
+  white-space: nowrap;
+}
+
+.picture figcaption b {
+  color: var(--circi-text-primary);
+  font-weight: 600;
+}
+
+.picture figcaption code {
+  font-family: var(--circi-font-mono);
+  font-size: var(--circi-text-detail);
+}
+
+.flipped,
+.end,
+.mix {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--circi-space-2);
+}
+
+.picture figcaption .flipped b {
+  padding: 0 6px;
+  background: var(--circi-accent-main);
+  color: var(--circi-accent-on-accent);
+}
+
+.end,
+.mix {
+  margin-left: auto;
+}
+
+.mix > :nth-child(2) {
+  min-width: 80px;
+  width: 80px;
+}
+
+/* The line of the slider, on the stage's own gray. */
+.mix > :nth-child(2) [data-orientation] {
+  --circi-action-selected: var(--circi-line-strong);
+}
+
+.mix > span:last-child {
+  width: 36px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.viewport {
+  overflow: hidden;
+  scrollbar-width: thin;
+}
+
+.stage[data-zoomed] .viewport {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.viewport:focus-visible {
+  outline: 2px solid var(--circi-accent-main);
+  outline-offset: 2px;
+}
+
+.canvas {
+  position: relative;
+  overflow: hidden;
+}
+
+.image {
+  position: relative;
+  user-select: none;
+}
+
+.image[data-draws] {
+  cursor: crosshair;
+}
+
+.image > img:first-child {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.stage[data-checkerboard] .image {
+  background: repeating-conic-gradient(
+      var(--circi-line-strong) 0 25%,
+      var(--circi-surface-panel) 0 50%
+    )
+    0 0 / 16px 16px;
+}
+
+/* The changed pixels are drawn on white, whatever the theme. */
+.compare[data-mode='diff'] .image {
+  background-color: white;
+}
+
+.cover,
+.flip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  pointer-events: none;
+}
+
+.flip {
+  opacity: 0;
+}
+
+.flip[data-on] {
+  opacity: 1;
+}
+
+.stage[data-flip] :is(.areas, .cover) {
+  visibility: hidden;
+}
+
+.lost {
+  display: grid;
+  justify-items: start;
+  gap: var(--circi-space-2);
+  padding: var(--circi-space-5);
+  color: var(--circi-text-secondary);
+}
+
+.lost[data-over] {
+  position: absolute;
+  top: var(--circi-space-4);
+  left: var(--circi-space-4);
+  z-index: 2;
+  border: 1px solid var(--circi-line-strong);
+  background: var(--circi-surface-overlay);
+}
+
+.lost p {
+  margin: 0;
+}
+
+/* Not at once: most images are here before it would show. */
+.wait {
+  position: absolute;
+  top: var(--circi-space-4);
+  left: var(--circi-space-4);
+  color: var(--circi-text-secondary);
+  animation: appear var(--circi-motion-move) 300ms both;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.areas {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.areas i {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--circi-diff);
+  box-shadow: 0 0 0 1px var(--circi-diff-soft);
+}
+
+.areas[data-focus] i {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.areas[data-focus] i[data-on] {
+  border: 2px solid var(--circi-diff);
+  box-shadow: 0 0 0 4000px color-mix(in srgb, black 65%, transparent);
+}
+
+.seam {
+  position: relative;
+  align-self: stretch;
+  margin-top: 28px;
+}
+
+.seam::before {
+  position: absolute;
+  inset: 0 auto 0 50%;
+  width: 1px;
+  background: var(--circi-line-strong);
+  content: '';
+}
+
+.seam button {
+  position: absolute;
+  inset-inline: 0;
+  min-height: 6px;
+  padding: 0;
+  border: 0;
+  background: linear-gradient(var(--circi-diff), var(--circi-diff)) center / 6px 100% no-repeat;
+  cursor: pointer;
+}
+
+.seam button:hover,
+.seam button[aria-pressed='true'] {
+  background-size: 14px 100%;
+}
+
+.seam button:focus-visible {
+  outline: 2px solid var(--circi-accent-main);
+}
+
+.message {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--circi-space-3);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 520px;
+  padding: var(--circi-space-5);
+}
+
+.message h2 {
+  margin: 0;
+  font-size: var(--circi-text-title);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.message p {
+  margin: 0;
+  color: var(--circi-text-secondary);
+}
+
+.message code {
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--circi-space-3);
+  background: var(--circi-code);
+  font-family: var(--circi-font-mono);
+  font-size: var(--circi-text-detail);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .compare {
+    padding-bottom: var(--circi-space-2);
+  }
+
+  .mix > :first-child {
+    width: 80px;
+  }
+}
+
+/* A short window (a laptop at 200%): the page scrolls and the decision stays in reach. */
+@media (max-height: 560px) {
+  .stage {
+    flex: none;
+    height: 320px;
+  }
+}

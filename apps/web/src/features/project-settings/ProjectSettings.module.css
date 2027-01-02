@@ -59,3 +59,31 @@
 .anchor > * {
   flex: 1 1 auto;
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  /* Shown only while there is something to save, as a closing row of the form. */
+  .footer[data-clean] {
+    display: none;
+  }
+
+  .footer:not([data-clean]) {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    margin-inline: 0;
+    padding: 10px var(--circi-space-4);
+    border: 1px solid var(--circi-line-subtle);
+    background: var(--circi-fill-quiet);
+  }
+
+  .number {
+    width: 160px;
+  }
+
+  @container settings (max-width: 559.98px) {
+    .number {
+      width: auto;
+    }
+  }
+}

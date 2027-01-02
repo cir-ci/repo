@@ -83,3 +83,15 @@
 .problem {
   grid-column: 1 / -1;
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .panel {
+    border-radius: 0;
+    background: var(--circi-surface-panel);
+  }
+
+  .number {
+    border-radius: 0;
+  }
+}

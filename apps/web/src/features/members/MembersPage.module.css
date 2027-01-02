@@ -81,3 +81,59 @@
   padding: 0;
   list-style: none;
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .list {
+    border-radius: 0;
+    background: var(--circi-surface-panel);
+  }
+
+  .nameLine > :first-child {
+    font-weight: 600;
+  }
+
+  .columns {
+    display: none;
+  }
+
+  /* Wide enough for a table: name, email, projects, role. The tags go under the email. */
+  @container members (min-width: 600px) {
+    .columns,
+    .member {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) 152px 148px;
+      gap: 0 var(--circi-space-3);
+    }
+
+    .columns {
+      align-items: center;
+      height: 32px;
+      padding-inline: 52px var(--circi-space-4);
+      border-bottom: 1px solid var(--circi-line-subtle);
+      color: var(--circi-text-tertiary);
+      font-size: var(--circi-text-detail);
+      font-weight: 550;
+    }
+
+    .member .who {
+      display: contents;
+    }
+
+    .member .tags {
+      grid-row: 2;
+      grid-column: 2;
+    }
+
+    .member .projects {
+      grid-row: 1;
+      grid-column: 3;
+    }
+
+    .member .actions {
+      grid-row: 1;
+      grid-column: 4;
+      justify-content: space-between;
+    }
+  }
+}

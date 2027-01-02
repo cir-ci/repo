@@ -1,0 +1,30 @@
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0 20px;
+  margin: 0;
+  font-size: var(--circi-text-body);
+}
+
+.facts dt,
+.facts dd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  margin: 0;
+}
+
+.facts dt {
+  color: var(--circi-text-secondary);
+}
+
+.facts dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.facts .code {
+  font-family: var(--circi-font-mono);
+  font-size: var(--circi-text-detail);
+}

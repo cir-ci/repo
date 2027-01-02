@@ -1,13 +1,26 @@
-import { CloseIcon, IconButton, NavSection, Text, visuallyHidden } from '@circi/ui'
+import {
+  CloseIcon,
+  ContextMenu,
+  IconButton,
+  type Menu,
+  NavSection,
+  SearchIcon,
+  Text,
+  Tooltip,
+  visuallyHidden,
+} from '@circi/ui'
 import type { NavigateOptions } from '@tanstack/react-router'
-import { type ReactNode, useEffect, useRef } from 'react'
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react'
 
+import { useFindParam } from '#lib/find.ts'
+import { FindField } from '#lib/FindField.tsx'
 import { HttpError } from '#lib/http.ts'
 import { QueryBoundary } from '#lib/QueryBoundary.tsx'
 import { useDrawerPrefs, useDrawerStore } from '#lib/stores/drawer-store.ts'
 import { isPlainClick, useClientLink } from '#lib/use-client-link.ts'
+import { useSlashKey } from '#lib/use-slash-key.ts'
 
-import { useDrawer } from './use-drawer.ts'
+import { DRAWER_ATTRIBUTE, focusSoon, useDrawer } from './use-drawer.ts'
 
 import styles from './DrawerParts.module.css'
 
@@ -43,12 +56,76 @@ export function DrawerBar({ children }: { children: ReactNode }) {
   return <div className={styles.bar}>{children}</div>
 }
 
+/**
+ * Finding in a drawer's list: a button for the head and the field for the bar, which shows once it
+ * is asked for (the button, or `/`) and stays while there is a text. The text is the page's `?q=`,
+ * so it is only offered on the page whose list the drawer shows.
+ */
+export function useDrawerFind(noun: string, here: boolean): useDrawerFind.Result {
+  const drawer = useDrawer()
+  const [text, setText] = useFindParam()
+  const [asked, setAsked] = useState(false)
+  const shown = here && (asked || text !== '')
+  const ask = () => {
+    setAsked(true)
+    focusSoon(`[${DRAWER_ATTRIBUTE}] [data-find] input`)
+  }
+  useSlashKey(() => {
+    // Once it shows, the field takes the key itself.
+    if (!here || shown || !drawer.shown) return false
+    ask()
+    return true
+  })
+  return {
+    text: here ? text : '',
+    clear: () => setText(''),
+    button: here ? (
+      <Tooltip content={`Find ${noun}`} side="bottom">
+        <IconButton
+          label={`Find ${noun}`}
+          aria-expanded={shown}
+          aria-keyshortcuts="/"
+          onClick={() => {
+            if (!shown) ask()
+            else {
+              setAsked(false)
+              setText('')
+            }
+          }}
+        >
+          <SearchIcon strokeWidth={2} />
+        </IconButton>
+      </Tooltip>
+    ) : null,
+    field: shown ? (
+      <div data-find="">
+        <FindField noun={noun} value={text} onChange={setText} className={styles.find ?? ''} />
+      </div>
+    ) : null,
+  }
+}
+
+export namespace useDrawerFind {
+  export interface Result {
+    /** What to look for; empty while the drawer shows another page's list. */
+    text: string
+    clear: () => void
+    /** For `DrawerHead`'s actions. */
+    button: ReactNode
+    /** For `DrawerBar`. */
+    field: ReactNode
+  }
+}
+
 /** One quiet line under the title. */
 export function DrawerNote({ children }: { children: ReactNode }) {
   return <p className={styles.note}>{children}</p>
 }
 
-/** The part that scrolls. The current row is scrolled into view when it changes. */
+/**
+ * The part that scrolls. The current row is scrolled into view when it changes, and a focus on the
+ * row that was current goes along (J and K); a focus that went with its row goes to the current one.
+ */
 export function DrawerBody({ current = '', children }: DrawerBody.Props) {
   const ref = useRef<HTMLDivElement>(null)
   /** The row already brought into view, or given up on because the person took over. */
@@ -61,6 +138,7 @@ export function DrawerBody({ current = '', children }: DrawerBody.Props) {
     done.current = current
     row.scrollIntoView({ block: 'nearest' })
   })
+  useRowFocus(ref, current)
   useEffect(() => {
     const body = ref.current
     if (!body) return undefined
@@ -78,6 +156,37 @@ export function DrawerBody({ current = '', children }: DrawerBody.Props) {
       {children}
     </div>
   )
+}
+
+function useRowFocus(ref: RefObject<HTMLElement | null>, current: string): void {
+  /** The row with the focus, and whether it was the current one. */
+  const row = useRef<{ element: Element; current: boolean } | undefined>(undefined)
+  const shown = useRef(current)
+  useEffect(() => {
+    const body = ref.current
+    if (!body) return undefined
+    const onFocusIn = ({ target }: FocusEvent) => {
+      const element = target instanceof Element ? target.closest('a') : null
+      row.current = element ? { element, current: element.hasAttribute('aria-current') } : undefined
+    }
+    body.addEventListener('focusin', onFocusIn)
+    return () => body.removeEventListener('focusin', onFocusIn)
+  }, [ref])
+  useEffect(() => {
+    const moved = shown.current !== current
+    shown.current = current
+    const was = row.current
+    if (!was) return
+    const next = ref.current?.querySelector<HTMLElement>('[aria-current]')
+    const active = document.activeElement
+    if (was.element.isConnected) {
+      if (moved && was.current && active === was.element) next?.focus()
+      else if (active === was.element) was.current = was.element.hasAttribute('aria-current')
+    } else if (active === null || active === document.body) {
+      row.current = undefined
+      next?.focus()
+    }
+  })
 }
 
 /** A foldable section. `id` names it in what the person's browser keeps. */
@@ -132,41 +241,41 @@ export function DrawerRow({
   trail,
   top,
   onOpen,
+  menu,
 }: DrawerRow.Props) {
   const { href, onClick } = useClientLink()(link)
-  return (
-    <li>
-      <a
-        href={href}
-        onClick={(event) => {
-          if (isPlainClick(event)) onOpen?.()
-          onClick(event)
-        }}
-        className={styles.row}
-        aria-current={current ? 'true' : undefined}
-        data-unread={unread ? '' : undefined}
-        data-top={top ? '' : undefined}
-      >
-        {lead}
-        <span className={styles.text}>
-          <span className={styles.first}>
-            {unread ? (
-              <>
-                <i className={styles.dot} />
-                <span style={visuallyHidden}>Unread. </span>
-              </>
-            ) : null}
-            {title}
-          </span>
-          <span className={styles.second}>
-            <span className={styles.detail}>{detail}</span>
-            <span className={styles.meta}>{meta}</span>
-          </span>
+  const row = (
+    <a
+      href={href}
+      onClick={(event) => {
+        if (isPlainClick(event)) onOpen?.()
+        onClick(event)
+      }}
+      className={styles.row}
+      aria-current={current ? 'true' : undefined}
+      data-unread={unread ? '' : undefined}
+      data-top={top ? '' : undefined}
+    >
+      {lead}
+      <span className={styles.text}>
+        <span className={styles.first}>
+          {unread ? (
+            <>
+              <i className={styles.dot} />
+              <span style={visuallyHidden}>Unread. </span>
+            </>
+          ) : null}
+          {title}
         </span>
-        {trail}
-      </a>
-    </li>
+        <span className={styles.second}>
+          <span className={styles.detail}>{detail}</span>
+          <span className={styles.meta}>{meta}</span>
+        </span>
+      </span>
+      {trail}
+    </a>
   )
+  return <li>{menu ? <ContextMenu items={menu}>{row}</ContextMenu> : row}</li>
 }
 
 /** Nothing to list: what would be here. */
@@ -235,6 +344,8 @@ export namespace DrawerRow {
     meta?: ReactNode
     /** A footprint or an assignee. */
     trail?: ReactNode
+    /** Its right-click (long-press) menu: what the page's buttons do, for this row. */
+    menu?: readonly Menu.Entry[]
     /** The lead lines up with the first line, not the middle. */
     top?: boolean
   }

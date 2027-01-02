@@ -5,6 +5,7 @@ import {
   chipName,
   dayEnd,
   dayStart,
+  fieldValue,
   hasFilters,
   parseBuildsSearch,
   parseFilters,
@@ -161,5 +162,28 @@ describe('suggestionChoices', () => {
       { value: 'octocat', label: 'octocat' },
       { value: 'u2', label: 'Ada Lovelace · u2' },
     ])
+  })
+})
+
+describe('the filters of a group', () => {
+  it('keeps the state and what is missing from an address, and drops anything else', () => {
+    expect(parseFilters({ state: 'no_changes', without: 'author' })).toEqual({
+      state: 'no_changes',
+      without: 'author',
+    })
+    expect(parseFilters({ state: 'great', without: 'name' })).toEqual({})
+  })
+
+  it('names them on the Status, Author and Branch filters', () => {
+    expect(fieldValue('status', { state: 'no_changes' })).toBe('No changes')
+    expect(fieldValue('author', { without: 'author' })).toBe('Unknown author')
+    expect(fieldValue('branch', { without: 'branch' })).toBe('No branch')
+    expect(fieldValue('branch', { without: 'author' })).toBeUndefined()
+  })
+
+  it('clears them with their own field only', () => {
+    expect(without({ state: 'review', without: 'branch' }, 'status')).toEqual({ without: 'branch' })
+    expect(without({ state: 'review', without: 'branch' }, 'branch')).toEqual({ state: 'review' })
+    expect(withState({ state: 'review' }, 'approved')).toEqual({ review: 'approved' })
   })
 })

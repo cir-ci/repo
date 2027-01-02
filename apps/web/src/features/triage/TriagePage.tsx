@@ -17,8 +17,8 @@ import {
   visuallyHidden,
 } from '@circi/ui'
 import { useQuery } from '@tanstack/react-query'
-import { type NavigateOptions, useNavigate, useParams, useRouter } from '@tanstack/react-router'
-import { type MouseEventHandler, type ReactNode, useEffect, useState } from 'react'
+import { useParams } from '@tanstack/react-router'
+import { lazy, type MouseEventHandler, type ReactNode, Suspense, useEffect, useState } from 'react'
 
 import { fileUrl } from '#features/builds/api/index.ts'
 import { useCrumbNames } from '#features/projects/crumb-names.ts'
@@ -33,15 +33,7 @@ import { crumbsFor, PageHeading } from '#lib/PageHeading.tsx'
 import { PaneHandle, paneVars } from '#lib/PaneHandle.tsx'
 import { QueryBoundary } from '#lib/QueryBoundary.tsx'
 import { Age } from '#lib/RelativeTime.tsx'
-import {
-  copyLinkItem,
-  menuEntries,
-  openInNewTabItem,
-  separator,
-  snoozeItems,
-} from '#lib/row-menu.ts'
 import { useShortcutHandlers } from '#lib/shortcuts.ts'
-import type { SnoozeChoice } from '#lib/snooze.ts'
 import { SnoozeMenu } from '#lib/SnoozeMenu.tsx'
 import { usePaneWidth } from '#lib/stores/pane-store.ts'
 import { useActionTarget } from '#lib/use-action-target.ts'
@@ -49,7 +41,6 @@ import { useClientLink } from '#lib/use-client-link.ts'
 import { usePhone } from '#lib/use-phone.ts'
 import { useSelectFromParam } from '#lib/use-select-from-param.ts'
 import { useSelectableList } from '#lib/use-selectable-list.ts'
-import { useOpening, useSelectionInAddress } from '#lib/use-selection-in-address.ts'
 
 import {
   blockingText,
@@ -61,45 +52,41 @@ import {
   itemSubtitle,
   itemTitle,
   KIND_LABEL,
-  refOf,
+  openInBuild,
   rotationText,
   snoozedItems,
   snoozedText,
+  triageFields,
   triageQuery,
-  useAssignTriage,
-  useDismissTriage,
   useItemImage,
   canRerun,
-  useRerunTriage,
-  useSnoozeTriage,
-  useUnsnoozeTriage,
   waitingFor,
   wakesText,
 } from './api.ts'
-import { NothingHere } from './NothingHere.tsx'
 import { ROUTE } from './routes.ts'
+import { useTriageActions } from './use-triage-actions.ts'
 
 import listStyles from '#lib/ListPage.module.css'
 import styles from './TriagePage.module.css'
 
-/** The build page, with the item's screenshot selected (`?shot=`) when it has one. */
-export const openInBuild = (
-  workspace: string,
-  project: string,
-  item: { build: { number: number }; snapshotName: string | null },
-): NavigateOptions => ({
-  to: '/$workspace/$project/builds/$number',
-  params: { workspace, project, number: String(item.build.number) },
-  ...(item.snapshotName ? { search: { shot: item.snapshotName } } : {}),
-})
+const NextTriagePage = lazy(() => import('./NextTriagePage.tsx'))
 
 export function TriagePage() {
   const { workspace, project } = useParams({ from: ROUTE })
+  // The next design's drawer is the queue, so its page is the item that is selected there.
+  return useDesign() === 'next' ? (
+    <Suspense fallback={null}>
+      <NextTriagePage key={`${workspace}/${project}`} workspace={workspace} project={project} />
+    </Suspense>
+  ) : (
+    <TodayTriage />
+  )
+}
+
+function TodayTriage() {
+  const { workspace, project } = useParams({ from: ROUTE })
   const names = useCrumbNames(workspace, project)
-  const next = useDesign() === 'next'
   useDocumentTitle('Triage', project)
-  const navigate = useNavigate()
-  const router = useRouter()
   const clientLink = useClientLink()
   const paneWidth = usePaneWidth('triage-pane')
   const query = useQuery(triageQuery(workspace, project))
@@ -112,12 +99,6 @@ export function TriagePage() {
   const [sheetFor, setSheetFor] = useState<string | undefined>(undefined)
   /** Items dealt with since the page opened (snoozed, dismissed, compared again). */
   const [handled, setHandled] = useState(0)
-
-  const assign = useAssignTriage(workspace, project)
-  const snooze = useSnoozeTriage(workspace, project)
-  const unsnooze = useUnsnoozeTriage(workspace, project)
-  const dismiss = useDismissTriage(workspace, project)
-  const rerun = useRerunTriage(workspace, project)
 
   const [find, setFind] = useFindParam()
   const awake = groupItems(data?.items ?? [])
@@ -135,7 +116,6 @@ export function TriagePage() {
     items,
     getId: itemId,
     peekable: false,
-    startsEmpty: next,
     scope: JSON.stringify([workspace, project, find, snoozedOpen]),
   })
   const { choose, act, leave, listRef, rowProps } = list
@@ -149,60 +129,17 @@ export function TriagePage() {
     setSnoozedOpen(true)
   }
   const selected = list.missing ? undefined : list.selected
-  useSelectionInAddress(selected && itemId(selected))
-  useOpening('triage', selected, itemId, (item) => setSheetFor(itemId(item)))
   // The list from the cache may be older than the link: gone only once the server has said so.
   const linkGone = list.missing && query.isFetchedAfterMount
   const snoozing = useActionTarget(items, itemId)
   const { image, loading: imageLoading } = useItemImage(workspace, project, selected)
 
-  // Each change acts at once and its toast offers Undo (the server takes it back). One that takes
-  // the item out of the queue selects its neighbour in the same step.
-  const handle = (item: Triage.Item, change: () => Promise<boolean>) => {
-    leave(item)
-    void change().then((made) => {
-      if (made) setHandled((n) => n + 1)
-    })
-  }
-  const doSnooze = (item: Triage.Item, choice: SnoozeChoice) =>
-    handle(item, () => snooze.run({ ref: item, choice }))
-  // Waking an item keeps it selected: it moves from the Snoozed group into the queue.
-  const doUnsnooze = (item: Triage.Item) => void unsnooze.run({ ref: item })
-  const doDismiss = (item: Triage.Item) => handle(item, () => dismiss.run({ ref: item }))
-  const doRerun = (item: Triage.Item) =>
-    handle(item, () => rerun.run({ ref: refOf(item), number: item.build.number }))
-  const doAssign = (item: Triage.Item) => {
-    if (!me) return
-    const mine = item.assignee?.id === me.id
-    void assign.run({
-      ref: item,
-      assignee: mine ? null : { id: me.id, name: me.name, image: me.image ?? null, auto: false },
-    })
-  }
-  const open = (item: Triage.Item) => void navigate(openInBuild(workspace, project, item))
-
-  /** A row's right-click menu: what the pane's buttons and the keys do, for that item. */
-  const rowMenu = (item: Triage.Item) => {
-    const href = router.buildLocation(openInBuild(workspace, project, item)).href
-    const mine = me !== undefined && item.assignee?.id === me.id
-    return menuEntries([
-      { label: 'Open in build', onSelect: () => open(item) },
-      openInNewTabItem(href),
-      copyLinkItem(href),
-      separator,
-      canRerun(item) && { label: 'Re-run comparison', onSelect: () => doRerun(item) },
-      me
-        ? {
-            label: mine ? 'Unassign me' : 'Assign to me',
-            onSelect: () => doAssign(item),
-          }
-        : null,
-      ...(item.snoozed
-        ? [{ label: 'Unsnooze', onSelect: () => doUnsnooze(item) }]
-        : snoozeItems(true, (choice) => doSnooze(item, choice))),
-      { label: 'Dismiss', onSelect: () => doDismiss(item) },
-    ])
-  }
+  const actions = useTriageActions({
+    workspace,
+    me,
+    leave,
+    onHandled: () => setHandled((n) => n + 1),
+  })
 
   const empty = selected === undefined
   useShortcutHandlers({
@@ -210,21 +147,21 @@ export function TriagePage() {
     open: (_action, event) => {
       const inRow = event.target instanceof Element && event.target.closest('[data-row-id]')
       if ((!inRow && leavesKeyToFocus(event)) || empty) return false
-      act(open)
+      act(actions.open)
       return undefined
     },
-    assignMe: () => act(doAssign),
+    assignMe: () => act(actions.assign),
     snooze: () =>
       act((item) => {
-        if (item.snoozed) doUnsnooze(item)
+        if (item.snoozed) actions.unsnooze(item)
         else snoozing.openFor(item)
       }),
-    dismiss: () => act(doDismiss),
+    dismiss: () => act(actions.dismiss),
   })
 
   const renderRow = (item: Triage.Item) => (
-    <li key={itemId(item)} {...rowProps(itemId(item))} onDoubleClick={() => open(item)}>
-      <ContextMenu items={rowMenu(item)}>
+    <li key={itemId(item)} {...rowProps(itemId(item))} onDoubleClick={() => actions.open(item)}>
+      <ContextMenu items={actions.menu(item)}>
         <ListRow
           density="two-line"
           selected={itemId(item) === (selected ? itemId(selected) : '')}
@@ -266,7 +203,7 @@ export function TriagePage() {
     </li>
   )
 
-  const failed = [assign, snooze, unsnooze, dismiss, rerun].find((m) => m.error)?.error
+  const failed = actions.error
   const chip = data ? rotationText(data.rotation, session?.user.id) : undefined
 
   return (
@@ -312,18 +249,10 @@ export function TriagePage() {
             {() =>
               total.length === 0 && snoozedAll.length === 0 ? (
                 <div className={styles.empty}>
-                  {next ? (
-                    <NothingHere
-                      workspace={workspace}
-                      project={project}
-                      name={names.project?.name ?? project}
-                    />
-                  ) : (
-                    <EmptyState tone="success" title="Triage is clear">
-                      Flaky screenshots, missing baselines and failed builds on the default branch
-                      appear here.
-                    </EmptyState>
-                  )}
+                  <EmptyState tone="success" title="Triage is clear">
+                    Flaky screenshots, missing baselines and failed builds on the default branch
+                    appear here.
+                  </EmptyState>
                 </div>
               ) : awakeRows.length + snoozedRows.length === 0 ? (
                 <div className={styles.empty}>
@@ -408,21 +337,24 @@ export function TriagePage() {
                           actions={
                             <>
                               {canRerun(selected) ? (
-                                <Button variant="primary" onClick={() => doRerun(selected)}>
+                                <Button variant="primary" onClick={() => actions.rerun(selected)}>
                                   Re-run comparison
                                 </Button>
                               ) : null}
                               <Button
                                 aria-keyshortcuts="m"
                                 disabled={!me}
-                                onClick={() => doAssign(selected)}
+                                onClick={() => actions.assign(selected)}
                               >
                                 {selected.assignee && selected.assignee.id === me?.id
                                   ? 'Unassign me'
                                   : 'Assign to me'}
                               </Button>
                               {selected.snoozed ? (
-                                <Button aria-keyshortcuts="h" onClick={() => doUnsnooze(selected)}>
+                                <Button
+                                  aria-keyshortcuts="h"
+                                  onClick={() => actions.unsnooze(selected)}
+                                >
                                   Unsnooze
                                 </Button>
                               ) : (
@@ -431,7 +363,7 @@ export function TriagePage() {
                                   onOpenChange={(opened) =>
                                     opened ? snoozing.openFor(selected) : snoozing.close()
                                   }
-                                  onSnooze={(choice) => doSnooze(selected, choice)}
+                                  onSnooze={(choice) => actions.snooze(selected, choice)}
                                   trigger={
                                     <Button variant="ghost" aria-keyshortcuts="h">
                                       Snooze
@@ -443,7 +375,7 @@ export function TriagePage() {
                               <Button
                                 variant="ghost"
                                 aria-keyshortcuts="d"
-                                onClick={() => doDismiss(selected)}
+                                onClick={() => actions.dismiss(selected)}
                               >
                                 Dismiss
                               </Button>
@@ -566,17 +498,6 @@ export function TriagePage() {
     </>
   )
 }
-
-/** What a find text is looked for in: the screenshot, the build, its branch and commit, the kind and the assignee. */
-const triageFields = (item: Triage.Item) => [
-  item.snapshotName,
-  `Build #${item.build.number}`,
-  `#${item.build.number}`,
-  item.build.branch,
-  item.build.commitSha,
-  KIND_LABEL[item.kind],
-  item.assignee?.name,
-]
 
 // No baseline has its own muted glyph (nothing to compare yet, not a change); flaky and failed carry their state colour.
 const GLYPH = { flaky: 'flaky', no_baseline: 'no-baseline', failed: 'failed' } as const

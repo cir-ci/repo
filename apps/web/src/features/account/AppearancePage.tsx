@@ -7,8 +7,9 @@ import {
   SettingsSection,
   Text,
   useColorScheme,
+  useDesign,
 } from '@circi/ui'
-import { type CSSProperties, useState } from 'react'
+import { type CSSProperties, lazy, Suspense, useState } from 'react'
 
 import { Frame } from '#features/workspace-settings/Frame.tsx'
 import { useDocumentTitle } from '#lib/document-title.ts'
@@ -48,13 +49,31 @@ function Mock({ scheme }: { scheme: 'light' | 'dark' }) {
   )
 }
 
-/** System, light or dark, as three cards with a preview of each. Kept in this browser only. */
+const NextAppearance = lazy(() => import('./NextAppearance.tsx'))
+
+/** The color theme and, in the next design, how a build's review is drawn. Kept in this browser only. */
 export function AppearancePage() {
   useDocumentTitle('Appearance')
+  const next = useDesign() === 'next'
+  return (
+    <Frame crumbs={['Account', 'Appearance']}>
+      {next ? (
+        <Suspense>
+          <NextAppearance />
+        </Suspense>
+      ) : (
+        <ThemeCards />
+      )}
+    </Frame>
+  )
+}
+
+/** System, light or dark, as three cards with a preview of each. */
+function ThemeCards() {
   const { mode, setMode } = useColorScheme()
   const [saved, setSaved] = useState(false)
   return (
-    <Frame crumbs={['Account', 'Appearance']}>
+    <>
       <SettingsSection title="Theme">
         <SettingsRow>
           <RadioGroup
@@ -107,6 +126,6 @@ export function AppearancePage() {
         }
         bare
       />
-    </Frame>
+    </>
   )
 }

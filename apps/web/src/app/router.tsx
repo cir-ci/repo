@@ -18,6 +18,7 @@ import { viewsRoutes } from '#features/views/routes.ts'
 import { workspaceSettingsRoutes } from '#features/workspace-settings/routes.ts'
 import { PageSkeleton } from '#lib/PageSkeleton.tsx'
 
+import { AppError } from './AppError.tsx'
 import { rootRoute } from './root-route.ts'
 import { WorkspaceHome, WorkspaceRedirect } from './WorkspaceRedirect.tsx'
 
@@ -95,6 +96,7 @@ export function createAppRouter(options: { history?: RouterHistory } = {}) {
   return createRouter({
     routeTree,
     defaultPreload: 'intent',
+    defaultErrorComponent: AppError,
     ...PENDING,
     ...SCROLL,
     ...(options.history ? { history: options.history } : {}),

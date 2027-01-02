@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { page } from 'vitest/browser'
 
+import drawing from '#features/auth/mark.svg'
 import { SessionCheck } from '#features/auth/SessionCheck.tsx'
+import { renderPage } from '#test/support/render.tsx'
 
 // The loading screen index.html draws before any script (relative: src has no # alias).
 // oxlint-disable-next-line import/no-unassigned-import
@@ -30,6 +32,21 @@ describe('SessionCheck', () => {
     const after = centre(logo.element())
     expect(before).toEqual({ x: 600, y: 400 })
     expect(after).toEqual(before)
+  })
+
+  it('draws the same mark as the loading screen in the next design', async () => {
+    document.documentElement.setAttribute('data-circi-design', 'next')
+    const boot = document.createElement('div')
+    boot.className = 'circi-boot'
+    boot.innerHTML = '<img alt="CirCI" width="56" height="56">'
+    document.body.append(boot)
+    onTestFinished(() => {
+      boot.remove()
+      document.documentElement.removeAttribute('data-circi-design')
+    })
+    expect(getComputedStyle(boot.querySelector('img')!).content).toContain('mark')
+    await renderPage(<SessionCheck />, { design: 'next' })
+    await expect.element(page.getByRole('main').getByRole('img')).toHaveAttribute('src', drawing)
   })
 
   it('shows its note below the logo, without moving it', async () => {

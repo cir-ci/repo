@@ -1,7 +1,7 @@
 import type { Build } from '@circi/api'
 import { Button } from '@circi/ui'
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 
 import { isActive } from '#features/builds/api/index.ts'
 import { issuePreview, issuesQuery, useCreateIssue } from '#features/builds/api/issues.ts'
@@ -13,7 +13,21 @@ import { CreateIssueDialog } from './CreateIssueDialog.tsx'
  * selected). Shown only when the project has a tracker (Linear or Jira) mapped, so a project
  * without one sees nothing.
  */
-export function IssueAction({ data, snapshotName }: IssueAction.Props) {
+export function IssueAction(props: IssueAction.Props) {
+  const { ask, dialog } = useIssueAction(props)
+  return (
+    <>
+      {ask ? <Button onClick={ask}>Create issue</Button> : null}
+      {dialog}
+    </>
+  )
+}
+
+/** The same for a menu: `ask` opens the dialog (absent without a tracker); render `dialog` beside it. */
+export function useIssueAction({ data, snapshotName }: IssueAction.Props): {
+  ask: (() => void) | undefined
+  dialog: ReactNode
+} {
   const { project, build } = data
   const { data: issues } = useQuery({
     ...issuesQuery(project.workspaceSlug, project.slug, build.number),
@@ -21,19 +35,15 @@ export function IssueAction({ data, snapshotName }: IssueAction.Props) {
   })
   const create = useCreateIssue(project.workspaceSlug, project.slug, build.number)
   const [open, setOpen] = useState(false)
-  if (!issues || issues.trackers.length === 0) return null
+  if (!issues || issues.trackers.length === 0) return { ask: undefined, dialog: null }
   const preview = issuePreview(data, snapshotName, window.location.origin)
 
-  return (
-    <>
-      <Button
-        onClick={() => {
-          create.reset()
-          setOpen(true)
-        }}
-      >
-        Create issue
-      </Button>
+  return {
+    ask: () => {
+      create.reset()
+      setOpen(true)
+    },
+    dialog: (
       <CreateIssueDialog
         // A new selection starts a new draft.
         key={snapshotName ?? ''}
@@ -54,8 +64,8 @@ export function IssueAction({ data, snapshotName }: IssueAction.Props) {
           })
         }
       />
-    </>
-  )
+    ),
+  }
 }
 
 export namespace IssueAction {

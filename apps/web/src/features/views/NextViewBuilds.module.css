@@ -1,0 +1,7 @@
+.count {
+  padding: 0 6px;
+  color: var(--circi-text-secondary);
+  font-size: var(--circi-text-body);
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}

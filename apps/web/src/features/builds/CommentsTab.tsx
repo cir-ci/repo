@@ -34,21 +34,9 @@ import styles from './Discussion.module.css'
  * focuses it). A comment on a region is written in the popover on the image, not here.
  */
 export function CommentsTab(props: CommentsTab.Props) {
-  const { workspace, project, number, focusedId } = props
-  const { data, error, isPending } = useQuery(commentsQuery(workspace, project, number))
+  const { workspace, project, number } = props
   const members = useMentionMembers(workspace, project)
   const add = useAddComment(workspace, project, number)
-
-  const comments = data?.comments ?? []
-  const threads = groupThreads(comments)
-  // Pinned threads are numbered as their markers are on their snapshot, so a thread has the number
-  // (and the hue) of its marker whichever snapshot is on screen.
-  const numbering = new Map(
-    [...new Set(comments.flatMap((c) => (c.snapshotName ? [c.snapshotName] : [])))].flatMap(
-      (name) => regionThreads(comments, name).map((c, i) => [c.id, i + 1] as const),
-    ),
-  )
-
   return (
     <>
       <Composer
@@ -70,6 +58,51 @@ export function CommentsTab(props: CommentsTab.Props) {
           )
         }
       />
+      <CommentThreads
+        {...props}
+        empty="Press C to write one, or drag over a screenshot to comment on a region."
+      />
+    </>
+  )
+}
+
+export namespace CommentsTab {
+  export interface Props {
+    workspace: string
+    project: string
+    number: number
+    /** The thread to scroll to and focus (a marker or an activity line was chosen). */
+    focusedId: string | null
+    composerRef: Ref<HTMLTextAreaElement>
+    /** A pinned comment's snapshot chip: show that snapshot and mark the thread. */
+    onShowSnapshot: (snapshotName: string, commentId: string) => void
+  }
+}
+
+/** The build's threads with their replies; the field for a new comment is the page's. */
+export function CommentThreads({
+  workspace,
+  project,
+  number,
+  focusedId,
+  onShowSnapshot,
+  named = false,
+  empty,
+}: CommentThreads.Props) {
+  const { data, error, isPending } = useQuery(commentsQuery(workspace, project, number))
+  const members = useMentionMembers(workspace, project)
+  const comments = data?.comments ?? []
+  const threads = groupThreads(comments)
+  // Pinned threads are numbered as their markers are on their snapshot, so a thread has the number
+  // (and the hue) of its marker whichever snapshot is on screen.
+  const numbering = new Map(
+    [...new Set(comments.flatMap((c) => (c.snapshotName ? [c.snapshotName] : [])))].flatMap(
+      (name) => regionThreads(comments, name).map((c, i) => [c.id, i + 1] as const),
+    ),
+  )
+
+  return (
+    <>
       {error ? <Banner tone="danger">{error.message}</Banner> : null}
       {isPending ? (
         <Text tone="secondary" role="status">
@@ -77,7 +110,7 @@ export function CommentsTab(props: CommentsTab.Props) {
         </Text>
       ) : threads.length === 0 ? (
         <EmptyState icon={<MessageSquareIcon />} size="section" title="No comments yet">
-          Press C to write one, or drag over a screenshot to comment on a region.
+          {empty}
         </EmptyState>
       ) : (
         <div className={styles.list} role="list" aria-label="Comments">
@@ -91,7 +124,8 @@ export function CommentsTab(props: CommentsTab.Props) {
               workspace={workspace}
               project={project}
               build={number}
-              onShow={props.onShowSnapshot}
+              named={named}
+              onShow={onShowSnapshot}
             />
           ))}
         </div>
@@ -100,17 +134,12 @@ export function CommentsTab(props: CommentsTab.Props) {
   )
 }
 
-export namespace CommentsTab {
-  export interface Props {
-    workspace: string
-    project: string
-    number: number
-    /** The snapshot on screen: a region drawn on it is pinned to this name. */
-    /** The thread to scroll to and focus (a marker or an activity line was chosen). */
-    focusedId: string | null
-    composerRef: Ref<HTMLTextAreaElement>
-    /** A pinned comment's snapshot chip: show that snapshot and mark the thread. */
-    onShowSnapshot: (snapshotName: string, commentId: string) => void
+export namespace CommentThreads {
+  export interface Props extends Omit<CommentsTab.Props, 'composerRef'> {
+    /** Names the screenshot of every thread about one, not only of those pinned to a region. */
+    named?: boolean
+    /** What to do when there are none. */
+    empty: string
   }
 }
 
@@ -122,6 +151,7 @@ function ThreadView({
   workspace,
   project,
   build,
+  named,
   onShow,
 }: ThreadView.Props) {
   const [replying, setReplying] = useState(false)
@@ -152,7 +182,7 @@ function ThreadView({
         project={project}
         build={build}
       >
-        {root.snapshotName && root.region ? (
+        {root.snapshotName && (named || root.region) ? (
           <button
             type="button"
             className={styles.pin}
@@ -217,6 +247,7 @@ namespace ThreadView {
     workspace: string
     project: string
     build: number
+    named: boolean
     onShow: (snapshotName: string, commentId: string) => void
   }
 }

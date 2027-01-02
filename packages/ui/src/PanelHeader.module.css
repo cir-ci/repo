@@ -139,5 +139,11 @@
     .root {
       padding-left: var(--circi-space-3);
     }
+
+    /* The title is cut short before the buttons need a second line. */
+    .root > .actions {
+      flex-shrink: 0;
+      max-width: 60%;
+    }
   }
 }

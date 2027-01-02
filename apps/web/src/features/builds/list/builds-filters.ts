@@ -10,6 +10,29 @@ export type BuildsSearch = BuildFilters & { before?: number }
 
 const STATUSES = ['pending', 'uploading', 'processing', 'complete', 'error', 'expired'] as const
 const REVIEWS = ['pending', 'approved', 'rejected'] as const
+/** What the dashboard calls a build, in one word, in the order lists group them. */
+export const STATES = [
+  'uploading',
+  'processing',
+  'review',
+  'failed',
+  'rejected',
+  'approved',
+  'no_changes',
+  'expired',
+] as const
+export type StateName = (typeof STATES)[number]
+export const STATE_LABEL: Record<StateName, string> = {
+  uploading: 'Uploading',
+  processing: 'Processing',
+  review: 'Needs review',
+  failed: 'Failed',
+  rejected: 'Rejected',
+  approved: 'Approved',
+  no_changes: 'No changes',
+  expired: 'Expired',
+}
+const WITHOUT = ['author', 'branch'] as const
 const TEXT_KEYS = ['q', 'branch', 'branchContains', 'author', 'reviewer', 'name'] as const
 
 /** An ISO datetime in the one form the API accepts (UTC, with the `Z`), or nothing. */
@@ -33,6 +56,10 @@ export function parseFilters(input: Record<string, unknown>): BuildFilters {
   if (status) filters.status = status
   const review = oneOf(REVIEWS, input['review'])
   if (review) filters.review = review
+  const state = oneOf(STATES, input['state'])
+  if (state) filters.state = state
+  const missing = oneOf(WITHOUT, input['without'])
+  if (missing) filters.without = missing
   for (const key of TEXT_KEYS) {
     // A URL parses `?name=2024` to a number; the filter is still the text.
     const raw = input[key]
@@ -120,6 +147,7 @@ export const STATE_OPTIONS: readonly {
 
 /** The Status choice a set of filters amounts to, if it is exactly one of them. */
 export function activeState(filters: BuildFilters): (typeof STATE_OPTIONS)[number] | undefined {
+  if (filters.state) return undefined
   return STATE_OPTIONS.find(
     (o) => o.patch.status === filters.status && o.patch.review === filters.review,
   )
@@ -127,7 +155,7 @@ export function activeState(filters: BuildFilters): (typeof STATE_OPTIONS)[numbe
 
 /** `filters` with the Status chip set to `id` (or cleared with undefined). */
 export function withState(filters: BuildFilters, id: string | undefined): BuildFilters {
-  const { status: _s, review: _r, ...rest } = filters
+  const { status: _s, review: _r, state: _t, ...rest } = filters
   const option = STATE_OPTIONS.find((o) => o.id === id)
   return { ...rest, ...option?.patch }
 }
@@ -201,7 +229,7 @@ export function withDates(filters: BuildFilters, from: string, to: string): Buil
 }
 
 const FIELD_KEYS: Record<FilterField, readonly (keyof BuildFilters)[]> = {
-  status: ['status', 'review'],
+  status: ['status', 'review', 'state'],
   branch: ['branch', 'branchContains'],
   author: ['author'],
   reviewer: ['reviewer'],
@@ -213,6 +241,7 @@ const FIELD_KEYS: Record<FilterField, readonly (keyof BuildFilters)[]> = {
 export function without(filters: BuildFilters, field: FilterField): BuildFilters {
   const rest = { ...filters }
   for (const key of FIELD_KEYS[field]) delete rest[key]
+  if (rest.without === field) delete rest.without
   return rest
 }
 
@@ -237,20 +266,27 @@ export function fieldValue(
 ): string | undefined {
   switch (field) {
     case 'status':
-      return activeState(filters)?.label ?? filters.status ?? filters.review
+      return filters.state
+        ? STATE_LABEL[filters.state]
+        : (activeState(filters)?.label ?? filters.status ?? filters.review)
     case 'date':
       return dateText(filters)
     case 'author':
     case 'reviewer': {
       const value = filters[field]
-      if (value === undefined) return undefined
+      if (value === undefined)
+        return field === 'author' && filters.without === 'author' ? 'Unknown author' : undefined
       // `labels` is undefined while the names load: the value may be a user ID, so say nothing of it.
       return labels ? (labels.get(value) ?? value) : PENDING_NAME
     }
     case 'branch':
       return (
         filters.branch ??
-        (filters.branchContains === undefined ? undefined : `contains ${filters.branchContains}`)
+        (filters.branchContains !== undefined
+          ? `contains ${filters.branchContains}`
+          : filters.without === 'branch'
+            ? 'No branch'
+            : undefined)
       )
     default:
       return filters[field]

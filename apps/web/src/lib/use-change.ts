@@ -43,6 +43,8 @@ export interface Said {
   scope?: UndoScope
   /** What to say when the undo fails for no reason the server gave. */
   undoFailed?: string
+  /** Called once the person took it back. */
+  undone?: () => void
 }
 
 /**
@@ -70,8 +72,12 @@ export function runChange<V, R>(
       if (!pending.live()) return
       const said = change.said?.(answer, vars)
       if (!said) return
-      const { message, undo = null, scope = null, undoFailed } = said
-      toast.show(withUndo(message, undo, scope, refreshAll(queryClient), undoFailed))
+      const { message, undo = null, scope = null, undoFailed, undone } = said
+      const refresh = async () => {
+        await refreshAll(queryClient)()
+        undone?.()
+      }
+      toast.show(withUndo(message, undo, scope, refresh, undoFailed))
     },
     onError: () => pending.fail(),
     onSettled: () => pending.settle(),

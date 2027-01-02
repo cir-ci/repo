@@ -88,3 +88,49 @@
   color: var(--circi-text-tertiary);
   font-size: 12px;
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  /* The design has no sign-in page: this is its dialog, a framed panel on the chrome. */
+  .page {
+    padding: var(--circi-space-6) var(--circi-space-3);
+    background: var(--circi-surface-chrome);
+  }
+
+  .column:not([aria-busy]) {
+    gap: var(--circi-space-5);
+    box-sizing: border-box;
+    max-width: 424px;
+    padding: calc(var(--circi-space-4) * 2);
+    border: 1px solid var(--circi-line-subtle);
+    background: var(--circi-surface-panel);
+  }
+
+  .column.wide:not([aria-busy]) {
+    max-width: 640px;
+  }
+
+  .logo.logo {
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .title {
+    font-family: var(--circi-font-display);
+    font-size: var(--circi-text-title);
+    font-weight: var(--circi-display-weight);
+    font-stretch: var(--circi-display-stretch);
+    line-height: 1.15;
+    letter-spacing: 0;
+  }
+
+  .foot {
+    margin-top: var(--circi-space-5);
+  }
+
+  @media (max-width: 760px) {
+    .column:not([aria-busy]) {
+      padding: var(--circi-space-5) var(--circi-space-4);
+    }
+  }
+}

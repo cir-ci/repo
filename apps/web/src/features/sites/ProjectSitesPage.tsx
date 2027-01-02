@@ -14,6 +14,7 @@ import { useParams } from '@tanstack/react-router'
 
 import { capabilitiesQuery } from '#features/projects/api/index.ts'
 import { useCrumbNames } from '#features/projects/crumb-names.ts'
+import { ProjectTabsRow } from '#features/projects/ProjectTabs.tsx'
 import { useDocumentTitle } from '#lib/document-title.ts'
 import { crumbsFor, PageHeading } from '#lib/PageHeading.tsx'
 import { QueryBoundary } from '#lib/QueryBoundary.tsx'
@@ -39,6 +40,7 @@ export function ProjectSitesPage() {
   return (
     <>
       <PageHeading crumbs={crumbsFor(names)} title="Sites" />
+      <ProjectTabsRow workspace={workspace} project={project} current="sites" />
       <ProjectSitesBody workspace={workspace} project={project} />
     </>
   )

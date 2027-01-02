@@ -1,4 +1,4 @@
-import { Switch } from '@circi/ui'
+import { SettingsRow, SettingsSection, Switch, useDesign } from '@circi/ui'
 import { Navigate } from '@tanstack/react-router'
 
 import { Frame } from '#features/workspace-settings/Frame.tsx'
@@ -17,20 +17,30 @@ import { usePhone } from '#lib/use-phone.ts'
 export function ShortcutsPage() {
   useDocumentTitle('Keyboard shortcuts')
   const phone = usePhone()
+  const nextDesign = useDesign() === 'next'
   const enabled = useSingleKeyStore((s) => s.enabled)
   const setEnabled = useSingleKeyStore((s) => s.setEnabled)
   if (phone) return <Navigate to="/account/profile" replace />
+  const singleKey = (
+    <Switch
+      label="Single-key shortcuts"
+      description="Off: only shortcuts with ⌘ or ⌥ work."
+      checked={enabled}
+      onCheckedChange={(next) => {
+        setEnabled(next)
+        toast(`Single-key shortcuts ${next ? 'on' : 'off'}`)
+      }}
+    />
+  )
   return (
     <Frame crumbs={['Account', 'Keyboard shortcuts']} width="wide">
-      <Switch
-        label="Single-key shortcuts"
-        description="Off: only shortcuts with ⌘ or ⌥ work."
-        checked={enabled}
-        onCheckedChange={(next) => {
-          setEnabled(next)
-          toast(`Single-key shortcuts ${next ? 'on' : 'off'}`)
-        }}
-      />
+      {nextDesign ? (
+        <SettingsSection title="Keyboard shortcuts">
+          <SettingsRow>{singleKey}</SettingsRow>
+        </SettingsSection>
+      ) : (
+        singleKey
+      )}
       <ShortcutGroups focusable markSingleKey />
     </Frame>
   )

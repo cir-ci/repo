@@ -131,6 +131,8 @@ describe('the built dashboard', () => {
       const next = readFileSync(join(out, 'assets', file), 'utf8')
       expect(next).toContain('[data-circi-design=next]{--circi-')
       expect(next).toMatch(/\[data-circi-design=next\]\) \._root/)
+      // The loading screen's logo is the mark the app then draws.
+      expect(next).toMatch(/\.circi-boot img\{[^}]*content:url\("?\/assets\/mark-/)
     })
 
     it('shares the static Lucide icons in one file', () => {

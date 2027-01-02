@@ -97,6 +97,10 @@
 /* The next design, behind its switch (next-design.ts): options side by side, the chosen one filled
    and outlined in ink. */
 :where(:root[data-circi-design='next']) {
+  .link {
+    text-decoration: none;
+  }
+
   .root {
     padding: 0;
     background: var(--circi-surface-panel);

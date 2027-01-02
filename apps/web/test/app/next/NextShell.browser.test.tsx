@@ -19,7 +19,11 @@ const PHONE: [number, number] = [390, 844]
 
 let answers: Record<string, unknown>
 beforeEach(() => {
-  answers = nextRoutes()
+  answers = {
+    ...nextRoutes(),
+    // The Inbox marks the notification it shows as read.
+    'POST /api/inbox/n1/read': { id: 'n1', readAt: '2026-11-01T00:00:00.000Z' },
+  }
 })
 
 async function open(url: string, viewport = WIDE, beforeRender?: () => void) {
@@ -87,7 +91,7 @@ describe('the rail', () => {
   it.each([
     ['Home', '/', 'Home'],
     ['Reviews', '/workspaces/acme/reviews', 'Reviews'],
-    ['Triage', '/acme/web/triage', 'Triage'],
+    ['Triage', '/workspaces/acme/triage', 'Triage'],
     ['Insights', '/workspaces/acme/insights', 'Insights'],
   ])('%s opens its page and its own drawer', async (name, path, title) => {
     const { path: now } = await open('/inbox')
@@ -173,7 +177,7 @@ describe('the keyboard', () => {
   it('G T opens the triage of the workspace', async () => {
     const { path } = await open('/inbox')
     await key('gt')
-    await expect.poll(path).toBe('/acme/web/triage')
+    await expect.poll(path).toBe('/workspaces/acme/triage')
   })
 
   it('starts in the page after a rail link opened it', async () => {
@@ -320,7 +324,7 @@ describe('what the switch decides', () => {
   })
 
   it("leaves the workspace out of a page's path", async () => {
-    await open('/acme/web/triage')
+    await open('/acme/web/baselines')
     const trail = page.getByRole('navigation', { name: 'Breadcrumb' })
     await expect.element(trail.getByRole('link', { name: 'Web App' })).toBeVisible()
     expect(trail.element().textContent).not.toMatch(/acme/i)
@@ -370,13 +374,12 @@ describe('without a workspace', () => {
 })
 
 describe('odd sizes', () => {
-  it("keeps the drawer's button small beside a build's status row", async () => {
+  it("keeps the drawer's button small beside a build's full header", async () => {
     await open('/acme/web/builds/7', [800, 900])
-    // The status row is what pushes the button: it comes with the build.
-    await expect
-      .poll(() => document.querySelector('[data-panel] [data-header-status]'))
-      .not.toBeNull()
+    // The state, its menu and the facts are what squeeze the button: they come with the build.
+    await expect.element(page.getByRole('button', { name: 'More actions' }).first()).toBeVisible()
     expect(toggle().element().getBoundingClientRect().width).toBeLessThan(40)
+    expect(toggle().element().getBoundingClientRect().width).toBeGreaterThan(20)
   })
 
   it('has the account in sight in a short window', async () => {
@@ -402,21 +405,30 @@ describe('a narrow window', () => {
     const { path } = await open('/acme/web', NARROW)
     await toggle().click()
     await expect.poll(mode).toBe('over')
-    await page.getByRole('button', { name: 'Display' }).click()
+    // Where the page's Display button is: the page is out of reach, so the press lands on the shell.
+    const at = [...document.querySelectorAll('button')]
+      .find((b) => b.textContent === 'Display')!
+      .getBoundingClientRect()
+    await page
+      .elementLocator(document.querySelector('[data-mode]')!)
+      .click({ position: { x: at.x + 8, y: at.y + 8 } })
     await expect.poll(mode).toBe('closed')
     await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
     expect(path()).toBe('/acme/web')
   })
 
-  it("Escape in a field of the page is the field's own", async () => {
+  it('leaves nothing to tab to under it', async () => {
     await open('/inbox', NARROW)
-    await expect.element(page.getByRole('textbox', { name: 'Find notifications' })).toBeVisible()
     await toggle().click()
-    await expect.poll(mode).toBe('over')
-    page.getByRole('textbox', { name: 'Find notifications' }).element().focus()
+    await expect.poll(focused).toBe('Inbox')
+    for (let i = 0; i < 40; i++) {
+      // oxlint-disable-next-line no-await-in-loop -- one key after the other
+      await userEvent.tab()
+      expect(where()).not.toBe('page')
+    }
     await key('{Escape}')
-    await new Promise((done) => setTimeout(done, 100))
-    expect(mode()).toBe('over')
+    await expect.poll(mode).toBe('closed')
+    expect(where()).toBe('page')
   })
 
   it('a link in it opens its page and closes it', async () => {
@@ -463,47 +475,41 @@ describe('a phone', () => {
   })
 
   it.each(['/inbox', '/acme/web'])(
-    'a notification tapped in the sheet over %s shows its details, and only then is read',
+    'a notification tapped in the sheet over %s opens in the page, and only it is read at once',
     async (from) => {
       answers['POST /api/inbox/n3/read'] = { id: 'n3', readAt: '2026-11-01T00:00:00.000Z' }
-      const { calls } = await open(from, PHONE)
-      const read = () => calls.filter((c) => c.path.endsWith('/read')).map((c) => c.path)
+      const { calls, router } = await open(from, PHONE)
       await tab(/^Inbox/).click()
       await sheet('Inbox')
         .getByRole('link', { name: /Is the wider button/ })
         .click()
-      const details = page.getByRole('dialog', { name: 'Notification' })
-      await expect.element(details.getByText(/Is the wider button/).first()).toBeVisible()
-      await expect.poll(read).toEqual(['/api/inbox/n3/read'])
-      expect(sheet('Inbox').query()).toBeNull()
-      // The keyboard is in the details, not in the page below.
+      await expect.poll(() => router.state.location.href).toMatch(/^\/inbox\?.*item=n3$/)
       await expect
-        .poll(() => document.activeElement?.closest('[role="dialog"]') !== null)
+        .poll(() => document.querySelector('[data-panel] article')?.textContent)
+        .toContain('Is the wider button')
+      await expect
+        .poll(() => calls.some((c) => c.path === '/api/inbox/n3/read' && c.method === 'POST'))
         .toBe(true)
-      await key('{Escape}')
-      await expect.element(details).not.toBeInTheDocument()
-      await expect
-        .poll(() => document.activeElement?.closest('[data-row-id]')?.getAttribute('data-row-id'))
-        .toBe('n3')
+      await expect.element(sheet('Inbox')).not.toBeInTheDocument()
+      // The keyboard goes to the page that opened, not to the closed sheet's tab.
+      await expect.poll(() => document.activeElement?.closest('[data-panel]') !== null).toBe(true)
     },
   )
 
-  it.each(['/acme/web/triage', '/acme/web'])(
-    'an item tapped in the Triage sheet over %s shows its details',
-    async (from) => {
-      await open(from, PHONE)
-      await tab(/^Triage/).click()
-      await sheet('Triage')
-        .getByRole('link', { name: /pricing/ })
-        .click()
-      const details = page.getByRole('dialog', { name: 'Details' })
-      await expect.element(details.getByRole('heading', { name: /pricing/ })).toBeVisible()
-      await key('{Escape}')
-      await expect
-        .poll(() => document.activeElement?.closest('[data-row-id]')?.getAttribute('data-row-id'))
-        .toBe('no_baseline:pricing')
-    },
-  )
+  it('an item tapped in the Triage sheet opens in the page', async () => {
+    const { router } = await open('/acme/web', PHONE)
+    await tab(/^Triage/).click()
+    await sheet('Triage')
+      .getByRole('link', { name: /pricing/ })
+      .click()
+    await expect
+      .poll(() => router.state.location.search)
+      .toMatchObject({
+        item: 'web/no_baseline:pricing',
+      })
+    await expect.element(page.getByRole('heading', { level: 1, name: /pricing/ })).toBeVisible()
+    await expect.element(sheet('Triage')).not.toBeInTheDocument()
+  })
 
   it.each([
     ['Insights', '/workspaces/acme/insights'],

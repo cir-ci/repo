@@ -48,3 +48,11 @@
 .note {
   min-height: 1lh;
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .swatch,
+  .dot {
+    border-radius: 0;
+  }
+}

@@ -4,6 +4,18 @@ export namespace View {
    * (`@circi/core`'s `BuildFilterValues` is the server-side twin; the contract check ties them).
    */
   export interface Filters {
+    /** What the dashboard calls the build, in one word. Newer servers only. */
+    state?:
+      | 'uploading'
+      | 'processing'
+      | 'failed'
+      | 'expired'
+      | 'rejected'
+      | 'no_changes'
+      | 'approved'
+      | 'review'
+    /** Only builds with no known author, or no branch. Newer servers only. */
+    without?: 'author' | 'branch'
     status?: 'pending' | 'uploading' | 'processing' | 'complete' | 'error' | 'expired'
     review?: 'pending' | 'approved' | 'rejected'
     /** Exactly this branch. */

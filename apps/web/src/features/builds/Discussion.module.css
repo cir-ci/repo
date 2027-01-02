@@ -268,3 +268,8 @@
   outline: 2px solid var(--circi-accent-text);
   outline-offset: 2px;
 }
+
+/* A control before the submit button pushes it to the other end. */
+.before {
+  margin-right: auto;
+}

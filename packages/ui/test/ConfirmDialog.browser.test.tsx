@@ -44,6 +44,21 @@ describe('ConfirmDialog', () => {
     await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument()
   })
 
+  it('confirms once when the button is pressed again while the dialog closes', async () => {
+    const onConfirm = vi.fn<() => void>()
+    await render(<Harness onConfirm={onConfirm} />)
+    await page.getByRole('button', { name: 'Open' }).click()
+    const button = page.getByRole('button', { name: 'Delete' }).element()
+    if (!(button instanceof HTMLButtonElement)) throw new Error('not a button')
+    button.click()
+    // Closed by now, and still on the page while it fades out.
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(button.isConnected).toBe(true)
+    button.click()
+    await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument()
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+  })
+
   it('Cancel and Escape close it without confirming', async () => {
     const onConfirm = vi.fn<() => void>()
     await render(<Harness onConfirm={onConfirm} />)
@@ -96,5 +111,22 @@ describe('ConfirmDialog', () => {
     await opener.click()
     await expect.element(page.getByRole('textbox')).toHaveValue('')
     await expect.element(page.getByRole('button', { name: 'Delete' })).toBeDisabled()
+  })
+
+  it('can confirm with the primary button, for what can be undone', async () => {
+    await render(
+      <ConfirmDialog
+        open
+        onOpenChange={() => {}}
+        title="Approve all 3?"
+        description="One wasn't opened."
+        confirmLabel="Approve all"
+        confirmVariant="primary"
+        onConfirm={() => {}}
+      />,
+    )
+    await expect
+      .element(page.getByRole('button', { name: 'Approve all' }))
+      .toHaveAttribute('data-variant', 'primary')
   })
 })

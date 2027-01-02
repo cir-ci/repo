@@ -23,14 +23,27 @@ export interface Crumb {
 
 type Named = { slug: string; name: string }
 
+const WORKSPACE_TOOLTIP = 'Workspace: opens the Inbox'
+
 /** The workspace's crumb: its display name, linking to its Inbox. */
 export function workspaceCrumb(workspace: Named): Crumb {
-  return { label: workspace.name, link: { to: '/inbox' }, tooltip: 'Workspace: opens the Inbox' }
+  return { label: workspace.name, link: { to: '/inbox' }, tooltip: WORKSPACE_TOOLTIP }
 }
 
-/** The next design's crumbs: its rail shows the workspace, so the crumb that links to it goes. */
-export const withoutWorkspace = (crumbs: readonly Crumb[]): readonly Crumb[] =>
-  crumbs.filter((c) => c.link?.to !== '/inbox')
+/**
+ * The next design's crumbs: its rail shows the workspace, so the crumb that links to it goes. In
+ * settings, whose menu is beside the page, only what the page is about stays: "Web App / General".
+ */
+export function withoutWorkspace(crumbs: readonly Crumb[]): readonly Crumb[] {
+  const project = crumbs.findIndex((c) => c.link?.to === '/$workspace/$project/settings')
+  return crumbs
+    .slice(Math.max(project, 0))
+    .filter(
+      (c) =>
+        c.tooltip !== WORKSPACE_TOOLTIP &&
+        !(c.label === 'Settings' && c.link?.to === '/workspaces/$workspace/settings'),
+    )
+}
 
 /** A project's crumb: its display name, linking to its Builds page. */
 export function projectCrumb(workspace: string, project: Named): Crumb {

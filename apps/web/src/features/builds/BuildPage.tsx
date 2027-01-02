@@ -1,10 +1,9 @@
-import type { Build } from '@circi/api'
-import { Delayed, ListSkeleton, Skeleton, useAnnounce } from '@circi/ui'
+import { Delayed, ListSkeleton, Skeleton, useDesign } from '@circi/ui'
 import { useQuery } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
-import { useEffect, useRef } from 'react'
+import { lazy } from 'react'
 
-import { buildQuery, isActive } from '#features/builds/api/index.ts'
+import { buildQuery } from '#features/builds/api/index.ts'
 import { useCrumbNames } from '#features/projects/crumb-names.ts'
 import { useDocumentTitle } from '#lib/document-title.ts'
 import { ErrorState } from '#lib/ErrorState.tsx'
@@ -13,10 +12,20 @@ import { crumbsFor, PageHeading, projectBuildsCrumb } from '#lib/PageHeading.tsx
 import { buildTitle } from './build-title.ts'
 import { BuildReview } from './BuildReview.tsx'
 import { ROUTE } from './search.ts'
+import { useProcessingAnnouncement } from './use-processing-announcement.ts'
 
 import styles from './BuildPage.module.css'
 
+const NextBuildPage = lazy(() =>
+  import('./next/review/NextBuildPage.tsx').then((m) => ({ default: m.NextBuildPage })),
+)
+
+/** The review of a build, in the design in force. */
 export function BuildPage() {
+  return useDesign() === 'next' ? <NextBuildPage /> : <TodayBuildPage />
+}
+
+function TodayBuildPage() {
   const params = useParams({ from: ROUTE })
   const number = Number(params.number)
   const { data, error, refetch } = useQuery(buildQuery(params.workspace, params.project, number))
@@ -60,21 +69,4 @@ export function BuildPage() {
       )}
     </div>
   )
-}
-
-/** Tells screen reader users once when a build they're watching finishes processing. */
-function useProcessingAnnouncement(data: Build.Detail | undefined) {
-  const announce = useAnnounce()
-  const wasActive = useRef<boolean | undefined>(undefined)
-  useEffect(() => {
-    if (!data) return
-    const active = isActive(data.build.status)
-    if (wasActive.current && !active) {
-      const c = data.build.counts
-      announce(
-        `Build #${data.build.number} processed: ${c.changed} changed, ${c.added} added, ${c.removed} removed.`,
-      )
-    }
-    wasActive.current = active
-  }, [data, announce])
 }

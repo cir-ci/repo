@@ -21,7 +21,6 @@ import { Fragment, type ReactNode, useState } from 'react'
 
 import { NavLink } from '#app/NavLink.tsx'
 import { returnTarget } from '#app/settings-return.ts'
-import { PROJECT_SETTINGS_PAGES, type ProjectSettingsKey } from '#app/shell-model.ts'
 import { workspacesQuery } from '#features/instance/api/admin.ts'
 import { onInstancePage } from '#features/instance/hub-model.ts'
 import { capabilitiesQuery } from '#features/projects/api/index.ts'
@@ -30,6 +29,7 @@ import { useSettingsReturnStore } from '#lib/stores/settings-return-store.ts'
 import { useChosenWorkspace } from '#lib/stores/workspace-store.ts'
 import { usePhone } from '#lib/use-phone.ts'
 
+import { PROJECT_PAGE_PATHS, projectPages } from './project-pages.ts'
 import {
   currentSettingsGroup,
   orderedSettingsGroups,
@@ -55,7 +55,7 @@ import styles from './SettingsNav.module.css'
  * phone it is the body of the settings sections sheet (`SettingsSections`): no Back row (the
  * header's Close is the way out) and no Hide button.
  */
-export function SettingsNav({ back: withBack = true }: SettingsNav.Props = {}) {
+export function SettingsNav() {
   const phone = usePhone()
   const { data: caps } = useQuery(capabilitiesQuery())
   const pathname = useRouterState({ select: (s) => s.location.pathname })
@@ -270,7 +270,7 @@ export function SettingsNav({ back: withBack = true }: SettingsNav.Props = {}) {
 
   return (
     <>
-      {phone || !withBack ? null : (
+      {phone ? null : (
         <div className={styles.header}>
           <SettingsBack />
         </div>
@@ -309,26 +309,6 @@ export function SettingsBack() {
   )
 }
 
-export namespace SettingsNav {
-  export interface Props {
-    /** False where the way back is drawn apart (the next design's drawer). True. */
-    back?: boolean
-  }
-}
-
-const PROJECT_PAGE_PATHS = {
-  general: '/$workspace/$project/settings/general',
-  members: '/$workspace/$project/settings/members',
-  token: '/$workspace/$project/settings/token',
-  reviews: '/$workspace/$project/settings/reviews',
-  webhooks: '/$workspace/$project/settings/webhooks',
-  'ignore-regions': '/$workspace/$project/settings/ignore-regions',
-  sites: '/$workspace/$project/settings/sites',
-} as const satisfies Record<ProjectSettingsKey, string>
-
-/** Pages of a project's settings every member has; the rest are for owners and admins. */
-const MEMBER_PAGES: ReadonlySet<ProjectSettingsKey> = new Set(['members', 'ignore-regions'])
-
 /**
  * The open project's settings pages (General, Members, CI token, ...) under its entry, so its
  * sub-pages have sibling navigation without leaving settings. Owners and admins get all of them,
@@ -347,19 +327,17 @@ function ProjectSections({
   pathname: string
   canManage: boolean
 }) {
-  return PROJECT_SETTINGS_PAGES.filter((page) => canManage || MEMBER_PAGES.has(page.key)).map(
-    (page) => (
-      <NavLink
-        key={page.key}
-        sub
-        to={PROJECT_PAGE_PATHS[page.key]}
-        params={{ workspace, project }}
-        selected={pathname === `${base}${page.path}` || pathname.startsWith(`${base}${page.path}/`)}
-      >
-        {page.label}
-      </NavLink>
-    ),
-  )
+  return projectPages(canManage).map((page) => (
+    <NavLink
+      key={page.key}
+      sub
+      to={PROJECT_PAGE_PATHS[page.key]}
+      params={{ workspace, project }}
+      selected={pathname === `${base}${page.path}` || pathname.startsWith(`${base}${page.path}/`)}
+    >
+      {page.label}
+    </NavLink>
+  ))
 }
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)

@@ -1,6 +1,5 @@
 import type { Build } from '@circi/api'
 import {
-  Banner,
   Button,
   CopyIcon,
   IconButton,
@@ -15,33 +14,31 @@ import {
   UserPlusIcon,
 } from '@circi/ui'
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate, useRouter, useSearch } from '@tanstack/react-router'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { ShortcutsDialog } from '#app/ShortcutsDialog.tsx'
-import { baselineLink } from '#features/baselines/links.ts'
 import {
   commentsQuery,
   useAddComment,
   useMentionMembers,
   useSetCommentRegion,
 } from '#features/builds/api/discussion.ts'
-import { flakyQuery, isActive } from '#features/builds/api/index.ts'
+import { isActive } from '#features/builds/api/index.ts'
 import { regionThreads } from '#features/regions/geometry.ts'
 import { authClient } from '#lib/auth-client.ts'
 import { handFocusTo } from '#lib/list-keys.ts'
 import { crumbsFor, PageHeading, projectBuildsCrumb } from '#lib/PageHeading.tsx'
 import { PaneHandle, paneVars } from '#lib/PaneHandle.tsx'
-import { copyLinkItem, copyText, menuEntries, openInNewTabItem, separator } from '#lib/row-menu.ts'
 import { isAvailable, SHORTCUTS, useShortcutHandlers } from '#lib/shortcuts.ts'
 import { usePaneWidth } from '#lib/stores/pane-store.ts'
 import { toast } from '#lib/toast.ts'
 import { useCopy } from '#lib/use-copy.ts'
 import { useListNavigation } from '#lib/use-list-navigation.ts'
 import { usePhone } from '#lib/use-phone.ts'
-import { useTrackedSelection } from '#lib/use-tracked-selection.ts'
 
 import { buildTitle } from './build-title.ts'
+import { BuildNotices } from './BuildNotices.tsx'
 import { MoreAction, PhoneBuildMore, PhoneReviewBar } from './BuildPhone.tsx'
 import { BuildStateLabel } from './BuildStateLabel.tsx'
 import { shotDecision, shotReview } from './diff-status.ts'
@@ -52,23 +49,17 @@ import { SnapshotIssues } from './LinkedIssues.tsx'
 import { usePreloadShots } from './preload-shots.ts'
 import { apiSide, draftOf, type RegionDraft } from './region-draft.ts'
 import { RequestReviewPicker } from './RequestReviewPicker.tsx'
-import {
-  defaultShot,
-  groupShots,
-  isReviewable,
-  neighbour,
-  nextToReview,
-  orderShots,
-  reviewProgress,
-  unreadableCount,
-} from './review-model.ts'
+import { isReviewable, neighbour, nextToReview, reviewProgress } from './review-model.ts'
 import { ReviewActions, ReviewRejectDialog, useReviewControls } from './ReviewActions.tsx'
 import { ReviewSidebar, type SidebarTab } from './ReviewSidebar.tsx'
 import { ReviewTarget } from './ReviewTarget.tsx'
 import { ROUTE, type ViewMode } from './search.ts'
-import { useShotHref, useShotLinks } from './shot-links.ts'
+import { useShotLinks } from './shot-links.ts'
 import { ShotList } from './ShotList.tsx'
 import { commentCount, threadCounts } from './timeline.ts'
+import { useBuildShots } from './use-build-shots.ts'
+import { useLinkedComment } from './use-linked-comment.ts'
+import { useShotMenu } from './use-shot-menu.ts'
 import { Watchers } from './Watchers.tsx'
 
 import page from './BuildPage.module.css'
@@ -84,7 +75,6 @@ export function BuildReview({ data, designEnabled = false }: BuildReview.Props) 
   const { build, baseline, project } = data
   const search = useSearch({ from: ROUTE })
   const navigate = useNavigate({ from: ROUTE })
-  const router = useRouter()
   const mode: ViewMode = search.mode ?? 'side'
   const active = isActive(build.status)
   const [helpOpen, setHelpOpen] = useState(false)
@@ -103,28 +93,7 @@ export function BuildReview({ data, designEnabled = false }: BuildReview.Props) 
   const [moreOpen, setMoreOpen] = useState(false)
   const { copy } = useCopy()
 
-  // Flaky screenshots are set aside, but the page works without knowing them.
-  const { data: flakyReport } = useQuery({
-    ...flakyQuery(project.workspaceSlug, project.slug),
-    enabled: !active,
-  })
-  const flaky = useMemo(() => new Set(flakyReport?.flaky.map((f) => f.name) ?? []), [flakyReport])
-  const groups = useMemo(() => groupShots(data.diffs, flaky), [data.diffs, flaky])
-  const ordered = useMemo(() => orderShots(groups), [groups])
-  // By name: a re-run gives every comparison a new ID.
-  const { selected, handovers, choose, act } = useTrackedSelection({
-    items: ordered,
-    getId: (d) => d.name,
-    rowId: (d) => d.id,
-    chosen: search.shot,
-    onChoose: (shot) => void navigate({ search: (prev) => ({ ...prev, shot }), replace: true }),
-    scope: 'build',
-    first: defaultShot(groups),
-    refusal: {
-      lost: 'That screenshot is no longer in this build. Choose another to go on.',
-      missing: "The screenshot you opened isn't in this build. Choose another to go on.",
-    },
-  })
+  const { groups, ordered, selected, handovers, choose, act } = useBuildShots(data)
   const selectedGroup = groups.find((g) => selected && g.items.includes(selected))?.kind
   const addComment = useAddComment(project.workspaceSlug, project.slug, build.number)
   const setRegion = useSetCommentRegion(project.workspaceSlug, project.slug, build.number)
@@ -149,7 +118,6 @@ export function BuildReview({ data, designEnabled = false }: BuildReview.Props) 
     if (shot) choose(shot.name)
   }
   const { links, open: openShot } = useShotLinks()
-  const hrefOf = useShotHref()
   // The same function between renders, for the rows. On a phone the list is a sheet over the viewer.
   const openRow = useCallback(
     (shot: Build.DiffItem) => {
@@ -193,29 +161,16 @@ export function BuildReview({ data, designEnabled = false }: BuildReview.Props) 
   const threads = useMemo(() => threadCounts(comments.data?.comments ?? []), [comments.data])
   const pinned = selected ? regionThreads(comments.data?.comments ?? [], selected.name) : []
 
-  // A link to a comment (the inbox's "mentioned you"): once the comments are in, show the
-  // thread's snapshot and mark the thread. Done once per link.
-  const linked = search.comment
-  const [linkedDone, setLinkedDone] = useState<string | undefined>(undefined)
-  const allComments = comments.data?.comments
-  const linkedComment = linked ? allComments?.find((c) => c.id === linked) : undefined
-  const linkedRoot = linkedComment
-    ? (allComments?.find((c) => c.id === linkedComment.parentId) ?? linkedComment)
-    : undefined
-  if (linked && linkedRoot && linkedDone !== linked) {
-    setLinkedDone(linked)
-    setTab('comments')
-    setFocusedComment(linkedRoot.id)
-    if (phone) setCommentsOpen(true)
-  }
-  const linkedShot = linkedRoot?.snapshotName
-  const shotShown = useRef<string | undefined>(undefined)
-  useEffect(() => {
-    if (!linked || !linkedShot || shotShown.current === linked) return
-    if (!ordered.some((d) => d.name === linkedShot)) return
-    shotShown.current = linked
-    void navigate({ search: (prev) => ({ ...prev, shot: linkedShot }), replace: true })
-  }, [linked, linkedShot, ordered, navigate])
+  useLinkedComment({
+    linked: search.comment,
+    comments: comments.data?.comments,
+    ordered,
+    onThread: (id) => {
+      setTab('comments')
+      setFocusedComment(id)
+      if (phone) setCommentsOpen(true)
+    },
+  })
 
   // C: open the Comments tab and put the cursor in its field once it is on screen.
   const [wantsComposer, setWantsComposer] = useState(0)
@@ -258,44 +213,7 @@ export function BuildReview({ data, designEnabled = false }: BuildReview.Props) 
   const hasBaseline = baseline !== null
   const buildReview = shotReview(build)
   const progress = reviewProgress(data.diffs, buildReview)
-  // Only what needs saying sits under the header: nothing otherwise. The comparison itself
-  // ("Compared with build #33 ...") is in the Details tab.
-  const fallbackBanner = baselineBanner(data)
-  const unreadable = build.status === 'complete' ? unreadableCount(data.diffs) : 0
-  const hasNotices =
-    fallbackBanner !== null ||
-    Boolean(review.error) ||
-    Boolean(build.errorMessage) ||
-    active ||
-    unreadable > 0
-
-  /** A screenshot row's right-click menu: its decisions (hidden when not allowed), name, and baseline. */
-  const shotMenu = (d: Build.DiffItem) => {
-    const href = hrefOf(links, d.name)
-    return menuEntries([
-      {
-        label: 'Open',
-        onSelect: () =>
-          void navigate({ search: (prev) => ({ ...prev, shot: d.name }), replace: true }),
-      },
-      openInNewTabItem(href),
-      copyLinkItem(href),
-      { label: 'Copy name', onSelect: () => void copyText(d.name, 'Name') },
-      (review.canApproveFor(d) || review.canRejectFor(d)) && separator,
-      review.canApproveFor(d) && { label: 'Approve', onSelect: () => review.approveFor(d) },
-      review.canRejectFor(d) && {
-        label: 'Reject',
-        tone: 'danger',
-        onSelect: () => review.askRejectFor(d),
-      },
-      d.base !== null && separator,
-      d.base !== null && {
-        label: 'View baseline',
-        onSelect: () =>
-          void router.navigate(baselineLink(project.workspaceSlug, project.slug, d.name)),
-      },
-    ])
-  }
+  const shotMenu = useShotMenu(project, review, links)
 
   const shotList = (
     <nav ref={listRef} aria-label="Screenshots" className={phone ? styles.sheetList : page['list']}>
@@ -388,24 +306,7 @@ export function BuildReview({ data, designEnabled = false }: BuildReview.Props) 
         afterOwnRow
       />
 
-      {hasNotices ? (
-        <div className={page['context']}>
-          {fallbackBanner}
-          {review.error ? <Banner tone="danger">{review.error.message}</Banner> : null}
-          {build.errorMessage ? <Banner tone="danger">{build.errorMessage}</Banner> : null}
-          {unreadable > 0 ? (
-            <Banner tone="danger">
-              {unreadable === 1
-                ? "1 screenshot couldn't be read"
-                : `${unreadable} screenshots couldn't be read`}
-              , so this build can't pass. Upload it again with valid PNGs.
-            </Banner>
-          ) : null}
-          {active ? (
-            <Banner tone="info">Processing screenshots. This page updates when it's done.</Banner>
-          ) : null}
-        </div>
-      ) : null}
+      <BuildNotices data={data} error={review.error} className={page['context']} />
 
       {build.status === 'expired' ? (
         <EmptyState icon={<HourglassIcon />} title="This build has expired">
@@ -608,35 +509,4 @@ export namespace BuildReview {
     /** Offers the Design compare mode (key 5); false until the Figma integration lands (Phase D). */
     designEnabled?: boolean
   }
-}
-
-/**
- * A banner where the comparison needs a warning: the first build (nothing to compare with) or a
- * fallback baseline. A normal comparison says nothing here; the Details tab names it.
- */
-function baselineBanner({ build, baseline }: Build.Detail) {
-  if (isActive(build.status) || build.status === 'expired') return null
-  if (!baseline) {
-    // Only the project's very first build is "the first build"; a later one with nothing to
-    // compare against has no approved baseline yet.
-    return (
-      <Banner tone="info">
-        {build.number === 1
-          ? "This is the first build, so every screenshot is new. Later builds are compared with it once it's approved."
-          : "There's no approved baseline to compare with yet, so every screenshot shows as new. Later builds are compared with this one once it's approved."}
-      </Banner>
-    )
-  }
-  if (build.baselineSource !== 'fallback') return null
-  return (
-    <Banner tone="warning">
-      Compared with build #{baseline.number} on {baseline.branch ?? 'an unknown branch'} (
-      <Text variant="mono" title={baseline.commitSha}>
-        {baseline.commitSha.slice(0, 7)}
-      </Text>
-      ), the latest on the default branch, because this build's git history wasn't available.
-      Changes merged since this branch was created may show up here. Fetch more history in CI (for
-      example <code>fetch-depth: 0</code>) for an exact comparison.
-    </Banner>
-  )
 }

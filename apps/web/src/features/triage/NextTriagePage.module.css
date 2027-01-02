@@ -1,0 +1,40 @@
+.handled,
+.quiet {
+  color: var(--circi-text-tertiary);
+}
+
+.glyph {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 27px;
+}
+
+.only {
+  padding: var(--circi-space-5);
+  background: var(--circi-stage);
+  color: var(--circi-text-secondary);
+}
+
+.only > img {
+  display: block;
+  width: 100%;
+  max-width: 640px;
+  height: auto;
+  margin: 0 auto;
+}
+
+.evidence {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.evidence a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

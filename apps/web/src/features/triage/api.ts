@@ -1,6 +1,12 @@
 import type { Snapshot, Triage, TriageKind, Undo } from '@circi/api'
 import { flakyReasonText } from '@circi/core'
-import { infiniteQueryOptions, queryOptions, useQuery } from '@tanstack/react-query'
+import type { Status } from '@circi/ui'
+import {
+  type InfiniteData,
+  infiniteQueryOptions,
+  queryOptions,
+  useQuery,
+} from '@tanstack/react-query'
 import type { NavigateOptions } from '@tanstack/react-router'
 
 import { projectPath, workspacePath } from '#lib/api-paths.ts'
@@ -52,16 +58,74 @@ export const KIND_LABEL: Record<TriageKind, string> = {
   failed: 'Failed',
 }
 
+export const KIND_STATUS: Record<TriageKind, Status> = {
+  flaky: 'flaky',
+  no_baseline: 'no-baseline',
+  failed: 'failed',
+}
+
 export const KIND_ORDER: readonly TriageKind[] = ['flaky', 'no_baseline', 'failed']
 
 /** The identity of an item in the queue, as a DOM id and a selection key. */
 export const itemId = (item: Pick<Triage.Item, 'kind' | 'key'>) => `${item.kind}:${item.key}`
 
+/** The identity of an item among those of every project (`web/flaky:home`). */
+export const workspaceItemId = (item: Pick<Triage.Item, 'kind' | 'key' | 'project'>) =>
+  `${item.project.slug}/${itemId(item)}`
+
+/** The project and the item's own ID of a `workspaceItemId`; undefined for anything else. */
+export function readWorkspaceItemId(
+  id: string | undefined,
+): { project: string; item: string } | undefined {
+  const at = id?.indexOf('/') ?? -1
+  // A project's slug has no colon: what has one before the slash is an item's own ID.
+  if (!id || at < 1 || id.slice(0, at).includes(':')) return undefined
+  return { project: id.slice(0, at), item: id.slice(at + 1) }
+}
+
+/** An item in the whole workspace's queue, selected. */
+export const workspaceItemLink = (
+  workspace: string,
+  item: Triage.Item,
+  find = '',
+): NavigateOptions => ({
+  to: '/workspaces/$workspace/triage',
+  params: { workspace },
+  search: { item: workspaceItemId(item), ...(find ? { q: find } : {}) },
+})
+
+/** The build page, with the item's screenshot selected (`?shot=`) when it has one. */
+export const openInBuild = (
+  workspace: string,
+  project: string,
+  item: { build: { number: number }; snapshotName: string | null },
+): NavigateOptions => ({
+  to: '/$workspace/$project/builds/$number',
+  params: { workspace, project, number: String(item.build.number) },
+  ...(item.snapshotName ? { search: { shot: item.snapshotName } } : {}),
+})
+
+/** What a find text is looked for in: the screenshot, the build, its branch and commit, the kind and the assignee. */
+export const triageFields = (item: Triage.Item) => [
+  item.snapshotName,
+  `Build #${item.build.number}`,
+  `#${item.build.number}`,
+  item.build.branch,
+  item.build.commitSha,
+  KIND_LABEL[item.kind],
+  item.assignee?.name,
+]
+
 /** An item in its project's queue, selected. */
-export const triageItemLink = (workspace: string, item: Triage.Item): NavigateOptions => ({
+export const triageItemLink = (
+  workspace: string,
+  item: Triage.Item,
+  /** The find text, which the link keeps. */
+  find = '',
+): NavigateOptions => ({
   to: '/$workspace/$project/triage',
   params: { workspace, project: item.project.slug },
-  search: { item: itemId(item) },
+  search: { item: itemId(item), ...(find ? { q: find } : {}) },
 })
 
 export interface TriageGroup {
@@ -245,6 +309,116 @@ export function snoozeBody(
     : { ...ref, choice: choice.kind }
 }
 
+/** The same changes in the workspace's lists, whose items are of several projects. */
+type Target = Triage.Item
+const isTarget = (item: Triage.Item, target: Target) =>
+  item.project.slug === target.project.slug && same(item, target)
+
+const add = (n: number, by: number) => Math.max(0, n + by)
+
+/** One change to a workspace list: its items, and how the counts go with it. */
+function withList(
+  list: Triage.WorkspaceList,
+  target: Target,
+  /** What it becomes in this list; null takes it out. */
+  next: Triage.Item | null,
+  counted: { open: number; snoozed: number },
+): Triage.WorkspaceList {
+  const { open, snoozed, projects } = list.counts
+  return {
+    ...list,
+    items: list.items.flatMap((i) => (isTarget(i, target) ? (next ? [next] : []) : [i])),
+    counts: {
+      open: {
+        ...open,
+        [target.kind]: add(open[target.kind], counted.open),
+        total: add(open.total, counted.open),
+      },
+      snoozed: add(snoozed, counted.snoozed),
+      // oxlint-disable-next-line oxc/no-map-spread -- the cached list must stay as it is
+      projects: projects.map((p) =>
+        p.slug === target.project.slug ? { ...p, open: add(p.open, counted.open) } : p,
+      ),
+    },
+  }
+}
+
+const asleep = (item: Triage.Item, choice: SnoozeChoice): Triage.Item => ({
+  ...item,
+  snoozed: true,
+  snoozeKind: choice.kind,
+  snoozedUntil: choice.kind === 'date' ? choice.date : null,
+})
+const awake = (item: Triage.Item): Triage.Item => ({
+  ...item,
+  snoozed: false,
+  snoozeKind: null,
+  snoozedUntil: null,
+})
+
+type ListChange = { assignee: Triage.Item['assignee'] } | { choice: SnoozeChoice } | 'wake' | 'gone'
+
+/**
+ * A workspace list after a change to one item. `which` is the list: an item that falls asleep
+ * leaves the lists of what waits and joins the snoozed ones, and the other way round.
+ */
+export function withChange(
+  list: Triage.WorkspaceList,
+  which: TriageKind | 'open' | 'snoozed',
+  target: Triage.Item,
+  change: ListChange,
+): Triage.WorkspaceList {
+  const has = list.items.some((i) => isTarget(i, target))
+  const joined = (item: Triage.Item): Triage.WorkspaceList =>
+    has ? list : { ...list, items: [...list.items, item] }
+  if (change === 'gone')
+    return withList(
+      list,
+      target,
+      null,
+      target.snoozed ? { open: 0, snoozed: -1 } : { open: -1, snoozed: 0 },
+    )
+  if (change === 'wake')
+    return which === 'snoozed'
+      ? withList(list, target, null, { open: 1, snoozed: -1 })
+      : withList(
+          which === 'open' || which === target.kind ? joined(awake(target)) : list,
+          target,
+          awake(target),
+          { open: 1, snoozed: -1 },
+        )
+  if ('choice' in change)
+    return which === 'snoozed'
+      ? withList(joined(asleep(target, change.choice)), target, asleep(target, change.choice), {
+          open: -1,
+          snoozed: 1,
+        })
+      : withList(list, target, null, { open: -1, snoozed: 1 })
+  return {
+    ...list,
+    items: list.items.map((i) => (isTarget(i, target) ? { ...i, assignee: change.assignee } : i)),
+  }
+}
+
+/** The workspace's cached lists with the change: the first answer, each kind's pages, the snoozed ones. */
+const workspacePatches = (workspace: string, target: Triage.Item, change: ListChange) => [
+  patchOf<Triage.WorkspaceList>(keys.workspaceTriage(workspace, 'open'), (list) =>
+    withChange(list, 'open', target, change),
+  ),
+  ...([...KIND_ORDER, 'snoozed'] as const).map((which) =>
+    patchOf<InfiniteData<Triage.WorkspaceList>>(keys.workspaceTriage(workspace, which), (data) => ({
+      ...data,
+      pages: data.pages.map((page, i) => {
+        // An item joins the last page only; it leaves whichever has it.
+        const joins =
+          (change === 'wake' && which !== 'snoozed') ||
+          (typeof change === 'object' && 'choice' in change && which === 'snoozed')
+        return joins && i < data.pages.length - 1 ? page : withChange(page, which, target, change)
+      }),
+    })),
+  ),
+]
+
 // -- The screenshot ------------------------------------------------------------------------------
 
 /**
@@ -275,52 +449,61 @@ export function useItemImage(workspace: string, project: string, item: Triage.It
   })
   const image =
     history.data?.default.find((e) => e.build.number === item?.build.number)?.image ?? null
-  return { image, loading: name !== undefined && history.isPending }
+  return {
+    image,
+    loading: name !== undefined && history.isPending,
+    error: history.error,
+    retry: () => void history.refetch(),
+  }
 }
 
 // -- Changes -------------------------------------------------------------------------------------
 
 /**
- * A change to one item: the queue shows it at once (`apply`), the toast says `message` and, when
- * the server can take it back, offers Undo.
+ * A change to one item of any project of the workspace: its queue and the workspace's lists show it
+ * at once (`apply`, `inLists`), the toast says `message` and, when the server can take it back,
+ * offers Undo.
  */
-function useTriageChange<V extends { ref: Ref }, R extends object>(
+function useTriageChange<V extends { ref: Triage.Item }, R extends object>(
   workspace: string,
-  project: string,
   message: (vars: V) => string,
   apply: (queue: Triage.Queue, vars: V) => Triage.Queue,
-  send: (vars: V) => Promise<R & { undo?: Undo.Token | null }>,
+  inLists: (vars: V) => ListChange,
+  send: (vars: V, project: string) => Promise<R & { undo?: Undo.Token | null }>,
 ) {
   return useChange({
     what: 'update the item',
-    send,
+    send: (vars: V) => send(vars, vars.ref.project.slug),
     patches: (vars: V) => [
-      patchOf<Triage.Queue>(keys.triage(workspace, project), (queue) => apply(queue, vars)),
+      patchOf<Triage.Queue>(keys.triage(workspace, vars.ref.project.slug), (queue) =>
+        apply(queue, vars),
+      ),
+      ...workspacePatches(workspace, vars.ref, inLists(vars)),
     ],
-    refresh: () => [
-      keys.triage(workspace, project),
+    refresh: ({ ref }) => [
+      keys.triage(workspace, ref.project.slug),
       keys.workspaceTriage(workspace),
       keys.sidebar(),
     ],
     said: (answer, vars) => ({
       message: message(vars),
       undo: answer.undo ?? null,
-      scope: { workspace, project },
+      scope: { workspace, project: vars.ref.project.slug },
     }),
     // Assigning and dismissing one item must arrive in that order; other items don't wait.
-    queue: ({ ref }) => `triage:${workspace}/${project}/${itemId(ref)}`,
+    queue: ({ ref }) => `triage:${workspace}/${ref.project.slug}/${itemId(ref)}`,
   })
 }
 
-export function useAssignTriage(workspace: string, project: string) {
+export function useAssignTriage(workspace: string) {
   return useTriageChange(
     workspace,
-    project,
     // Only ever yourself: the page has no way to assign someone else.
-    (v: { ref: Ref; assignee: Triage.Item['assignee'] }) =>
+    (v: { ref: Triage.Item; assignee: Triage.Item['assignee'] }) =>
       v.assignee ? 'Assigned to you' : 'Unassigned',
     (queue, v) => withAssignee(queue, v.ref, v.assignee),
-    (v) =>
+    (v) => ({ assignee: v.assignee }),
+    (v, project) =>
       post<Triage.ItemState>(projectPath(workspace, project, 'triage', 'assign'), {
         ...refOf(v.ref),
         assigneeId: v.assignee?.id ?? null,
@@ -328,13 +511,13 @@ export function useAssignTriage(workspace: string, project: string) {
   )
 }
 
-export function useSnoozeTriage(workspace: string, project: string) {
+export function useSnoozeTriage(workspace: string) {
   return useTriageChange(
     workspace,
-    project,
     () => 'Snoozed',
-    (queue, v: { ref: Ref; choice: SnoozeChoice }) => withSnoozed(queue, v.ref, v.choice),
-    (v) =>
+    (queue, v: { ref: Triage.Item; choice: SnoozeChoice }) => withSnoozed(queue, v.ref, v.choice),
+    (v) => ({ choice: v.choice }),
+    (v, project) =>
       post<Triage.ItemState>(
         projectPath(workspace, project, 'triage', 'snooze'),
         snoozeBody(refOf(v.ref), v.choice),
@@ -342,24 +525,24 @@ export function useSnoozeTriage(workspace: string, project: string) {
   )
 }
 
-export function useUnsnoozeTriage(workspace: string, project: string) {
+export function useUnsnoozeTriage(workspace: string) {
   return useTriageChange(
     workspace,
-    project,
     () => 'Unsnoozed',
-    (queue, v: { ref: Ref }) => withUnsnoozed(queue, v.ref),
-    (v) =>
+    (queue, v: { ref: Triage.Item }) => withUnsnoozed(queue, v.ref),
+    () => 'wake',
+    (v, project) =>
       post<Triage.ItemState>(projectPath(workspace, project, 'triage', 'unsnooze'), refOf(v.ref)),
   )
 }
 
-export function useDismissTriage(workspace: string, project: string) {
+export function useDismissTriage(workspace: string) {
   return useTriageChange(
     workspace,
-    project,
     () => 'Dismissed',
-    (queue, v: { ref: Ref }) => withoutItem(queue, v.ref),
-    (v) =>
+    (queue, v: { ref: Triage.Item }) => withoutItem(queue, v.ref),
+    () => 'gone',
+    (v, project) =>
       post<Triage.ItemState>(projectPath(workspace, project, 'triage', 'dismiss'), refOf(v.ref)),
   )
 }
@@ -375,13 +558,15 @@ export const canRerun = (item: Triage.Item): boolean =>
  * Compares a failed build again: it leaves the queue at once, and comes back if the server says
  * no. It has no Undo: the new comparison can't be taken back.
  */
-export function useRerunTriage(workspace: string, project: string) {
+export function useRerunTriage(workspace: string) {
   return useTriageChange(
     workspace,
-    project,
     () => 'Comparing again',
-    (queue, v: { ref: Ref; number: number }) => withoutItem(queue, v.ref),
-    (v) =>
-      post<Triage.Rerun>(projectPath(workspace, project, 'triage', 'rerun'), { number: v.number }),
+    (queue, v: { ref: Triage.Item }) => withoutItem(queue, v.ref),
+    () => 'gone',
+    (v, project) =>
+      post<Triage.Rerun>(projectPath(workspace, project, 'triage', 'rerun'), {
+        number: v.ref.build.number,
+      }),
   )
 }

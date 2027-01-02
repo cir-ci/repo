@@ -34,21 +34,20 @@ import {
   RANGE_OPTIONS,
   validateInsightsSearch,
 } from './api.ts'
+import { reportLabel } from './report-labels.ts'
 import { showReport } from './report-view.ts'
 
 const ALL = '__all__'
 
-/** Each report: a part of the Insights page, and the figure that sums it up. */
+/** Each report, and the figure that sums it up. */
 const REPORTS: readonly {
   id: InsightsReport | undefined
-  label: string
   icon: ComponentType<IconProps>
   figure?: (data: Insights.Report) => [value: string, unit: string] | undefined
 }[] = [
-  { id: undefined, label: 'Overview', icon: ChartNoAxesColumnIcon },
+  { id: undefined, icon: ChartNoAxesColumnIcon },
   {
     id: 'speed',
-    label: 'Review speed',
     icon: ClockIcon,
     figure: ({ summary }) =>
       summary.medianReviewHours === null
@@ -57,19 +56,16 @@ const REPORTS: readonly {
   },
   {
     id: 'outcomes',
-    label: 'Outcomes',
     icon: ReviewsAreaIcon,
     figure: ({ summary }) => [formatCount(summary.buildsFinished), 'finished builds'],
   },
   {
     id: 'waiting',
-    label: 'Waiting for review',
     icon: EyeIcon,
     figure: (data) => [formatCount(data.waitingNow), 'waiting now'],
   },
   {
     id: 'flaky',
-    label: 'Flaky screenshots',
     icon: TriageIcon,
     figure: ({ weeks }) => {
       const last = weeks.at(-1)
@@ -78,12 +74,11 @@ const REPORTS: readonly {
   },
   {
     id: 'projects',
-    label: 'Projects',
     icon: LayersIcon,
     figure: ({ projectsComparison: p }) =>
       p.length === 0 ? undefined : [formatCount(p.length), 'projects'],
   },
-  { id: 'reviewers', label: 'Reviewer load', icon: UsersIcon },
+  { id: 'reviewers', icon: UsersIcon },
 ]
 
 /** Insights' drawer: which project and how long a time, then the reports with their main figure. */
@@ -151,7 +146,7 @@ export function InsightsDrawer() {
               const figure = data ? r.figure?.(data) : undefined
               return (
                 <NavItem
-                  key={r.label}
+                  key={r.id ?? 'overview'}
                   icon={<r.icon />}
                   href={router.buildLocation(link).href}
                   selected={onPage && search.report === r.id}
@@ -160,12 +155,11 @@ export function InsightsDrawer() {
                     if (!isPlainClick(event)) return
                     event.preventDefault()
                     // The address stays the same, so the page wouldn't move by itself.
-                    if (onPage && search.report === r.id) showReport(r.id)
-                    // The page brings the report into view itself.
-                    void navigate({ ...link, resetScroll: r.id === undefined })
+                    if (onPage && search.report === r.id) showReport(undefined)
+                    void navigate(link)
                   }}
                 >
-                  {r.label}
+                  {reportLabel(r.id)}
                 </NavItem>
               )
             })}

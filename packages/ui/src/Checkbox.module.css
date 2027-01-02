@@ -90,3 +90,56 @@
   font-weight: 500;
   line-height: 1.5;
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .box {
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+    background: var(--circi-surface-panel);
+  }
+
+  .box[data-checked],
+  .box[data-indeterminate] {
+    border-color: var(--circi-accent-main);
+    background: var(--circi-accent-main);
+  }
+
+  .description {
+    padding-inline-start: 24px;
+    color: var(--circi-text-secondary);
+  }
+
+  /* The whole of a settings row: what it says on the left, the box at the right edge. */
+  :global([data-form]) > div > .root {
+    position: relative;
+    padding-inline-end: 40px;
+  }
+
+  :global([data-form]) > div > .root > .row {
+    min-height: 0;
+    font-weight: 600;
+  }
+
+  :global([data-form]) > div > .root > .row > .box {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    margin: 0;
+    transform: translateY(-50%);
+  }
+
+  :global([data-form]) > div > .root > .description {
+    max-width: 62ch;
+    padding-inline-start: 0;
+  }
+
+  /* A phone: a finger's box. */
+  @media (max-width: 760px) {
+    :global([data-form]) > div > .root > .row > .box {
+      width: 22px;
+      height: 22px;
+    }
+  }
+}

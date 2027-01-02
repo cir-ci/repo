@@ -58,3 +58,38 @@
   color: var(--circi-text-tertiary);
   font-size: 12px;
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  /* One box in two columns, as the design's own list of keys. */
+  .grid {
+    display: block;
+    padding: var(--circi-space-1) var(--circi-space-4) var(--circi-space-4);
+    border: 1px solid var(--circi-line-subtle);
+    columns: 2 300px;
+    column-gap: calc(var(--circi-space-4) * 2);
+  }
+
+  .card {
+    padding: var(--circi-space-3) 0 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    break-inside: avoid;
+  }
+
+  .title {
+    margin: 0;
+    color: var(--circi-text-tertiary);
+    font-size: var(--circi-text-detail);
+  }
+
+  .row {
+    min-height: 28px;
+    border-bottom: 0;
+  }
+
+  .action {
+    color: var(--circi-text-primary);
+  }
+}

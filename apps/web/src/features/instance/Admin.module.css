@@ -169,3 +169,39 @@
   color: var(--circi-text-secondary);
   font-size: 13px;
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  /* Shown only while there is something to save, as a closing row of the form. */
+  .footer[data-clean] {
+    display: none;
+  }
+
+  .footer:not([data-clean]) {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    margin-inline: 0;
+    padding: 10px var(--circi-space-4);
+    border: 1px solid var(--circi-line-subtle);
+    background: var(--circi-fill-quiet);
+  }
+
+  .box {
+    border-radius: 0;
+    background: var(--circi-surface-panel);
+  }
+
+  .once {
+    border-radius: 0;
+  }
+
+  .page {
+    gap: calc(var(--circi-space-4) * 2);
+  }
+
+  /* A long email wraps instead of running under the time beside it. */
+  .identity {
+    overflow-wrap: anywhere;
+  }
+}

@@ -16,6 +16,7 @@ import {
   SettingsSection,
   Text,
   UsersIcon,
+  useDesign,
 } from '@circi/ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from '@tanstack/react-router'
@@ -121,6 +122,7 @@ export function MembersPage() {
     },
   })
 
+  const next = useDesign() === 'next'
   const canManage = canManageMembers(data?.members ?? [], session?.user.id)
   // Only owners and admins may see how people sign in; the tags are left out while loading or on error.
   const signIn = useQuery({ ...memberSignInQuery(workspace), enabled: canManage })
@@ -181,6 +183,14 @@ export function MembersPage() {
                   />
                 ) : null}
                 <div className={styles.list}>
+                  {next && shownMembers.length > 0 ? (
+                    <div className={styles.columns} aria-hidden="true">
+                      <span>Name</span>
+                      <span>Email</span>
+                      <span>Projects</span>
+                      <span>Role</span>
+                    </div>
+                  ) : null}
                   {shownMembers.map((m) => {
                     const isMe = m.userId === session?.user.id
                     const editable = canManage && !isMe

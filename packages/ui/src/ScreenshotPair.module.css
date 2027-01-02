@@ -1,0 +1,86 @@
+/* Drawn only by the next design (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .root {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  /* Of unknown size: cut off at the bottom, without marks. */
+  .root[data-size='sm']:not([data-sized], [data-single]) {
+    max-height: 420px;
+    overflow: clip;
+    overflow-clip-margin: 1px;
+  }
+
+  .root[data-size='lg'] {
+    grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr);
+  }
+
+  .root[data-single] {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 50%;
+  }
+
+  .picture {
+    display: block;
+    width: 100%;
+    height: auto;
+    outline: 1px solid var(--circi-line-subtle);
+  }
+
+  .part {
+    position: relative;
+    display: block;
+    overflow: clip;
+    outline: 1px solid var(--circi-line-subtle);
+  }
+
+  .part > .picture {
+    position: absolute;
+    left: 0;
+  }
+
+  .note {
+    grid-column: 1 / -1;
+    margin-top: var(--circi-space-1);
+    color: var(--circi-text-secondary);
+    font-size: var(--circi-text-detail);
+  }
+
+  .seam {
+    position: relative;
+    align-self: stretch;
+  }
+
+  .seam::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    border-left: 1px solid var(--circi-line-strong);
+    opacity: 0.6;
+  }
+
+  .seam > i {
+    position: absolute;
+    left: 50%;
+    width: 4px;
+    min-height: 3px;
+    margin-left: -2px;
+    background: var(--circi-diff);
+  }
+
+  @media (max-width: 760px) {
+    .root[data-single] {
+      max-width: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .seam > i {
+      background: CanvasText;
+    }
+  }
+}

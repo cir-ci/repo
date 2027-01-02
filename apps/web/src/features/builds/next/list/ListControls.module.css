@@ -1,0 +1,124 @@
+.tokens {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.token {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 24px;
+  border: 1px solid var(--circi-line-subtle);
+  font-size: var(--circi-text-detail);
+}
+
+.edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 24px;
+  padding: 0 var(--circi-space-2);
+  border: 0;
+  background: transparent;
+  color: var(--circi-text-primary);
+  font: inherit;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+button.edit {
+  cursor: pointer;
+}
+
+button.edit:hover {
+  background: var(--circi-action-hover);
+}
+
+.edit:focus-visible {
+  outline: 2px solid var(--circi-accent-main);
+  outline-offset: -1px;
+}
+
+.relation {
+  color: var(--circi-text-secondary);
+  font-weight: 450;
+}
+
+.value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.remove {
+  width: 24px;
+  height: 24px;
+}
+
+.display {
+  display: flex;
+  flex-direction: column;
+  gap: var(--circi-space-2);
+  width: 268px;
+  max-width: 100%;
+  padding: var(--circi-space-1);
+}
+
+.option {
+  display: grid;
+  grid-template-columns: 1fr 150px;
+  align-items: center;
+}
+
+.properties {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: var(--circi-space-3);
+  border-top: 1px solid var(--circi-line-subtle);
+}
+
+.heading {
+  flex: 1 1 100%;
+  color: var(--circi-text-secondary);
+  font-size: var(--circi-text-detail);
+}
+
+.property[data-pressed] {
+  border-color: var(--circi-accent-main);
+  background: var(--circi-action-selected);
+}
+
+.property {
+  height: 24px;
+  padding: 0 var(--circi-space-2);
+  font-size: var(--circi-text-detail);
+}
+
+@media (max-width: 760px) {
+  .word {
+    display: none;
+  }
+
+  /* No edges to see: closer together, so the row fits a phone. */
+  .control {
+    margin-inline: -6px;
+  }
+
+  .token,
+  .edit {
+    min-height: 36px;
+  }
+
+  .remove {
+    width: 36px;
+    height: 36px;
+  }
+
+  .property {
+    height: 36px;
+  }
+}

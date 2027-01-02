@@ -40,6 +40,7 @@ const PERSISTED = new Set([
   'workspace-builds',
   'views',
   'view-counts',
+  'build-counts',
   'sidebar',
   'insights',
   'capabilities',

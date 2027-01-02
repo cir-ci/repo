@@ -30,3 +30,14 @@
 .shot[data-annotatable] > button {
   cursor: crosshair;
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .stage {
+    background: var(--circi-code);
+  }
+
+  .shot {
+    border-radius: 0;
+  }
+}

@@ -9,11 +9,12 @@ export const useSelectionStore = create<SelectionStore.State & SelectionStore.Ac
   setShown: (shown) => set({ shown }),
   setWritten: (written) => set({ written }),
   setOpening: (opening) => set({ opening }),
+  setLeave: (leave) => set({ leave }),
   reset: () => set(initialSelectionState()),
 }))
 
 function initialSelectionState(): SelectionStore.State {
-  return { shown: undefined, written: undefined, opening: undefined }
+  return { shown: undefined, written: undefined, opening: undefined, leave: undefined }
 }
 
 export namespace SelectionStore {
@@ -22,13 +23,19 @@ export namespace SelectionStore {
     shown: string | undefined
     /** The item the page itself wrote to the address last: no link, so nothing to select. */
     written: string | undefined
-    /** An item pressed in the drawer: its page opens the details once it has it (`useOpening`). */
-    opening: { list: 'inbox' | 'triage'; id: string } | undefined
+    /** A notification pressed in the drawer: it is read at once, not after a moment. */
+    opening: string | undefined
+    /**
+     * Call it for an item about to leave the page's list because of something done in the drawer:
+     * when it is the selected one, the page selects the next in the same step (`useQueuePane`).
+     */
+    leave: ((id: string) => void) | undefined
   }
   export interface Actions {
     setShown: (id: string | undefined) => void
     setWritten: (id: string | undefined) => void
     setOpening: (opening: State['opening']) => void
+    setLeave: (leave: State['leave']) => void
     reset: () => void
   }
 }

@@ -146,9 +146,10 @@ export interface FakeApi {
   regionError: string | null
   /**
    * Holds back the answer to every POST whose path ends with `suffix` until `release()` (answers
-   * as usual) or `refuse()` (a 500, "Not allowed"): a slow network, with no timer.
+   * as usual) or `refuse()` (a 500, "Not allowed"): a slow network, with no timer. With `once` only
+   * the first of them.
    */
-  holdPost: (suffix: string) => { release: () => void; refuse: () => void }
+  holdPost: (suffix: string, once?: 'once') => { release: () => void; refuse: () => void }
 }
 
 const json = (body: unknown, status = 200): Reply => ({ body, status })
@@ -157,7 +158,11 @@ const json = (body: unknown, status = 200): Reply => ({ body, status })
 const parsed = (call: FakeRequest) => JSON.parse(JSON.stringify(call.body ?? {}))
 
 /** Stubs `fetch` with the build API (the network edge) and returns the state it serves. */
-export function fakeBuildApi(build: Build.Detail): FakeApi {
+export function fakeBuildApi(
+  build: Build.Detail,
+  /** Bodies for the rest of the app (`GET /api/me`), when the whole of it is drawn. */
+  rest: Record<string, unknown> = {},
+): FakeApi {
   /** The build before each decision, by the token its answer carried. */
   const before = new Map<string, Build.Detail>()
   const token = (previous: Build.Detail) => {
@@ -186,18 +191,19 @@ export function fakeBuildApi(build: Build.Detail): FakeApi {
     regionPatches: [],
     regionError: null,
     history: [],
-    holdPost: (suffix) => {
+    holdPost: (suffix, once) => {
       const gate = deferred<'ok' | 'refused'>()
-      holds.push({ suffix, gate: gate.promise })
+      holds.push({ suffix, gate: gate.promise, once: once !== undefined })
       return { release: () => gate.resolve('ok'), refuse: () => gate.resolve('refused') }
     },
   }
-  const holds: { suffix: string; gate: Promise<'ok' | 'refused'> }[] = []
+  const holds: { suffix: string; gate: Promise<'ok' | 'refused'>; once: boolean }[] = []
   fakeApi({}, (call) => {
     const url = { pathname: call.path, searchParams: new URLSearchParams(call.search) }
     const method = call.method
     const held = method === 'POST' ? holds.find((h) => url.pathname.endsWith(h.suffix)) : undefined
     if (held) {
+      if (held.once) holds.splice(holds.indexOf(held), 1)
       return async () =>
         (await held.gate) === 'refused'
           ? json({ error: 'Not allowed' }, 500)
@@ -364,6 +370,8 @@ export function fakeBuildApi(build: Build.Detail): FakeApi {
     if (url.pathname === root) return json(api.build)
     if (url.pathname === '/api/projects/acme/web-app/flaky')
       return json({ builds: 10, flaky: api.flaky })
+    const other = rest[`${method} ${url.pathname}`]
+    if (other !== undefined) return json(typeof other === 'function' ? other(call) : other)
     return undefined
   }
   return api

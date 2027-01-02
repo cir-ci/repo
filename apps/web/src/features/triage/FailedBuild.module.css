@@ -1,0 +1,62 @@
+.steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  margin: 0;
+  padding: var(--circi-space-4);
+  counter-reset: step;
+  list-style: none;
+}
+
+.steps > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--circi-space-1);
+  justify-items: start;
+  padding-left: 34px;
+  counter-increment: step;
+}
+
+.steps > li::before {
+  content: counter(step);
+  position: absolute;
+  top: -1px;
+  left: 0;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--circi-line-strong);
+  font-size: var(--circi-text-detail);
+  font-weight: 600;
+}
+
+.steps p {
+  margin: 0;
+  color: var(--circi-text-secondary);
+}
+
+.steps button {
+  margin-top: 6px;
+}
+
+.mono {
+  font-family: var(--circi-font-mono);
+  font-size: var(--circi-text-detail);
+  overflow-wrap: anywhere;
+}
+
+.steps .command {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  max-width: none;
+  margin-top: 6px;
+}
+
+.steps .command button {
+  flex: none;
+  margin-top: 0;
+}

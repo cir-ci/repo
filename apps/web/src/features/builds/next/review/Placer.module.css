@@ -1,0 +1,93 @@
+.box {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  border: 2px solid var(--circi-annotation);
+  background: color-mix(in srgb, var(--circi-annotation) 18%, transparent);
+  cursor: move;
+  touch-action: none;
+}
+
+.box:focus-visible {
+  outline: 2px solid var(--circi-accent-main);
+  outline-offset: 2px;
+}
+
+.corner {
+  position: absolute;
+  right: -12px;
+  bottom: -12px;
+  width: 24px;
+  height: 24px;
+  background: linear-gradient(var(--circi-annotation), var(--circi-annotation)) center / 12px 12px
+    no-repeat;
+  cursor: nwse-resize;
+}
+
+.bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--circi-space-2);
+  box-sizing: border-box;
+  min-height: 52px;
+  padding: var(--circi-space-2);
+  border-top: 1px solid var(--circi-line-subtle);
+  font-size: var(--circi-text-body);
+}
+
+.size {
+  display: inline-flex;
+  border: 1px solid var(--circi-line-subtle);
+}
+
+.size > * + * {
+  border-left: 1px solid var(--circi-line-subtle);
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 0 var(--circi-space-4);
+  min-width: 0;
+  padding-left: var(--circi-space-2);
+  color: var(--circi-text-secondary);
+}
+
+.text b {
+  color: var(--circi-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.touch {
+  display: none;
+}
+
+@media (pointer: coarse), (max-width: 760px) {
+  .keys,
+  .bar kbd {
+    display: none;
+  }
+
+  .touch {
+    display: inline;
+  }
+
+  .bar {
+    flex-wrap: wrap;
+  }
+
+  .text {
+    flex-basis: 100%;
+  }
+
+  .bar button {
+    min-width: 44px;
+    height: 44px;
+  }
+
+  .bar button:last-child {
+    flex: 1;
+  }
+}

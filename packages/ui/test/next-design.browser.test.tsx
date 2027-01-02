@@ -196,11 +196,13 @@ describe('with the switch on', () => {
       (el) => styleOf(el).opacity !== '0',
     )
     for (const el of drawn) expect(styleOf(el).borderRadius, `on ${el.outerHTML}`).toBe('0px')
+    // The pointer that another file's test left over the page must not hover the button.
+    await userEvent.hover(document.documentElement, { position: { x: 1, y: 1 } })
     const approve = page.getByRole('button', { name: /Approve/ }).element()
     const key = approve.querySelector('kbd')!
     expect(styleOf(key).color).toBe(styleOf(approve).color)
     expect(styleOf(key).borderColor).toBe(styleOf(approve).color)
-    expect(styleOf(approve).backgroundColor).toBe('rgb(18, 18, 20)')
+    await expect.poll(() => styleOf(approve).backgroundColor).toBe('rgb(18, 18, 20)')
   })
 
   it('draws a 2px ink ring on whatever the keyboard reaches', async () => {

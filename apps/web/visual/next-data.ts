@@ -14,17 +14,12 @@ import {
   MINUTE,
   request,
   triageItem,
+  footprint,
 } from './data.ts'
+import { buildRoutes } from './next-builds.ts'
+import { queueDetails, SHARD_ERROR } from './queue-data.ts'
 
 /** What the next design's pictures have on top of `data.ts`: titles, footprints, views and the workspace's triage. */
-
-/** A footprint (24 by 15 cells) with a block of change in it. */
-const footprint = (left: number, top: number, width: number, height: number): string =>
-  Array.from({ length: 360 }, (_, i) => {
-    const [x, y] = [i % 24, Math.floor(i / 24)]
-    const inside = x >= left && x < left + width && y >= top && y < top + height
-    return inside ? (x === left || y === top ? '1' : '6') : '0'
-  }).join('')
 
 const view = (id: string, name: string, position: number, pinned = true): View.Item => ({
   id,
@@ -96,7 +91,7 @@ const inbox = (tab: Inbox.Tab): Inbox.List => ({
         ],
 })
 
-const reviewed = (
+export const reviewed = (
   number: number,
   title: string | null,
   drawing: string | null,
@@ -146,6 +141,20 @@ const triageItems = (): Triage.Item[] => [
     blocking: 2,
     assignee: { ...ada, auto: true },
     history: commits(5),
+    reason: {
+      kind: 'flip_flop',
+      flipFlop: {
+        count: 4,
+        threshold: 3,
+        window: 10,
+        returns: [
+          { build: 4, backTo: 1 },
+          { build: 6, backTo: 2 },
+          { build: 8, backTo: 1 },
+          { build: 10, backTo: 2 },
+        ],
+      },
+    },
   }),
   triageItem('home / carousel', {
     history: commits(3),
@@ -155,10 +164,17 @@ const triageItems = (): Triage.Item[] => [
   triageItem('build:8', {
     kind: 'failed',
     snapshotName: null,
-    error: '2 files over the 25 MB limit',
+    build: { ...triageItem('build:8', {}).build, number: 8 },
+    error: SHARD_ERROR,
+    canRerun: false,
     assignee: { ...grace, auto: false },
   }),
 ]
+
+const projectTriage = (slug: string): Triage.Queue => ({
+  items: triageItems().filter((i) => i.project.slug === slug),
+  rotation: { members: [ada], onTriage: ada, until: '2026-11-16T12:00:00.000Z' },
+})
 
 const workspaceTriage = (): Triage.WorkspaceList => ({
   items: triageItems(),
@@ -182,7 +198,13 @@ const counts = (): View.Counts => ({
 })
 
 const INBOX_TABS: readonly Inbox.Tab[] = ['for-you', 'everything', 'snoozed']
-const REVIEW_TABS: readonly Review.Tab[] = ['for-you', 'reviewed', 'created', 'snoozed', 'all-open']
+export const REVIEW_TABS: readonly Review.Tab[] = [
+  'for-you',
+  'reviewed',
+  'created',
+  'snoozed',
+  'all-open',
+]
 
 /** Which tab a request asks for; the first when it names none. */
 function tabOf<T extends string>(call: FakeRequest, tabs: readonly [T, ...T[]] | readonly T[]): T {
@@ -192,6 +214,11 @@ function tabOf<T extends string>(call: FakeRequest, tabs: readonly [T, ...T[]] |
   return found
 }
 
+/** The answers a test may want to change. */
+export const inboxAnswer = (call: FakeRequest): Inbox.List => inbox(tabOf(call, INBOX_TABS))
+export const reviewsAnswer = (call: FakeRequest): Review.List => reviews(tabOf(call, REVIEW_TABS))
+export const triageAnswer = (): Triage.WorkspaceList => workspaceTriage()
+
 /** Every answer as `fakeFetch` takes them. */
 export function nextRoutes(): Record<string, unknown> {
   const table: Record<string, unknown> = {
@@ -199,12 +226,16 @@ export function nextRoutes(): Record<string, unknown> {
     '/api/workspaces/acme/sidebar': sidebar(),
     '/api/workspaces/acme/views/counts': counts(),
     '/api/workspaces/acme/triage': workspaceTriage(),
+    '/api/projects/acme/web/triage': projectTriage('web'),
+    '/api/projects/acme/docs/triage': projectTriage('docs'),
   }
   const routes: Record<string, unknown> = Object.fromEntries(
     Object.entries(table).map(([path, body]) => [`GET ${path}`, () => body]),
   )
-  routes['GET /api/inbox'] = (call: FakeRequest) => inbox(tabOf(call, INBOX_TABS))
-  routes['GET /api/reviews'] = (call: FakeRequest) => reviews(tabOf(call, REVIEW_TABS))
+  routes['GET /api/inbox'] = inboxAnswer
+  routes['GET /api/reviews'] = reviewsAnswer
   routes['PUT /api/workspaces/acme/last-opened'] = {}
+  Object.assign(routes, queueDetails())
+  Object.assign(routes, buildRoutes())
   return routes
 }

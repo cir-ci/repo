@@ -32,6 +32,10 @@
   padding: 0 var(--circi-space-3) var(--circi-space-2) var(--circi-space-4);
 }
 
+.find {
+  width: 100%;
+}
+
 .note {
   flex: none;
   margin: 0;

@@ -1,11 +1,17 @@
 import type { Triage, TriageKind } from '@circi/api'
-import { Avatar, NavItem, RowMenuIcon, StatusIcon, type Status } from '@circi/ui'
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { useParams, useRouterState } from '@tanstack/react-router'
-import { type ReactNode, useEffect, useState } from 'react'
+import { Avatar, type Menu, NavItem, RowMenuIcon, Select, StatusIcon } from '@circi/ui'
+import { useQuery } from '@tanstack/react-query'
+import {
+  type NavigateOptions,
+  useNavigate,
+  useParams,
+  useRouterState,
+} from '@tanstack/react-router'
+import { type ReactNode, useState } from 'react'
 
 import { areaOf } from '#app/next/areas.ts'
 import {
+  DrawerBar,
   DrawerBody,
   DrawerEmpty,
   DrawerHead,
@@ -14,7 +20,9 @@ import {
   DrawerQuery,
   DrawerRow,
   DrawerSection,
+  useDrawerFind,
 } from '#app/next/DrawerParts.tsx'
+import { QueuePartError } from '#app/next/QueueParts.tsx'
 import { useSidebarModel } from '#features/sidebar/api.ts'
 import { useWorkspaces } from '#features/sidebar/use-workspaces.ts'
 import { authClient } from '#lib/auth-client.ts'
@@ -28,115 +36,148 @@ import {
   itemId,
   itemSubtitle,
   itemTitle,
-  KIND_LABEL,
-  KIND_ORDER,
+  KIND_STATUS,
+  readWorkspaceItemId,
   rotationText,
   snoozedText,
   triageItemLink,
   triageQuery,
-  workspaceTriageList,
-  workspaceTriageQuery,
+  workspaceItemId,
+  workspaceItemLink,
 } from './api.ts'
+import { useHandledStore } from './handled-store.ts'
+import { useTriageActions } from './use-triage-actions.ts'
+import { sectionKey, useTriageSections } from './use-triage-sections.ts'
 
-const KIND_STATUS: Record<TriageKind, Status> = {
-  flaky: 'flaky',
-  no_baseline: 'no-baseline',
-  failed: 'failed',
-}
+const ALL = '__all__'
 
-/** Triage's drawer: what waits in every project of the workspace, by kind, then what is snoozed. */
+/**
+ * Triage's drawer: what waits by kind, then what is snoozed, in every project of the workspace or in
+ * the one that is chosen. On Triage it is the page's own queue.
+ */
 export function TriageDrawer() {
   const { workspace } = useWorkspaces(useChosenWorkspace())
-  return (
-    <>
-      <DrawerHead title="Triage" />
-      {workspace ? <Lists key={workspace.slug} workspace={workspace.slug} /> : null}
-    </>
+  return workspace ? (
+    <Lists key={workspace.slug} workspace={workspace.slug} />
+  ) : (
+    <DrawerHead title="Triage" />
   )
 }
 
 function Lists({ workspace }: { workspace: string }) {
+  const navigate = useNavigate()
   const params = useParams({ strict: false })
   const location = useRouterState({ select: (s) => s.location })
-  const onPage = areaOf(location.pathname) === 'triage'
-  const project = onPage && params.workspace === workspace ? params.project : undefined
-  const shown = useShownSelection(searchText(location.search, 'item'))
-  const item = project === undefined ? undefined : shown
+  const onPage = areaOf(location.pathname) === 'triage' && params.workspace === workspace
+  const project = onPage ? params.project : undefined
+  const shownId = useShownSelection(searchText(location.search, 'item'))
+  const shown = onPage ? shownId : undefined
+  const getId = project === undefined ? workspaceItemId : itemId
   const { data: session } = authClient.useSession()
-  const rotation = useQuery({
-    ...triageQuery(workspace, project ?? ''),
-    enabled: project !== undefined,
-  }).data?.rotation
-  const name = useSidebarModel(workspace).data?.projects.find((p) => p.slug === project)?.name
-  const turn = rotation ? rotationText(rotation, session?.user.id) : undefined
-  const note = turn && name ? `${name}. ${turn}.` : turn
-  const query = useQuery(workspaceTriageQuery(workspace))
-  // An old answer, or one a refresh couldn't confirm, doesn't get to say that nothing waits.
-  const settled = !query.isError && (query.isFetchedAfterMount || !query.isFetching)
-  const [snoozedOpen, setSnoozedOpen] = useState(false)
-  const snoozed = useInfiniteQuery({
-    ...workspaceTriageList(workspace, 'snoozed'),
-    enabled: snoozedOpen,
+  const me = session?.user
+
+  const find = useDrawerFind('triage items', onPage)
+  const q = find.text.trim()
+  const [asked, setAsked] = useState<ReadonlySet<TriageKind>>(new Set())
+  const { query, settled, sections, total, projects } = useTriageSections({
+    workspace,
+    project,
+    find: q,
+    asked,
+  })
+  const actions = useTriageActions({
+    workspace,
+    me,
+    // The page's selection moves on only when it is this one (`useQueuePane`).
+    leave: (item) => useSelectionStore.getState().leave?.(getId(item)),
+    onHandled: useHandledStore((s) => s.addHandled),
   })
 
-  const rows = (items: readonly Triage.Item[]) =>
-    items.map((i) => (
-      <Row
-        key={`${i.project.slug}/${itemId(i)}`}
-        workspace={workspace}
-        item={i}
-        current={i.project.slug === project && itemId(i) === item}
-      />
-    ))
+  // Whose turn it is in the project on screen.
+  const about = project ?? readWorkspaceItemId(shown)?.project
+  const rotation = useQuery({
+    ...triageQuery(workspace, about ?? ''),
+    enabled: project !== undefined,
+  }).data?.rotation
+  const all = useSidebarModel(workspace).data?.projects ?? []
+  const name = all.find((p) => p.slug === about)?.name
+  const turn = rotation ? rotationText(rotation, me?.id) : undefined
+  const note = turn && name ? `${name}. ${turn}.` : turn
+  const waiting = (slug: string) => projects.find((p) => p.slug === slug)?.open ?? 0
+
+  const choose = (value: string) =>
+    void navigate(
+      value === ALL
+        ? { to: '/workspaces/$workspace/triage', params: { workspace } }
+        : { to: '/$workspace/$project/triage', params: { workspace, project: value } },
+    )
 
   return (
     <>
+      <DrawerHead title="Triage" actions={find.button} />
+      {all.length > 1 || project !== undefined || find.field ? (
+        <DrawerBar>
+          {all.length > 1 || project !== undefined ? (
+            <Select
+              label="Project"
+              hideLabel
+              items={[
+                { value: ALL, label: 'All projects' },
+                ...all.map((p) => ({
+                  value: p.slug,
+                  label: waiting(p.slug) > 0 ? `${p.name} ${waiting(p.slug)}` : p.name,
+                })),
+              ]}
+              value={project ?? ALL}
+              onValueChange={choose}
+            />
+          ) : null}
+          {find.field}
+        </DrawerBar>
+      ) : null}
       {note ? <DrawerNote>{note}</DrawerNote> : null}
-      <DrawerBody current={`${project ?? ''}/${item ?? ''}`}>
-        <DrawerQuery query={query} announce="Loading triage">
-          {({ items, counts }) => (
+      <DrawerBody current={`${project ?? ''}/${shown ?? ''}`}>
+        <DrawerQuery<unknown> query={query} announce="Loading triage">
+          {() => (
             <>
-              {counts.open.total === 0 && settled ? (
-                <DrawerEmpty title="Triage is clear">
+              {total === 0 && settled ? (
+                <DrawerEmpty
+                  title={
+                    project === undefined ? 'Triage is clear' : 'Nothing waits in this project'
+                  }
+                >
                   Flaky screenshots, missing baselines and failed builds land here.
                 </DrawerEmpty>
               ) : null}
-              {KIND_ORDER.filter((kind) => counts.open[kind] > 0).map((kind) => (
+              {total > 0 && sections.length === 0 ? (
+                <DrawerEmpty title="No triage item matches" />
+              ) : null}
+              {sections.map((s) => (
                 <DrawerSection
-                  key={kind}
-                  id={`triage-${kind}`}
-                  label={KIND_LABEL[kind]}
-                  count={counts.open[kind]}
+                  key={s.id}
+                  id={sectionKey(s.id)}
+                  label={s.label}
+                  count={s.count}
+                  startsOpen={s.startsOpen}
                 >
-                  <Kind
-                    workspace={workspace}
-                    kind={kind}
-                    first={items.filter((i) => i.kind === kind)}
-                    count={counts.open[kind]}
-                    rows={rows}
-                  />
+                  <Rows section={s} onAsk={(kind) => setAsked((kinds) => new Set(kinds).add(kind))}>
+                    {s.items.map((i) => (
+                      <Row
+                        key={workspaceItemId(i)}
+                        item={i}
+                        link={
+                          project === undefined
+                            ? workspaceItemLink(workspace, i, q)
+                            : triageItemLink(workspace, i, q)
+                        }
+                        menu={actions.menu(i)}
+                        current={getId(i) === shown}
+                        inProject={project !== undefined}
+                      />
+                    ))}
+                  </Rows>
                 </DrawerSection>
               ))}
-              {counts.snoozed > 0 ? (
-                <DrawerSection
-                  id="triage-snoozed"
-                  label="Snoozed"
-                  count={counts.snoozed}
-                  startsOpen={false}
-                >
-                  <WhileShown onChange={setSnoozedOpen} />
-                  <DrawerQuery query={snoozed} announce="Loading what is snoozed">
-                    {(asleep) => (
-                      <>
-                        <DrawerList label="Snoozed">
-                          {rows(asleep.pages.flatMap((p) => p.items))}
-                        </DrawerList>
-                        {snoozed.hasNextPage ? <More query={snoozed} /> : null}
-                      </>
-                    )}
-                  </DrawerQuery>
-                </DrawerSection>
-              ) : null}
             </>
           )}
         </DrawerQuery>
@@ -145,93 +186,63 @@ function Lists({ workspace }: { workspace: string }) {
   )
 }
 
-/**
- * One kind's rows: those that came with the first answer, and its own list once that isn't all of
- * them (at once when none came, otherwise when the person asks for more).
- */
-function Kind({ workspace, kind, first, count, rows }: Kind.Props) {
-  const [asked, setAsked] = useState(false)
-  const whole = first.length >= count
-  const own = useInfiniteQuery({
-    ...workspaceTriageList(workspace, kind),
-    enabled: !whole && (asked || first.length === 0),
-  })
-  const label = KIND_LABEL[kind]
-  if (whole) return <DrawerList label={label}>{rows(first)}</DrawerList>
-  if (first.length > 0 && !own.data)
-    return (
-      <>
-        <DrawerList label={label}>{rows(first)}</DrawerList>
-        <More
-          query={{
-            isFetchingNextPage: own.isFetching,
-            fetchNextPage: async () => {
-              if (asked) await own.refetch()
-              else setAsked(true)
-            },
+/** A section's rows: at once when they came with the first answer, otherwise as its own list loads. */
+function Rows({ section: { id, label, list, more }, onAsk, children }: Rows.Props) {
+  const rows = (
+    <>
+      <DrawerList label={label}>{children}</DrawerList>
+      {more?.failed && !more.loading ? (
+        <QueuePartError
+          onRetry={() => {
+            void more.fetchNextPage?.()
           }}
-        />
-      </>
-    )
-  return (
-    <DrawerQuery query={own} announce={`Loading ${label.toLowerCase()}`} rows={2}>
-      {(list) => (
-        <>
-          <DrawerList label={label}>{rows(list.pages.flatMap((p) => p.items))}</DrawerList>
-          {own.hasNextPage ? <More query={own} /> : null}
-        </>
-      )}
+        >
+          The rest couldn't be loaded.
+        </QueuePartError>
+      ) : more ? (
+        <NavItem
+          more
+          icon={<RowMenuIcon />}
+          onClick={() => {
+            if (more.fetchNextPage) void more.fetchNextPage()
+            else if (id !== 'snoozed') onAsk(id)
+          }}
+        >
+          {more.loading ? 'Loading' : 'Show more'}
+        </NavItem>
+      ) : null}
+    </>
+  )
+  return list ? (
+    <DrawerQuery<unknown> query={list} announce={`Loading ${label.toLowerCase()}`} rows={2}>
+      {() => rows}
     </DrawerQuery>
+  ) : (
+    rows
   )
 }
 
-namespace Kind {
+namespace Rows {
   export interface Props {
-    workspace: string
-    kind: TriageKind
-    /** Its items among the workspace's first ones. */
-    first: readonly Triage.Item[]
-    /** How many there are. */
-    count: number
-    rows: (items: readonly Triage.Item[]) => ReactNode
+    section: useTriageSections.Section
+    /** The rest of a kind, whose own list isn't loaded yet. */
+    onAsk: (kind: TriageKind) => void
+    children: ReactNode
   }
 }
 
-/** Says when the section around it is unfolded, so what is in it loads only then. */
-function WhileShown({ onChange }: { onChange: (shown: boolean) => void }) {
-  useEffect(() => {
-    onChange(true)
-    return () => onChange(false)
-  }, [onChange])
-  return null
-}
-
-function More({ query }: More.Props) {
-  return (
-    <NavItem more icon={<RowMenuIcon />} onClick={() => void query.fetchNextPage()}>
-      {query.isFetchingNextPage ? 'Loading' : 'Show more'}
-    </NavItem>
-  )
-}
-
-namespace More {
-  export interface Props {
-    query: { fetchNextPage: () => Promise<unknown>; isFetchingNextPage: boolean }
-  }
-}
-
-function Row({ workspace, item, current }: Row.Props) {
+function Row({ item, link, menu, current, inProject }: Row.Props) {
   const [now] = useState(() => Date.now())
-  const setOpening = useSelectionStore((s) => s.setOpening)
+  const says = item.snoozed ? snoozedText(item, now) : itemSubtitle(item)
   return (
     <DrawerRow
-      link={triageItemLink(workspace, item)}
-      onOpen={() => setOpening({ list: 'triage', id: itemId(item) })}
+      link={link}
       current={current}
+      menu={menu}
       // The group's heading already says it.
       lead={<StatusIcon status={KIND_STATUS[item.kind]} size={16} decorative />}
       title={itemTitle(item)}
-      detail={`${item.project.name} · ${item.snoozed ? snoozedText(item, now) : itemSubtitle(item)}`}
+      detail={inProject ? says : `${item.project.name} · ${says}`}
       meta={item.snoozed ? undefined : <Age iso={item.build.createdAt} />}
       trail={
         item.assignee ? (
@@ -250,8 +261,11 @@ function Row({ workspace, item, current }: Row.Props) {
 
 namespace Row {
   export interface Props {
-    workspace: string
     item: Triage.Item
+    link: NavigateOptions
+    menu: readonly Menu.Entry[]
     current: boolean
+    /** The list is one project's, so the row doesn't name it. */
+    inProject: boolean
   }
 }

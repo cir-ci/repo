@@ -55,17 +55,6 @@
   min-width: 0;
 }
 
-.figmaChip {
-  composes: truncate from '@circi/ui/utilities.module.css';
-  flex: none;
-  max-width: 220px;
-  padding: 0 6px;
-  border: 1px solid var(--circi-border, currentColor);
-  border-radius: 4px;
-  font-size: 11px;
-  line-height: 18px;
-}
-
 .controls {
   display: flex;
   flex-wrap: wrap;

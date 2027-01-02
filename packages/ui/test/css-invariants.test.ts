@@ -17,6 +17,8 @@ const OUTLINE_ALLOWED: Record<string, string> = {
     'the heading is focused from code only (tabindex=-1) when the drawer opens; not a control',
   'apps/web/src/app/next/DrawerParts.module.css .title:focus':
     "the drawer's heading is focused from code only (tabindex=-1) when it opens; not a control",
+  'apps/web/src/app/next/QueueParts.module.css .title:focus':
+    "the shown item's heading is focused from code only (tabindex=-1) when the item changes; not a control",
   'apps/web/src/features/sidebar/Drawers.module.css .heading:focus':
     "the Settings drawer's heading, as above",
   'apps/web/src/features/auth/AuthPage.module.css .column':

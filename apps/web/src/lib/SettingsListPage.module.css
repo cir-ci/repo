@@ -34,3 +34,17 @@
 .groupTitle {
   margin: 0;
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .list {
+    border-radius: 0;
+    background: var(--circi-surface-panel);
+  }
+
+  .groupTitle {
+    color: var(--circi-text-primary);
+    font-size: var(--circi-text-heading);
+    font-weight: 650;
+  }
+}

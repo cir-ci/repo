@@ -18,6 +18,7 @@ import { useState } from 'react'
 import { fileUrl } from '#features/builds/api/index.ts'
 import { flakyQuery, ignoreRegionsQuery } from '#features/projects/api/index.ts'
 import { useCrumbNames } from '#features/projects/crumb-names.ts'
+import { ProjectTabsRow } from '#features/projects/ProjectTabs.tsx'
 import { triageQuery, wakesText } from '#features/triage/api.ts'
 import { useDocumentTitle } from '#lib/document-title.ts'
 import { useFindParam } from '#lib/find.ts'
@@ -122,6 +123,7 @@ export function BaselinesPage() {
           />
         }
       />
+      <ProjectTabsRow workspace={workspace} project={project} current="baselines" />
       <div className={styles.page}>
         <QueryBoundary
           query={query}

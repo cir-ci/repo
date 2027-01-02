@@ -26,3 +26,32 @@
     margin-top: 32px;
   }
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  /* The ✓ sits in the field's own right end, so every field of a section ends at the same edge. */
+  .root {
+    position: relative;
+  }
+
+  .slot {
+    position: absolute;
+    right: calc(var(--circi-space-4) + 2px);
+    bottom: calc(14px + (var(--circi-control-large) - 32px) / 2);
+    justify-content: center;
+    width: 32px;
+    margin: 0;
+  }
+
+  .root:has(.slot > *) input {
+    padding-right: 40px;
+  }
+
+  @container settings (min-width: 560px) {
+    .slot {
+      top: 50%;
+      bottom: auto;
+      transform: translateY(-50%);
+    }
+  }
+}

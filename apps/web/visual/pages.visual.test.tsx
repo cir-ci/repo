@@ -8,7 +8,7 @@ import '@fontsource-variable/jetbrains-mono'
 import '@circi/ui/global.css'
 import { createMemoryHistory } from '@tanstack/react-router'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { page } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 
 import { createAppRouter } from '#app/router.tsx'
 import { fixedClock } from '#test/support/clock.ts'
@@ -55,6 +55,8 @@ describe.each(Object.entries(PAGES))('%s', (name, { url, shows }) => {
       const router = createAppRouter({ history: createMemoryHistory({ initialEntries: [url] }) })
       const { queryClient } = await renderPage(null, { router, mode, viewport: [width, height] })
       await expect.poll(() => document.body.textContent).toContain(shows)
+      // The pointer that another file's test left over the page must not hover a row.
+      await userEvent.hover(document.documentElement, { position: { x: 1, y: 1 } })
       await settled(queryClient)
       await drawn()
       await settled(queryClient)

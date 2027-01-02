@@ -1,8 +1,7 @@
 import { SearchIcon, TextField } from '@circi/ui'
-import { type KeyboardEvent, useEffect, useRef } from 'react'
+import { type KeyboardEvent, useRef } from 'react'
 
-import { isHandledElsewhere } from '#lib/shortcuts.ts'
-import { useShortcutStore } from '#lib/stores/shortcut-store.ts'
+import { useSlashKey } from '#lib/use-slash-key.ts'
 
 import styles from './FindField.module.css'
 
@@ -16,18 +15,11 @@ import styles from './FindField.module.css'
 export function FindField({ noun, value, onChange, className, disabled = false }: FindField.Props) {
   const input = useRef<HTMLInputElement>(null)
 
-  useEffect(() => {
-    function onKey(event: globalThis.KeyboardEvent) {
-      if (event.key !== '/' || event.defaultPrevented || event.isComposing) return
-      if (isHandledElsewhere(event.target, event)) return
-      if (useShortcutStore.getState().drafting.size > 0) return
-      if (input.current?.disabled) return
-      event.preventDefault()
-      input.current?.focus()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  useSlashKey(() => {
+    if (input.current?.disabled) return false
+    input.current?.focus()
+    return true
+  })
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key !== 'Escape') return

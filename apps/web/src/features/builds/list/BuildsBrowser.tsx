@@ -1,7 +1,6 @@
 import type { Build } from '@circi/api'
 import {
   Button,
-  type Menu,
   CheckIcon,
   CommandBlock,
   ContextMenu,
@@ -20,32 +19,25 @@ import {
 } from '@circi/ui'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 
 import { buildState } from '#features/builds/build-state.ts'
 import { CountsSummary } from '#features/builds/CountsSummary.tsx'
 import { shotReview } from '#features/builds/diff-status.ts'
-import { canDecideBuild } from '#features/builds/review-model.ts'
 import {
   BUILDS_PAGE_SIZE,
   projectQuery,
-  useRejectReasonRequired,
-  useBulkRequestReview,
-  useBulkReview,
   workspaceBuildsQuery,
 } from '#features/projects/api/index.ts'
-import { MemberPicker } from '#features/reviews/MemberPicker.tsx'
-import { useSaveView, viewsQuery, viewWithFilters } from '#features/views/api.ts'
-import { SaveViewDialog } from '#features/views/SaveViewDialog.tsx'
+import { viewsQuery, viewWithFilters } from '#features/views/api.ts'
 import { PaneHandle, paneVars } from '#lib/PaneHandle.tsx'
 import { QueryBoundary } from '#lib/QueryBoundary.tsx'
 import { RelativeTime } from '#lib/RelativeTime.tsx'
-import { copyText, copyLinkItem, menuEntries, openInNewTabItem, separator } from '#lib/row-menu.ts'
 import { useShortcutHandlers } from '#lib/shortcuts.ts'
 import { useDisplayStore } from '#lib/stores/display-store.ts'
 import { useListStore } from '#lib/stores/list-store.ts'
 import { usePaneWidth } from '#lib/stores/pane-store.ts'
-import { copiedToast, toast } from '#lib/toast.ts'
+import { copiedToast } from '#lib/toast.ts'
 import { useClientLink } from '#lib/use-client-link.ts'
 import { useSelectableList } from '#lib/use-selectable-list.ts'
 
@@ -57,12 +49,10 @@ import {
   parseFilters,
   toSearch,
 } from './builds-filters.ts'
-import { BulkRejectDialog } from './BulkRejectDialog.tsx'
 import { type DisplayOptions, groupBuilds } from './display-options.ts'
+import { type BuildRow, useBuildActions } from './use-build-actions.tsx'
 
 import styles from './BuildsBrowser.module.css'
-
-const countText = (n: number) => `${n} ${n === 1 ? 'build' : 'builds'}`
 
 /**
  * A project's builds: filter chips, display options, grouped rows with J / K, X to select, Space
@@ -106,37 +96,32 @@ function ScopedBuilds({
   })
   const query = scoped ? projectResult : workspaceResult
   const { data } = query
-  const projectOf = (b: Row) => b.project?.slug ?? project ?? ''
+  const projectOf = (b: BuildRow) => b.project?.slug ?? project ?? ''
 
   const setDisplay = useDisplayStore((s) => s.setDisplay)
   const clearChecked = useListStore((s) => s.clearChecked)
-  const setChecked = useListStore((s) => s.setChecked)
   const [open, setOpen] = useState<FilterField | 'display'>()
   const selected = useListStore((s) => s.checked)
-  // The builds the open reject dialog is for.
-  const [rejecting, setRejecting] = useState<readonly Row[]>()
-  // The builds the reject and request-review dialogs act on: the selection (from the bulk bar) or one row (from its menu).
-  const [target, setTarget] = useState<readonly Row[]>([])
-  const [picking, setPicking] = useState(false)
-  const [saving, setSaving] = useState(false)
-
-  // Bulk decisions are one project's (a single transaction); a workspace-wide list only browses.
-  const bulk = useBulkReview(workspace, project ?? '')
-  const reasonRequired = useRejectReasonRequired(workspace, project ?? '')
-  const bulkRequest = useBulkRequestReview(workspace, project ?? '')
-  const saveView = useSaveView(workspace)
   const views = useQuery({ ...viewsQuery(workspace), enabled: canSave })
 
-  const builds: readonly Row[] = data?.builds ?? []
+  const builds: readonly BuildRow[] = data?.builds ?? []
   const oldest = builds.at(-1)?.number
   const groups = groupBuilds(builds, display.groupBy)
   const flat = groups.flatMap((g) => g.builds)
-  const openBuild = (b: Row) =>
+  const openBuild = (b: BuildRow) =>
     void router.navigate({
       to: '/$workspace/$project/builds/$number',
       params: { workspace, project: projectOf(b), number: String(b.number) },
     })
-  const chosen = flat.filter((b) => selected.has(b.id))
+  const { chosen, undecidable, failed, approve, askReject, askReview, rowMenu, saveView, dialogs } =
+    useBuildActions({
+      workspace,
+      project,
+      filters,
+      onFiltersChange,
+      builds: flat,
+      onOpen: openBuild,
+    })
   const filtered = hasFilters(filters)
 
   const {
@@ -168,98 +153,6 @@ function ScopedBuilds({
     display: () => setOpen('display'),
   })
 
-  const mounted = useRef(false)
-  useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-    }
-  }, [])
-  /**
-   * Makes a change to these builds. They are unticked in the same step, so what is ticked while it
-   * is on its way is never lost to a late answer; a refusal ticks them again, to try once more.
-   */
-  const act = async (rows: readonly Row[], change: () => Promise<boolean>) => {
-    const ticked = rows.map((b) => b.id).filter((id) => selected.has(id))
-    setChecked(ticked, false)
-    const made = await change()
-    if (!made && mounted.current) setChecked(ticked, true)
-    return made
-  }
-  /** The builds of `rows` a decision goes to, and how many it leaves out (the server would refuse them all). */
-  const decided = (rows: readonly Row[]) => {
-    const buildIds = rows.filter(canDecideBuild).map((b) => b.id)
-    return { buildIds, leftOut: rows.length - buildIds.length }
-  }
-  const approve = (rows: readonly Row[]) =>
-    void act(rows, () => bulk.run({ ...decided(rows), decision: 'approved' }))
-  const reject = (rows: readonly Row[], reason: string) =>
-    void act(rows, () =>
-      bulk.run({ ...decided(rows), decision: 'rejected', ...(reason ? { reason } : {}) }),
-    ).then((made) => {
-      // Only the dialog that asked for it, not one opened since.
-      if (made) setRejecting((shown) => (shown === rows ? undefined : shown))
-    })
-
-  /**
-   * What a right click on a row acts on: the whole selection when the row is in it, else that
-   * row alone (the selection is left as it is).
-   */
-  const actOn = (b: Row): readonly Row[] => (selected.has(b.id) ? chosen : [b])
-
-  const rowMenu = (b: Row, href: string): Menu.Entry[] => {
-    const rows = actOn(b)
-    const many = rows.length > 1
-    const noun = many ? countText(rows.length) : `build ${b.number}`
-    const decidable = rows.filter(canDecideBuild).length
-    return menuEntries([
-      { label: 'Open', onSelect: () => openBuild(b) },
-      openInNewTabItem(href),
-      copyLinkItem(href),
-      b.commitSha
-        ? { label: 'Copy commit SHA', onSelect: () => void copyText(b.commitSha, 'Commit SHA') }
-        : null,
-      // Reviewing is one project's (a single transaction); a workspace-wide list only browses.
-      scoped && separator,
-      scoped &&
-        decidable > 0 && {
-          label: many ? `Approve ${countText(decidable)}` : 'Approve',
-          onSelect: () => approve(rows),
-        },
-      scoped &&
-        decidable > 0 && {
-          label: many ? `Reject ${countText(decidable)}` : 'Reject',
-          tone: 'danger',
-          onSelect: () => {
-            setTarget(rows)
-            setRejecting(rows)
-          },
-        },
-      scoped && {
-        label: many ? `Request review of ${noun}` : 'Request review',
-        onSelect: () => {
-          setTarget(rows)
-          setPicking(true)
-        },
-      },
-      Boolean(b.branch || b.author) && separator,
-      b.branch
-        ? {
-            label: `Filter by branch ${b.branch}`,
-            onSelect: () => onFiltersChange({ ...filters, branch: b.branch ?? '' }),
-          }
-        : null,
-      b.author
-        ? {
-            label: `Filter by ${b.author.name ?? b.author.login}`,
-            onSelect: () => onFiltersChange({ ...filters, author: b.author?.login ?? '' }),
-          }
-        : null,
-    ])
-  }
-
-  const undecidable = chosen.filter((b) => !canDecideBuild(b)).length
-  const failed = bulk.error ?? bulkRequest.error
   const title = before ? 'Older builds' : 'Builds'
 
   return (
@@ -282,7 +175,7 @@ function ScopedBuilds({
           }}
           open={open}
           onOpenChange={setOpen}
-          onSaveView={canSave ? () => setSaving(true) : undefined}
+          onSaveView={canSave ? saveView : undefined}
           savedAs={viewWithFilters(views.data?.views, project, filters)?.name}
         />
       ) : null}
@@ -488,20 +381,11 @@ function ScopedBuilds({
           <Button
             size="sm"
             disabled={undecidable === chosen.length}
-            onClick={() => {
-              setTarget(chosen)
-              setRejecting(chosen)
-            }}
+            onClick={() => askReject(chosen)}
           >
             Reject
           </Button>
-          <Button
-            size="sm"
-            onClick={() => {
-              setTarget(chosen)
-              setPicking(true)
-            }}
-          >
+          <Button size="sm" onClick={() => askReview(chosen)}>
             Request review
           </Button>
           <Button size="sm" variant="ghost" onClick={clearChecked}>
@@ -514,41 +398,7 @@ function ScopedBuilds({
           ) : null}
         </div>
       ) : null}
-      <BulkRejectDialog
-        open={rejecting !== undefined}
-        count={target.filter(canDecideBuild).length}
-        pending={bulk.pending}
-        reasonRequired={reasonRequired}
-        onCancel={() => setRejecting(undefined)}
-        onReject={(reason) => reject(target, reason)}
-      />
-      <MemberPicker
-        workspace={workspace}
-        project={project}
-        open={picking}
-        onOpenChange={setPicking}
-        onPick={(reviewer) =>
-          void act(target, () => bulkRequest.run({ buildIds: target.map((b) => b.id), reviewer }))
-        }
-      />
-      <SaveViewDialog
-        open={saving}
-        filters={filters}
-        pending={saveView.isPending}
-        error={saveView.error?.message}
-        onCancel={() => setSaving(false)}
-        onSave={(name) =>
-          saveView.mutate(
-            { name, project, filters },
-            {
-              onSuccess: () => {
-                setSaving(false)
-                toast(`Saved view ${name}`)
-              },
-            },
-          )
-        }
-      />
+      {dialogs}
     </>
   )
 }
@@ -599,10 +449,7 @@ function GroupRows({
   )
 }
 
-/** A build in either list: a workspace-wide one also names its project. */
-type Row = Build.ListItem & { project?: { slug: string; name: string } }
-
-function RowMeta({ build, show }: { build: Row; show: DisplayOptions['show'] }) {
+function RowMeta({ build, show }: { build: BuildRow; show: DisplayOptions['show'] }) {
   return (
     <span className={styles.metaLine}>
       {build.project ? (

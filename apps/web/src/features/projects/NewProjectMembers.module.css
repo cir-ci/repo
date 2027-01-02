@@ -48,3 +48,10 @@
 .choice {
   padding: 4px 6px;
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .picker {
+    border-radius: 0;
+  }
+}

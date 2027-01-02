@@ -2,7 +2,8 @@ import { useRouterState } from '@tanstack/react-router'
 
 import { DrawerBody, DrawerHead } from '#app/next/DrawerParts.tsx'
 
-import { SettingsBack, SettingsNav } from './SettingsNav.tsx'
+import { SettingsMenu } from './SettingsMenu.tsx'
+import { SettingsBack } from './SettingsNav.tsx'
 
 import styles from './Drawers.module.css'
 
@@ -17,7 +18,7 @@ export function SettingsDrawer() {
           Settings
         </h2>
         <nav aria-label="Settings">
-          <SettingsNav back={false} />
+          <SettingsMenu />
         </nav>
       </DrawerBody>
     </>

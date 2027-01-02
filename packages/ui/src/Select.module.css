@@ -283,4 +283,52 @@
       opacity: 1;
     }
   }
+
+  /* In a settings row: what it is for on the left, the field at the right edge; on a narrow pane
+     the field comes last, under what it is for. */
+  :global([data-form]) .root .label {
+    color: var(--circi-text-primary);
+    font-size: var(--circi-text-body);
+    font-weight: 600;
+  }
+
+  :global([data-form]) .trigger {
+    order: 1;
+  }
+
+  @container settings (min-width: 560px) {
+    :global([data-form]) .root:not([data-hide-label], [data-stacked]),
+    :global([data-field-rows]) .root:not([data-hide-label]) {
+      display: grid;
+      flex: 1 1 auto;
+      grid-template-rows: auto auto;
+      /* As wide as the chosen text, so its end ("currently: on") can be read. */
+      grid-template-columns: minmax(0, 1fr) fit-content(320px);
+      align-content: center;
+      align-items: center;
+      gap: 2px var(--circi-space-5);
+    }
+
+    :global([data-form]) .root:not([data-hide-label]) > .label {
+      grid-row: 1;
+      grid-column: 1;
+    }
+
+    :global([data-form]) .root:not([data-hide-label]) > .trigger {
+      grid-row: 1 / span 2;
+      grid-column: 2;
+      min-width: 200px;
+    }
+
+    :global([data-form]) .root:not([data-hide-label]) > :is(.description, .error) {
+      grid-row: 2;
+      grid-column: 1;
+      max-width: 62ch;
+    }
+
+    /* Nothing under the label: it stands level with its field. */
+    :global([data-form]) .root:not([data-hide-label], :has(> :is(.description, .error))) .label {
+      grid-row: 1 / span 2;
+    }
+  }
 }

@@ -45,6 +45,7 @@ export function PageHeading({
   find,
   status,
   statusOwnRow = false,
+  titleMayTruncate = Boolean(status),
 }: PageHeading.Props) {
   const clientLink = useClientLink()
   const phone = usePhone()
@@ -70,7 +71,9 @@ export function PageHeading({
     >
       {ends ? ends.start : <NavToggleButton />}
       <Breadcrumbs
-        {...(status ? { className: styles.shrinkCrumbs, currentMayTruncate: true } : {})}
+        {...(titleMayTruncate || ends
+          ? { className: styles.shrinkCrumbs, currentMayTruncate: true }
+          : {})}
         currentIsHeading={!headingInPage}
         items={[...shownCrumbs.map(crumbItem), { label: title }]}
       />
@@ -201,6 +204,8 @@ export namespace PageHeading {
      * build's) has one header height from page to page. False: beside the buttons while they fit.
      */
     statusOwnRow?: boolean
+    /** A long title is cut, so the bar stays one line (always with `status`). */
+    titleMayTruncate?: boolean
     /** The page shows its own visible `<h1>` in the body (Integrations): the crumb is then plain text. */
     headingInPage?: boolean
   }

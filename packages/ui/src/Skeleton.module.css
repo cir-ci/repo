@@ -44,3 +44,23 @@
     background: var(--circi-surface-raised);
   }
 }
+
+@keyframes pulse {
+  to {
+    opacity: 0.45;
+  }
+}
+
+/* The next design: plain blocks. Its raised surface is the page's own color. */
+:where(:root[data-circi-design='next']) {
+  .root {
+    background: var(--circi-action-selected);
+    animation: pulse 1.2s ease-in-out infinite alternate;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .root {
+      animation: none;
+    }
+  }
+}
