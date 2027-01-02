@@ -130,6 +130,11 @@ afterEach(() => {
 })
 
 describe('approving one', () => {
+  it('leaves the pointer on the rail, which the next test must not notice', async () => {
+    await open([changed('a')])
+    await page.getByRole('button', { name: 'Search', exact: true }).hover()
+  })
+
   it('waits for the image, by key, button and menu, and keeps no key press', async () => {
     const { api } = await open([changed('a', { head: 'slow' }), changed('b')])
     await key('aaa')
