@@ -1,7 +1,10 @@
 import { authClient } from '#lib/auth-client.ts'
 import { purgePersisted } from '#lib/query-persist.ts'
 
-/** Several requests answer 401 together: one check covers them all. */
+/**
+ * Several requests answer 401 together: one purge and one check cover them all. Each purge also
+ * makes the other tabs ask for everything again, so one for every 401 multiplies between tabs.
+ */
 let checking = false
 
 /**
@@ -16,9 +19,9 @@ let checking = false
  * server delete the stale cookies.
  */
 export function sessionEnded(): void {
-  void purgePersisted()
   if (checking) return
   checking = true
+  void purgePersisted()
   void authClient
     .getSession({ query: { disableCookieCache: true } })
     .catch(() => undefined)

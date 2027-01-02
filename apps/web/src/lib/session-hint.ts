@@ -101,19 +101,29 @@ export type SessionState =
 
 /**
  * What to draw. Pending with a remembered person: the app, now, from the stored cache. Answered
- * with nobody (or a 401/403): signed out. A check that never reached the server (offline, a 5xx)
+ * with nobody (or a 401/403): signed out. A check the server didn't answer (offline, a 5xx, a 429)
  * keeps the remembered person's app rather than the sign-in page: the stored data is still the
  * best there is, and the next request that gets a 401 ends the session.
+ *
+ * `ended`: a check already answered with nobody since the page loaded. The remembered person is
+ * over then, and only a real session leaves the sign-in page. Every further check starts as
+ * pending again, and drawing their app for it would send its queries, whose 401s ask for the next
+ * check: a loop.
  */
-export function sessionState(reading: SessionReading, hint: SessionUser | null): SessionState {
+export function sessionState(
+  reading: SessionReading,
+  hint: SessionUser | null,
+  ended = false,
+): SessionState {
   if (reading.user) return { kind: 'signed-in', user: reading.user, verified: !reading.isPending }
+  if (ended) return { kind: 'signed-out' }
   if (reading.isPending)
     return hint ? { kind: 'signed-in', user: hint, verified: false } : { kind: 'checking' }
   const status = reading.error?.status
   const unreachable =
     reading.error !== null &&
     reading.error !== undefined &&
-    (status === undefined || status === 0 || status >= 500)
+    (status === undefined || status === 0 || status === 429 || status >= 500)
   if (unreachable && hint) return { kind: 'signed-in', user: hint, verified: false }
   return { kind: 'signed-out' }
 }
