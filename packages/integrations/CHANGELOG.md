@@ -1,5 +1,13 @@
 # @circi/integrations
 
+## 0.2.0
+
+### Minor Changes
+
+- [#65](https://github.com/cir-ci/repo/pull/65) [`17ebde3`](https://github.com/cir-ci/repo/commit/17ebde32dcdd751b400f4f89bbf3b5e6c768b202) Thanks [@michaelhazan](https://github.com/michaelhazan)! - Builds have a title: their pull request's, or else the first line of the commit's message. It comes from CI and from the git host's webhooks, and follows when the pull request is renamed. Searching and filtering builds finds it too. Builds made before this have none.
+  
+  The database gets an index to find a pull request's builds. Creating it takes well under a second for 100,000 builds; builds can't be added or changed in that moment.
+
 ## 0.1.0
 
 ### Minor Changes

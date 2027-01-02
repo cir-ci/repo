@@ -1,5 +1,31 @@
 # @circi/api
 
+## 0.3.0
+
+### Minor Changes
+
+- [#65](https://github.com/cir-ci/repo/pull/65) [`17ebde3`](https://github.com/cir-ci/repo/commit/17ebde32dcdd751b400f4f89bbf3b5e6c768b202) Thanks [@michaelhazan](https://github.com/michaelhazan)! - Comparing a screenshot now also stores where it changed: a small grid and the boxes around the changed areas. It adds about 2% to the time of a comparison and under 1 KB per changed screenshot. Builds made before this have none.
+
+- [#65](https://github.com/cir-ci/repo/pull/65) [`17ebde3`](https://github.com/cir-ci/repo/commit/17ebde32dcdd751b400f4f89bbf3b5e6c768b202) Thanks [@michaelhazan](https://github.com/michaelhazan)! - Builds have a title: their pull request's, or else the first line of the commit's message. It comes from CI and from the git host's webhooks, and follows when the pull request is renamed. Searching and filtering builds finds it too. Builds made before this have none.
+  
+  The database gets an index to find a pull request's builds. Creating it takes well under a second for 100,000 builds; builds can't be added or changed in that moment.
+
+- [#65](https://github.com/cir-ci/repo/pull/65) [`17ebde3`](https://github.com/cir-ci/repo/commit/17ebde32dcdd751b400f4f89bbf3b5e6c768b202) Thanks [@michaelhazan](https://github.com/michaelhazan)! - The dashboard API can count what its lists hold: the builds of a list by status, author, branch or project, the builds of each saved view (up to 100), and, in the sidebar, the builds of each project that wait for a decision. Every group comes with the filter that lists its builds, for which the lists have two new filters, `state` and `without`. Only projects you may see are counted.
+
+- [#65](https://github.com/cir-ci/repo/pull/65) [`17ebde3`](https://github.com/cir-ci/repo/commit/17ebde32dcdd751b400f4f89bbf3b5e6c768b202) Thanks [@michaelhazan](https://github.com/michaelhazan)! - The dashboard API can list the triage queues of a whole workspace in one paged list, with counts by kind and project. Projects you don't belong to are in neither the list nor the counts.
+
+### Patch Changes
+
+- [#70](https://github.com/cir-ci/repo/pull/70) [`4ab2a52`](https://github.com/cir-ci/repo/commit/4ab2a52bfe72341e84bbe26094a4d2599c09bce2) Thanks [@michaelhazan](https://github.com/michaelhazan)! - The builds list and saved views understand the server's `state` and `without` filters (a build's state in one word, builds with no known author or no branch).
+
+- [#72](https://github.com/cir-ci/repo/pull/72) [`41949bd`](https://github.com/cir-ci/repo/commit/41949bd5afdf0add871c0839187a1174c8085e74) Thanks [@michaelhazan](https://github.com/michaelhazan)! - Someone who joined a workspace but is in none of its projects is told to ask for a project, not for a workspace.
+
+- [#72](https://github.com/cir-ci/repo/pull/72) [`41949bd`](https://github.com/cir-ci/repo/commit/41949bd5afdf0add871c0839187a1174c8085e74) Thanks [@michaelhazan](https://github.com/michaelhazan)! - New design: on a build, only the newest decision shows a message, and on a wide window it covers nothing of the page. For half a minute, an earlier decision can be taken back on its screenshot, with Undo beside "Approved" or "Rejected". After Approve all, that also works for the rest once you decided one of them again, and an Undo that failed because the connection did can be tried again. Messages about something that failed or was left out stay.
+
+- [#72](https://github.com/cir-ci/repo/pull/72) [`41949bd`](https://github.com/cir-ci/repo/commit/41949bd5afdf0add871c0839187a1174c8085e74) Thanks [@michaelhazan](https://github.com/michaelhazan)! - New design: a build that a newer one on its branch replaced says so, with a link to the newer one: a finished build of the same name and the same pull request. It can still be decided.
+
+- [#71](https://github.com/cir-ci/repo/pull/71) [`340e6c8`](https://github.com/cir-ci/repo/commit/340e6c828932381d398316c27e7886174a7361ee) Thanks [@michaelhazan](https://github.com/michaelhazan)! - A decision can say what the reviewer saw: which comparison of each screenshot, and the decision it had. Screenshots that were compared again or decided by someone else in the meantime are then left as they are, and the answer lists them with the reason. The same goes for approving a build without changes. Requests that don't say it work as before. Undo no longer reopens review requests of a build that someone else has since decided.
+
 ## 0.2.0
 
 ### Minor Changes

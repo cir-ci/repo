@@ -1,5 +1,39 @@
 # @circi/ui
 
+## 0.0.3
+
+### Patch Changes
+
+- [#70](https://github.com/cir-ci/repo/pull/70) [`4ab2a52`](https://github.com/cir-ci/repo/commit/4ab2a52bfe72341e84bbe26094a4d2599c09bce2) Thanks [@michaelhazan](https://github.com/michaelhazan)! - `PaneDrawer` takes a `footer`: actions or a field that stay at the drawer's bottom while its content scrolls.
+
+- [#70](https://github.com/cir-ci/repo/pull/70) [`4ab2a52`](https://github.com/cir-ci/repo/commit/4ab2a52bfe72341e84bbe26094a4d2599c09bce2) Thanks [@michaelhazan](https://github.com/michaelhazan)! - `PaneDrawer` takes `tabs`: a switch between what the drawer can show, drawn in place of its heading.
+
+- [#65](https://github.com/cir-ci/repo/pull/65) [`17ebde3`](https://github.com/cir-ci/repo/commit/17ebde32dcdd751b400f4f89bbf3b5e6c768b202) Thanks [@michaelhazan](https://github.com/michaelhazan)! - The next design's colors, type, sizes, motion and fonts, behind a switch that is off, so the dashboard looks the same.
+
+- [#65](https://github.com/cir-ci/repo/pull/65) [`17ebde3`](https://github.com/cir-ci/repo/commit/17ebde32dcdd751b400f4f89bbf3b5e6c768b202) Thanks [@michaelhazan](https://github.com/michaelhazan)! - A selected tab is scrolled into view in a row wider than its box, and removing one `CirciTheme` no longer changes the design for the others. In the next design, behind its switch, Added, Removed, Flaky and Unchanged are in their state's color and an error toast has the octagon.
+
+- [#65](https://github.com/cir-ci/repo/pull/65) [`17ebde3`](https://github.com/cir-ci/repo/commit/17ebde32dcdd751b400f4f89bbf3b5e6c768b202) Thanks [@michaelhazan](https://github.com/michaelhazan)! - Buttons, badges, fields, menus, tabs, tooltips, dialogs and toasts restyled for the next design, behind its switch, with visual, contrast, focus, reduced motion and forced colors tests.
+
+- [#65](https://github.com/cir-ci/repo/pull/65) [`17ebde3`](https://github.com/cir-ci/repo/commit/17ebde32dcdd751b400f4f89bbf3b5e6c768b202) Thanks [@michaelhazan](https://github.com/michaelhazan)! - The next design, behind its switch: its own status shapes, select arrow, toast position and shadows, tabs that scroll inside a narrow box, square corners in more components, and less movement when its font arrives.
+
+- [#70](https://github.com/cir-ci/repo/pull/70) [`4ab2a52`](https://github.com/cir-ci/repo/commit/4ab2a52bfe72341e84bbe26094a4d2599c09bce2) Thanks [@michaelhazan](https://github.com/michaelhazan)! - New `ScreenshotPair`, drawn by the coming design: a screenshot before and after, with a line between them marked where the two differ. A long screenshot is cut to the part that changed, and says which part that is. Its page header keeps its title and buttons on one line on a phone. `ConfirmDialog` takes `confirmVariant`, for a question about something that deletes nothing.
+
+- [#70](https://github.com/cir-ci/repo/pull/70) [`4ab2a52`](https://github.com/cir-ci/repo/commit/4ab2a52bfe72341e84bbe26094a4d2599c09bce2) Thanks [@michaelhazan](https://github.com/michaelhazan)! - Settings sections, rows, fields, switches and checkboxes restyled for the next design, behind its switch: one box per section, what a field is for on the left and the field at the right edge, stacked on a narrow pane. A select in a row is as wide as its choice. A double click on a confirmation's button confirms once. Loading bars are plain blocks that show without motion too.
+
+- [#68](https://github.com/cir-ci/repo/pull/68) [`2eee49e`](https://github.com/cir-ci/repo/commit/2eee49e591f11882925955e6c1b29eb7f2402690) Thanks [@michaelhazan](https://github.com/michaelhazan)! - Parts for the next design's shell: a pane with slots for a header, view tabs and a right-hand drawer (`PaneFrame`, `PaneTabs`, `PaneDrawer`) and the small drawing of where a screenshot changed (`Footprint`). A menu can open beside its button (`side`), and a resize handle can say at what size it closes (`collapseAt`). Breadcrumbs, navigation rows and segmented controls are restyled behind the switch.
+
+- [#72](https://github.com/cir-ci/repo/pull/72) [`41949bd`](https://github.com/cir-ci/repo/commit/41949bd5afdf0add871c0839187a1174c8085e74) Thanks [@michaelhazan](https://github.com/michaelhazan)! - New design: on a build, only the newest decision shows a message, and on a wide window it covers nothing of the page. For half a minute, an earlier decision can be taken back on its screenshot, with Undo beside "Approved" or "Rejected". After Approve all, that also works for the rest once you decided one of them again, and an Undo that failed because the connection did can be tried again. Messages about something that failed or was left out stay.
+
+- [#70](https://github.com/cir-ci/repo/pull/70) [`4ab2a52`](https://github.com/cir-ci/repo/commit/4ab2a52bfe72341e84bbe26094a4d2599c09bce2) Thanks [@michaelhazan](https://github.com/michaelhazan)! - `ConfirmDialog` takes `confirmVariant="primary"` for a question about something that can be undone. New icons for comparing screenshots (`SideBySideIcon`, `DiffModeIcon`, `SliderModeIcon`, `FlipIcon`), `DetailsIcon`, `ListIcon` and `OfflineIcon`. In the next design a page with its decision at the bottom (`data-toasts="top"`) gets its messages at the top. Placeholders of loading content are visible in the next design when motion is reduced.
+
+- [#72](https://github.com/cir-ci/repo/pull/72) [`41949bd`](https://github.com/cir-ci/repo/commit/41949bd5afdf0add871c0839187a1174c8085e74) Thanks [@michaelhazan](https://github.com/michaelhazan)! - New design: the last lists and boxes with rounded corners are square, the search field on a phone lines up with the list below it, project names in settings fit on a phone, and the CI tabs begin where the code below them begins.
+
+- [#70](https://github.com/cir-ci/repo/pull/70) [`4ab2a52`](https://github.com/cir-ci/repo/commit/4ab2a52bfe72341e84bbe26094a4d2599c09bce2) Thanks [@michaelhazan](https://github.com/michaelhazan)! - `SegmentedLinks`: the segmented control made of links, for a page and the pages beside it in the next design.
+
+- [#67](https://github.com/cir-ci/repo/pull/67) [`abbb628`](https://github.com/cir-ci/repo/commit/abbb6281f7a7c1f3b881e52529396feffa916e15) Thanks [@michaelhazan](https://github.com/michaelhazan)! - Every upload command the dashboard shows is now `npx @circi/cli`, the CLI's own package name. The old `npx circi` only worked with the CLI already installed; without it, npx looks for a different package called `circi`.
+
+- [#65](https://github.com/cir-ci/repo/pull/65) [`17ebde3`](https://github.com/cir-ci/repo/commit/17ebde32dcdd751b400f4f89bbf3b5e6c768b202) Thanks [@michaelhazan](https://github.com/michaelhazan)! - Visual tests of the dashboard's main pages (`pnpm test:visual:pages`), in light and dark, on a desktop and a phone.
+
 ## 0.0.2
 
 ### Patch Changes
