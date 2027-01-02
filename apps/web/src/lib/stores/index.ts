@@ -1,15 +1,24 @@
 import { DISPLAY_KEY } from '#features/builds/list/display-options.ts'
+import { NEXT_DISPLAY_KEY } from '#features/builds/next/list/display.ts'
+import { useReplyStore } from '#features/inbox/reply-store.ts'
+import { useNudgedStore } from '#features/reviews/nudged-store.ts'
+import { useHandledStore } from '#features/triage/handled-store.ts'
 import { DRAWER_KEY } from '#lib/forget-private.ts'
 
 import { useDisplayStore } from './display-store.ts'
 import { useDrawerStore } from './drawer-store.ts'
+import { useFailedDecisionsStore } from './failed-decisions-store.ts'
+import { useListPlaceStore } from './list-place-store.ts'
 import { useListStore } from './list-store.ts'
 import { useLiveStore } from './live-store.ts'
+import { useNextDisplayStore } from './next-display-store.ts'
+import { NEXT_REVIEW_KEY, useNextReviewStore } from './next-review-store.ts'
 import { useOverlayStore } from './overlay-store.ts'
 import { PANES_KEY, usePaneStore } from './pane-store.ts'
 import { PWA_KEY, usePwaStore } from './pwa-store.ts'
 import { RECENT_SEARCHES_KEY, useRecentSearchesStore } from './recent-searches-store.ts'
 import { RECENT_KEY, useRecentStore } from './recent-store.ts'
+import { useReviewQueueStore } from './review-queue-store.ts'
 import { useSelectionStore } from './selection-store.ts'
 import { SETTINGS_RETURN_KEY, useSettingsReturnStore } from './settings-return-store.ts'
 import { useSetupStore } from './setup-store.ts'
@@ -25,6 +34,9 @@ export function resetStores(): void {
   useOverlayStore.getState().reset()
   useListStore.getState().reset()
   useSelectionStore.getState().reset()
+  useReplyStore.getState().reset()
+  useNudgedStore.getState().reset()
+  useHandledStore.getState().reset()
   useLiveStore.getState().reset()
   useWorkspaceStore.getState().reset()
   useToastStore.getState().reset()
@@ -53,6 +65,21 @@ export function resetStores(): void {
     // No storage to clear.
   }
   useDisplayStore.getState().reset()
+  try {
+    localStorage.removeItem(NEXT_DISPLAY_KEY)
+  } catch {
+    // No storage to clear.
+  }
+  useNextDisplayStore.getState().reset()
+  try {
+    localStorage.removeItem(NEXT_REVIEW_KEY)
+  } catch {
+    // No storage to clear.
+  }
+  useNextReviewStore.getState().reset()
+  useFailedDecisionsStore.getState().reset()
+  useListPlaceStore.getState().reset()
+  useReviewQueueStore.getState().reset()
   try {
     localStorage.removeItem(PANES_KEY)
   } catch {

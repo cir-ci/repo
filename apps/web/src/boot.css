@@ -43,3 +43,17 @@
     --boot-top: env(titlebar-area-height, 0px);
   }
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .circi-boot {
+    background: var(--circi-surface-chrome, Canvas);
+  }
+
+  /* The mark alone, as the app's own logo (Logo.tsx): the hand-over changes nothing. */
+  .circi-boot img {
+    border-radius: 0;
+    box-shadow: none;
+    content: url('./features/auth/mark.svg');
+  }
+}

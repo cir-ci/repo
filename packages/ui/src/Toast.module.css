@@ -218,4 +218,21 @@
       outline-color: Highlight;
     }
   }
+
+  /* A page whose decision is at the bottom (`data-toasts="top"`): its messages lie over its top, and
+     on a phone over the decision. */
+  .viewport:where(:root:has([data-toasts='top']) *) {
+    inset-block: 108px auto;
+  }
+
+  @media (max-width: 760px) {
+    .viewport:where(:root:has([data-toasts='top']) *) {
+      inset-block: auto 188px;
+    }
+
+    /* Over one more bar. */
+    .viewport:where(:root:has([data-toasts='top'] [data-toasts='raise']) *) {
+      inset-block: auto 236px;
+    }
+  }
 }

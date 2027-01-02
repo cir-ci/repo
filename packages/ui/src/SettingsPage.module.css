@@ -91,3 +91,29 @@
     max-width: 1040px;
   }
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .frame {
+    --circi-settings-control: 280px;
+  }
+
+  .root {
+    gap: calc(var(--circi-space-4) * 2);
+    max-width: 760px;
+    padding: var(--circi-space-5) var(--circi-space-5) calc(var(--circi-space-4) * 6);
+  }
+
+  @media (max-width: 760px) {
+    .root {
+      padding: var(--circi-space-4) var(--circi-space-3) var(--circi-space-7);
+    }
+  }
+
+  /* A link in running text. */
+  .root a:not([class]) {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+}

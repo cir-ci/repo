@@ -84,3 +84,23 @@
 .candidate:hover {
   background: var(--circi-action-hover);
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .list,
+  .candidates {
+    border-radius: 0;
+    background: var(--circi-surface-panel);
+  }
+
+  .row {
+    min-height: 60px;
+  }
+
+  /* "Leave project" is shorter than "Remove from project": the same room keeps the roles in line. */
+  @container settings (min-width: 560px) {
+    .row > button {
+      min-width: 164px;
+    }
+  }
+}

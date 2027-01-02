@@ -29,6 +29,8 @@ export function Composer(props: Composer.Props) {
 
   // While this box holds unsent text, the shortcut layer keeps every plain key out of the page.
   const drafting = text.trim() !== ''
+  const { onText } = props
+  useEffect(() => onText?.(text), [text, onText])
   useEffect(() => {
     const { setDrafting } = useShortcutStore.getState()
     setDrafting(id, drafting)
@@ -60,28 +62,34 @@ export function Composer(props: Composer.Props) {
             e.preventDefault()
             send()
           } else if (e.key === 'Escape' && onCancel) {
+            // The key is used up: a drawer around the box stays open.
+            e.preventDefault()
             onCancel()
           }
         }}
       />
       <div className={styles.actions}>
+        {props.before ? <span className={styles.before}>{props.before}</span> : null}
         <Button
-          variant="primary"
+          variant={props.submitVariant ?? 'primary'}
           size="sm"
           loading={pending}
           disabled={!text.trim()}
           onClick={send}
         >
           {submitLabel}
+          {props.before ? <Kbd>⌘↵</Kbd> : null}
         </Button>
         {onCancel ? (
           <Button size="sm" onClick={onCancel}>
             Cancel
           </Button>
         ) : null}
-        <Text variant="small" tone="tertiary">
-          <Kbd>⌘</Kbd> <Kbd>↵</Kbd>
-        </Text>
+        {props.before ? null : (
+          <Text variant="small" tone="tertiary">
+            <Kbd>⌘</Kbd> <Kbd>↵</Kbd>
+          </Text>
+        )}
       </div>
     </div>
   )
@@ -103,6 +111,12 @@ export namespace Composer {
     inputRef?: Ref<HTMLTextAreaElement>
     /** Put the cursor in the field when it appears (a reply or an edit that was just opened). */
     autoFocus?: boolean
+    /** Told what is typed, to keep it as `initial` while the box is closed. Keep it the same function. */
+    onText?: (text: string) => void
+    /** `secondary` beside a page's own primary button. */
+    submitVariant?: 'primary' | 'secondary'
+    /** A control before the buttons (pinning the comment to a spot). */
+    before?: React.ReactNode
     /** Shown between the label and the field (the region a comment is pinned to). */
     context?: React.ReactNode
   }

@@ -85,6 +85,12 @@ export namespace Shortcut {
     | { type: 'mode'; mode: ViewMode }
     | { type: 'compareStep'; delta: -10 | 10 }
     | { type: 'peekBaseline' }
+    | { type: 'changedArea'; delta: -1 | 1 }
+    | { type: 'zoom'; step: -1 | 0 | 1 }
+    | { type: 'outlineAreas' }
+    | { type: 'pinComment' }
+    | { type: 'details' }
+    | { type: 'queueStep'; delta: -1 | 1 }
 
   /** The handler for each action type; `useShortcutHandlers` binds them. */
   export type Handlers = {
@@ -420,6 +426,110 @@ export const SHORTCUTS: readonly Shortcut[] = [
     description: 'Diff and Slider: hold to peek at this build in full',
     action: { type: 'peekBaseline' },
   },
+  // The next design's build review.
+  {
+    key: 'space',
+    scope: 'build-review',
+    group: 'Build review',
+    description: 'Hold to see the baseline in place',
+    action: { type: 'peekBaseline' },
+    next: true,
+  },
+  {
+    key: 'n',
+    scope: 'build-review',
+    group: 'Build review',
+    description: 'Next changed area',
+    action: { type: 'changedArea', delta: 1 },
+    next: true,
+  },
+  {
+    key: 'shift+n',
+    scope: 'build-review',
+    group: 'Build review',
+    description: 'Previous changed area',
+    action: { type: 'changedArea', delta: -1 },
+    next: true,
+  },
+  {
+    key: 'z',
+    scope: 'build-review',
+    group: 'Build review',
+    description: 'Zoom to the real size, or to fit',
+    action: { type: 'zoom', step: 0 },
+    once: true,
+    next: true,
+  },
+  {
+    key: '=',
+    scope: 'build-review',
+    group: 'Build review',
+    description: 'Zoom in',
+    action: { type: 'zoom', step: 1 },
+    next: true,
+  },
+  {
+    key: '+',
+    scope: 'build-review',
+    group: 'Build review',
+    description: 'Zoom in',
+    action: { type: 'zoom', step: 1 },
+    listed: false,
+    next: true,
+  },
+  {
+    key: '-',
+    scope: 'build-review',
+    group: 'Build review',
+    description: 'Zoom out',
+    action: { type: 'zoom', step: -1 },
+    next: true,
+  },
+  {
+    key: 'o',
+    scope: 'build-review',
+    group: 'Build review',
+    description: 'Outline the changed areas',
+    action: { type: 'outlineAreas' },
+    once: true,
+    next: true,
+  },
+  {
+    key: 'p',
+    scope: 'build-review',
+    group: 'Build review',
+    description: 'Pin a comment to a spot',
+    action: { type: 'pinComment' },
+    once: true,
+    next: true,
+  },
+  {
+    key: 'i',
+    scope: 'build-review',
+    group: 'Build review',
+    description: 'Open or close Details',
+    action: { type: 'details' },
+    once: true,
+    next: true,
+  },
+  {
+    key: 'shift+j',
+    scope: 'build-review',
+    group: 'Build review',
+    description: 'Next build in your review queue',
+    action: { type: 'queueStep', delta: 1 },
+    once: true,
+    next: true,
+  },
+  {
+    key: 'shift+k',
+    scope: 'build-review',
+    group: 'Build review',
+    description: 'Previous build in your review queue',
+    action: { type: 'queueStep', delta: -1 },
+    once: true,
+    next: true,
+  },
 ]
 
 /**
@@ -489,6 +599,7 @@ const KEY_LABEL: Record<string, string> = {
   Enter: '↵',
   Backspace: '⌫',
   space: 'Space',
+  '=': '+',
 }
 
 /** The caps to draw for a key spec: `mod+shift+c` is ⌘ ⇧ C, `g i` is G I. */

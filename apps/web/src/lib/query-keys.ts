@@ -66,6 +66,9 @@ export const keys = {
   /** A workspace's builds page; `page` is `before`, then the filters and the order. */
   workspaceBuilds: (workspace: string, ...page: unknown[]) =>
     ['workspace-builds', workspace, ...page] as const,
+  /** How many builds each group of a list holds; `rest` is the project, the grouping and the filters. */
+  buildCounts: (workspace?: string, ...rest: unknown[]) =>
+    (workspace === undefined ? ['build-counts'] : ['build-counts', workspace, ...rest]) as Key,
   buildSuggestions: (workspace: string, field: string, text: string) =>
     ['build-suggestions', workspace, field, text] as const,
   branches: (workspace: string, project: string | null, text: string) =>

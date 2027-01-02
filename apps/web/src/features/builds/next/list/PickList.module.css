@@ -1,0 +1,100 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  width: 264px;
+  max-width: 100%;
+}
+
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--circi-control-field);
+  padding: 0 var(--circi-space-2);
+  border: 0;
+  border-bottom: 1px solid var(--circi-line-subtle);
+  background: transparent;
+  color: var(--circi-text-primary);
+  font: inherit;
+  font-size: var(--circi-text-body);
+}
+
+.input::placeholder {
+  color: var(--circi-text-tertiary);
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--circi-accent-main);
+  outline-offset: -2px;
+}
+
+.list {
+  max-height: 320px;
+  padding: var(--circi-space-1) 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  padding: 0 var(--circi-space-2);
+  font-size: var(--circi-text-body);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.option[data-active] {
+  background: var(--circi-action-selected);
+}
+
+.icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--circi-text-secondary);
+}
+
+.icon:empty {
+  display: none;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.count {
+  color: var(--circi-text-secondary);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.empty {
+  margin: 0;
+  padding: 0 var(--circi-space-2) var(--circi-space-2);
+  color: var(--circi-text-secondary);
+  font-size: var(--circi-text-body);
+}
+
+@media (max-width: 760px) {
+  .input,
+  .option {
+    min-height: var(--circi-control-large);
+  }
+
+  /* iOS zooms into a field with smaller text. */
+  .input {
+    font-size: 16px;
+  }
+}
+
+@media (forced-colors: active) {
+  .option[data-active] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

@@ -68,3 +68,11 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .current,
+  .record {
+    border-radius: 0;
+  }
+}

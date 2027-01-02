@@ -54,3 +54,39 @@
 .root[data-tone='danger'] .box {
   border-color: color-mix(in srgb, var(--circi-state-failed) 40%, transparent);
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .root {
+    gap: var(--circi-space-2);
+  }
+
+  .header {
+    align-items: center;
+  }
+
+  .title {
+    font-weight: 650;
+  }
+
+  .description {
+    max-width: 64ch;
+  }
+
+  .description:last-child {
+    margin-bottom: var(--circi-space-1);
+  }
+
+  .box {
+    background: var(--circi-surface-panel);
+  }
+
+  .root[data-tone='danger'] .box {
+    border-color: var(--circi-line-subtle);
+  }
+
+  /* An empty list keeps the list's frame. */
+  .root > :global([data-size='section']) {
+    border: 1px solid var(--circi-line-subtle);
+  }
+}

@@ -390,7 +390,7 @@ function PersonEditor({
   )
 }
 
-function DateEditor({
+export function DateEditor({
   filters,
   onChange,
 }: {

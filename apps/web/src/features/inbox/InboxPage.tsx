@@ -16,8 +16,8 @@ import {
   BellIcon,
 } from '@circi/ui'
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate, useRouter, useSearch } from '@tanstack/react-router'
-import { type ReactNode, useState } from 'react'
+import { useNavigate, useSearch } from '@tanstack/react-router'
+import { lazy, type ReactNode, Suspense, useState } from 'react'
 
 import { InstallBanner } from '#features/pwa/InstallBanner.tsx'
 import { DetailSheet } from '#lib/DetailSheet.tsx'
@@ -28,21 +28,12 @@ import { PageHeading } from '#lib/PageHeading.tsx'
 import { PaneHandle, paneVars } from '#lib/PaneHandle.tsx'
 import { QueryBoundary } from '#lib/QueryBoundary.tsx'
 import { Age } from '#lib/RelativeTime.tsx'
-import {
-  copyLinkItem,
-  menuEntries,
-  openInNewTabItem,
-  separator,
-  snoozeItems,
-} from '#lib/row-menu.ts'
 import { useShortcutHandlers } from '#lib/shortcuts.ts'
-import type { SnoozeChoice } from '#lib/snooze.ts'
 import { usePaneWidth } from '#lib/stores/pane-store.ts'
 import { useActionTarget } from '#lib/use-action-target.ts'
 import { usePhone } from '#lib/use-phone.ts'
 import { useSelectFromParam } from '#lib/use-select-from-param.ts'
 import { useSelectableList } from '#lib/use-selectable-list.ts'
-import { useOpening, useSelectionInAddress } from '#lib/use-selection-in-address.ts'
 
 import {
   awaitsYourReview,
@@ -51,26 +42,32 @@ import {
   inboxQuery,
   inboxTabs,
   notificationGlyph,
-  notificationTarget,
   notificationText,
-  useApproveBuild,
   useMarkAllRead,
-  useRemoveNotification,
-  useSetRead,
-  useSnoozeNotification,
-  useUnsnoozeNotification,
 } from './api.ts'
 import { InboxPane } from './InboxPane.tsx'
+import { useInboxActions } from './use-inbox-actions.ts'
 
 import styles from './InboxPage.module.css'
 
+const NextInboxPage = lazy(() => import('./NextInboxPage.tsx'))
+
 export function InboxPage() {
+  // The next design's drawer is the list, so its page is the notification.
+  return useDesign() === 'next' ? (
+    <Suspense fallback={null}>
+      <NextInboxPage />
+    </Suspense>
+  ) : (
+    <TodayInbox />
+  )
+}
+
+function TodayInbox() {
   const paneWidth = usePaneWidth('inbox-pane')
-  const nextDesign = useDesign() === 'next'
   useDocumentTitle('Inbox')
   const { tab } = useSearch({ from: '/inbox' })
   const navigate = useNavigate()
-  const router = useRouter()
   const query = useQuery(inboxQuery(tab))
   // The Snoozed tab's count shows beside its name on every tab.
   const snoozedQuery = useQuery({ ...inboxQuery('snoozed'), enabled: tab !== 'snoozed' })
@@ -82,84 +79,29 @@ export function InboxPage() {
   const phone = usePhone()
   const [sheetFor, setSheetFor] = useState<string | undefined>(undefined)
 
-  const setRead = useSetRead()
-  const snooze = useSnoozeNotification()
-  const unsnooze = useUnsnoozeNotification()
-  const remove = useRemoveNotification()
   const markAll = useMarkAllRead()
-  const approve = useApproveBuild()
 
   const [find, setFind] = useFindParam()
   const everything = data?.items ?? []
   const items = findIn(everything, find, inboxFields)
   const snoozedTab = tab === 'snoozed'
 
-  const markRead = (item: Inbox.Item) => {
-    if (!item.readAt) void setRead.run({ id: item.id, read: true, quiet: true })
-  }
+  const list = useSelectableList({
+    items,
+    getId: (i) => i.id,
+    onOpen: (item) => open(item),
+    peekable: false,
+    scope: JSON.stringify([tab, find]),
+  })
+  const { selected, choose, act, listRef, rowProps, leave } = list
+  const snoozing = useActionTarget(items, (i) => i.id)
+
+  const actions = useInboxActions({ tab, leave })
+  const { markRead, open, toggleRead } = actions
   /** Shows its details: beside the list, on a phone in the sheet. */
   const show = (item: Inbox.Item) => {
     setSheetFor(item.id)
     markRead(item)
-  }
-  const open = (item: Inbox.Item) => {
-    markRead(item)
-    const target = notificationTarget(item)
-    if (target) void navigate(target)
-  }
-
-  const list = useSelectableList({
-    items,
-    getId: (i) => i.id,
-    onOpen: open,
-    peekable: false,
-    startsEmpty: nextDesign,
-    scope: JSON.stringify([tab, find]),
-  })
-  const { selected, choose, act, listRef, rowProps, leave } = list
-  // A link to a notification that isn't here (someone else's, a deleted one) selects nothing in the
-  // next design (`startsEmpty`), rather than whatever comes first. The list from the cache may be
-  // older than the link: gone only once the server has said so.
-  const linkGone = nextDesign && list.awaiting && !find.trim() && query.isFetchedAfterMount
-  const snoozing = useActionTarget(items, (i) => i.id)
-
-  // Each change acts at once and its toast offers Undo (the server takes it back). One that deals
-  // with the notification selects the next in the same step.
-  const toggleRead = (item: Inbox.Item) => void setRead.run({ id: item.id, read: !item.readAt })
-  const doSnooze = (item: Inbox.Item, choice: SnoozeChoice) => {
-    leave(item)
-    void snooze.run({ id: item.id, choice })
-  }
-  const doUnsnooze = (item: Inbox.Item) => {
-    leave(item)
-    void unsnooze.run(item.id)
-  }
-  const doRemove = (item: Inbox.Item) => {
-    leave(item)
-    void remove.run(item.id)
-  }
-  const doApprove = (item: Inbox.Item) => {
-    leave(item)
-    void approve.run(item)
-  }
-
-  /** A row's right-click menu: what the pane's buttons and keys do, for that notification. */
-  const rowMenu = (item: Inbox.Item) => {
-    const target = notificationTarget(item)
-    const href = target ? router.buildLocation(target).href : undefined
-    return menuEntries([
-      target && { label: 'Open', onSelect: () => open(item) },
-      href !== undefined && openInNewTabItem(href),
-      href !== undefined && copyLinkItem(href),
-      { label: item.readAt ? 'Mark unread' : 'Mark read', onSelect: () => toggleRead(item) },
-      separator,
-      ...(snoozedTab
-        ? [{ label: 'Unsnooze', onSelect: () => doUnsnooze(item) }]
-        : snoozeItems(false, (choice) => doSnooze(item, choice))),
-      awaitsYourReview(item) && { label: 'Approve all', onSelect: () => doApprove(item) },
-      separator,
-      { label: 'Delete', tone: 'danger', onSelect: () => doRemove(item) },
-    ])
   }
 
   const canApprove = selected !== undefined && awaitsYourReview(selected)
@@ -168,17 +110,15 @@ export function InboxPage() {
     snooze: () => {
       if (!snoozedTab) act(snoozing.openFor)
     },
-    remove: () => act(doRemove),
+    remove: () => act(actions.remove),
     approveAll: () => {
       if (!canApprove) return false
-      act(doApprove)
+      act(actions.approve)
       return undefined
     },
   })
 
   useSelectFromParam(choose)
-  useSelectionInAddress(selected?.id)
-  useOpening('inbox', selected, (i) => i.id, show)
   const pane = (bare: boolean) =>
     selected ? (
       <InboxPane
@@ -189,15 +129,15 @@ export function InboxPage() {
         snoozeOpen={snoozing.target === selected}
         onSnoozeOpenChange={(opened) => (opened ? snoozing.openFor(selected) : snoozing.close())}
         onToggleRead={toggleRead}
-        onRemove={doRemove}
-        onSnooze={doSnooze}
-        onUnsnooze={doUnsnooze}
+        onRemove={actions.remove}
+        onSnooze={actions.snooze}
+        onUnsnooze={actions.unsnooze}
         onOpen={markRead}
-        onApprove={doApprove}
+        onApprove={actions.approve}
         bare={bare}
       />
     ) : null
-  const failed = [setRead, snooze, unsnooze, remove, markAll, approve].find((m) => m.error)?.error
+  const failed = actions.error ?? markAll.error
   const unread = data?.unread ?? 0
 
   return (
@@ -247,11 +187,6 @@ export function InboxPage() {
                 style={paneVars({ '--circi-pane-width': ['inbox-pane', paneWidth] })}
               >
                 <div className={styles.listColumn}>
-                  {linkGone ? (
-                    <span role="status" className={styles.count}>
-                      That notification isn't here.
-                    </span>
-                  ) : null}
                   {everything.length > 0 && items.length === 0 ? (
                     <NoResults noun="notification" query={find} onClear={() => setFind('')} />
                   ) : items.length === 0 ? (
@@ -294,7 +229,7 @@ export function InboxPage() {
                               else open(item)
                             }}
                           >
-                            <ContextMenu items={rowMenu(item)}>
+                            <ContextMenu items={actions.menu(item)}>
                               <Row
                                 item={item}
                                 selected={item.id === selected?.id}

@@ -1,7 +1,7 @@
-import { EmptyState } from '@circi/ui'
+import { EmptyState, useDesign } from '@circi/ui'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
-import { useState } from 'react'
+import { lazy, useState } from 'react'
 
 import {
   hasFilters,
@@ -21,9 +21,14 @@ import { findView, viewsQuery } from './api.ts'
 
 import styles from '#features/projects/ProjectPage.module.css'
 
+const NextViewBuilds = lazy(() =>
+  import('./NextViewBuilds.tsx').then((m) => ({ default: m.NextViewBuilds })),
+)
+
 /** A saved view: its project's builds list with the view's filters applied (editable for this visit only). */
 export function ViewPage() {
   const { workspace, view: id } = useParams({ from: '/workspaces/$workspace/views/$view' })
+  const next = useDesign() === 'next'
   const query = useQuery(viewsQuery(workspace))
   const { data } = query
   const view = findView(data?.views, id)
@@ -43,6 +48,8 @@ export function ViewPage() {
                 It may have been deleted, or it belongs to someone else.
               </EmptyState>
             </div>
+          ) : next ? (
+            <NextViewBuilds key={view.id} workspace={workspace} crumbs={crumbs} view={view} />
           ) : (
             // Keyed by view, so opening another view starts from its own filters.
             <ViewBuilds

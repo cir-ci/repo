@@ -111,6 +111,16 @@ export const canDecideBuild = (
     build.reviewStatus === 'pending')
 
 /**
+ * Finished without a change, in a project where a person decides on such builds: there is no
+ * screenshot to decide, so the decision is the build's.
+ */
+export const isUnchanged = ({ build, diffs }: Pick<Build.Detail, 'build' | 'diffs'>): boolean =>
+  canDecideBuild(build) &&
+  build.conclusion === 'no_changes' &&
+  build.reviewStatus === 'pending' &&
+  unreadableCount(diffs) === 0
+
+/**
  * The screenshot to show after `current` is approved: the next one in list order that still needs a
  * decision (wrapping round to the top), never `current` itself. Undefined when none is left.
  */

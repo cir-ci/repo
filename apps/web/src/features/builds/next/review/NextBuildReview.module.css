@@ -1,0 +1,217 @@
+.root {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The bar stays one line: a long title is cut, what follows it isn't. */
+[data-panel-header]:has(.state) {
+  flex-wrap: nowrap;
+}
+
+[data-panel-header]:has(.state) > :has(> :is(.state, .meta)) {
+  flex: none;
+  flex-wrap: nowrap;
+}
+
+/* The stage scrolls by itself: no room is kept beside it for the page's scrollbar. */
+:global(#content):has(.body) {
+  scrollbar-gutter: auto;
+}
+
+.loading {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--circi-space-5);
+  padding: var(--circi-space-4);
+}
+
+.state {
+  margin-left: var(--circi-space-2);
+}
+
+.state,
+.meta,
+.facts,
+.author,
+.queue,
+.toggles {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--circi-space-2);
+  white-space: nowrap;
+}
+
+.meta,
+.facts {
+  gap: var(--circi-space-4);
+  color: var(--circi-text-secondary);
+  font-size: var(--circi-text-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.facts code {
+  max-width: 180px;
+  overflow: hidden;
+  font-family: var(--circi-font-mono);
+  font-size: var(--circi-text-detail);
+  text-overflow: ellipsis;
+}
+
+.queue,
+.toggles {
+  gap: 0;
+}
+
+.queue > button {
+  border: 1px solid var(--circi-line-subtle);
+}
+
+.queue > button:last-child {
+  border-left: 0;
+}
+
+.queue > span:first-child {
+  margin-right: var(--circi-space-2);
+  color: var(--circi-text-primary);
+}
+
+.toggles {
+  border: 1px solid var(--circi-line-subtle);
+}
+
+.toggles > * + * {
+  border-left: 1px solid var(--circi-line-subtle);
+}
+
+.toggles [aria-pressed='true'] {
+  outline: 1px solid var(--circi-accent-main);
+  background: var(--circi-action-selected);
+  color: var(--circi-text-primary);
+}
+
+.grow {
+  flex: 1;
+}
+
+.request svg {
+  display: none;
+}
+
+.notices {
+  display: grid;
+  flex: none;
+  gap: var(--circi-space-2);
+  padding: var(--circi-space-2);
+  border-bottom: 1px solid var(--circi-line-subtle);
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.work {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  container: work / inline-size;
+}
+
+.column {
+  display: grid;
+  align-content: start;
+  gap: var(--circi-space-4);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 728px;
+  margin: 0 auto;
+  padding: var(--circi-space-6) var(--circi-space-5) var(--circi-space-7);
+}
+
+.column h2,
+.failed h2 {
+  margin: 0;
+  font-size: var(--circi-text-title);
+  font-weight: 650;
+}
+
+.stage {
+  display: flex;
+  flex: 1;
+  background: var(--circi-stage);
+}
+
+.failed {
+  display: grid;
+  justify-items: start;
+  gap: var(--circi-space-3);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 520px;
+  margin: auto;
+  padding: var(--circi-space-5);
+}
+
+.failed h2 {
+  font-family: var(--circi-font-display);
+}
+
+.failed p {
+  margin: 0;
+  color: var(--circi-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1100px) {
+  .author,
+  .request span {
+    display: none;
+  }
+
+  .request svg {
+    display: block;
+  }
+}
+
+@media (max-width: 760px) {
+  .facts,
+  .approveAll,
+  .toggles {
+    display: none;
+  }
+
+  .body {
+    flex-direction: column;
+  }
+
+  /* The queue is in the keys and the bar after the last decision; the title needs the room. */
+  .queue > span:first-child {
+    display: none;
+  }
+
+  .column {
+    padding: var(--circi-space-4);
+  }
+
+  .loading {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .loading > :first-child {
+    display: none;
+  }
+}
+
+/* A short window (a laptop at 200%): the page scrolls and the decision stays in reach. */
+@media (max-height: 560px) {
+  .work {
+    overflow: auto;
+  }
+}

@@ -24,6 +24,7 @@ function Example({ focusOnOpen = true }: { focusOnOpen?: boolean }) {
             onClose={() => setOpen(false)}
             title="What happened"
             focusOnOpen={focusOnOpen}
+            footer={<button type="button">Send</button>}
           >
             Uploaded
           </PaneDrawer>
@@ -39,6 +40,36 @@ const opener = () => page.getByRole('button', { name: 'Activity' })
 const width = () => page.getByRole('main').element().getBoundingClientRect().width
 
 describe('PaneFrame', () => {
+  it("keeps a drawer's footer at its bottom", async () => {
+    await page.viewport(1300, 700)
+    await render(<Example />)
+    await opener().click()
+    const foot = drawer().getByRole('button', { name: 'Send' }).element()
+    const box = drawer().element().getBoundingClientRect()
+    expect(box.bottom - foot.getBoundingClientRect().bottom).toBeLessThan(12)
+  })
+
+  it('shows a switch in place of its heading, which still names it', async () => {
+    await page.viewport(1300, 700)
+    await render(
+      <CirciTheme>
+        <PaneFrame>
+          <PaneDrawer
+            open
+            title="Details"
+            tabs={<button type="button">Comments</button>}
+            onClose={() => {}}
+          >
+            Facts
+          </PaneDrawer>
+        </PaneFrame>
+      </CirciTheme>,
+    )
+    const named = page.getByRole('complementary', { name: 'Details' })
+    await expect.element(named.getByRole('button', { name: 'Comments' })).toBeVisible()
+    expect(named.getByRole('heading', { name: 'Details' }).element().clientWidth).toBeLessThan(2)
+  })
+
   it('keeps the header and the tabs in place while the page scrolls', async () => {
     await page.viewport(1300, 700)
     await render(<Example />)

@@ -1,5 +1,5 @@
 import type { Project, Triage } from '@circi/api'
-import { Banner, Button } from '@circi/ui'
+import { Banner, Button, useDesign } from '@circi/ui'
 import { type FormEvent, useState } from 'react'
 
 import { useSaveSettings } from '#features/projects/api/index.ts'
@@ -31,6 +31,8 @@ import projectStyles from '#features/project-settings/ProjectSettings.module.css
  * confirmed, each in its own dialog.
  */
 export function ReviewsForm(props: ReviewsForm.Props) {
+  // The next design shows the bar only while there is something to save.
+  const nextDesign = useDesign() === 'next'
   const saveSettings = useSaveSettings(props.workspace, props.project)
   const { rotation: saveRotation } = useRuleActions(props.workspace, props.project)
   const draft = useDraft(formValuesOf(props.settings, props.rotation))
@@ -151,7 +153,10 @@ export function ReviewsForm(props: ReviewsForm.Props) {
       {failure && !shownByField ? <Banner tone="danger">{failure.message}</Banner> : null}
       {done ? <Banner tone="success">Settings saved.</Banner> : null}
       {props.canManage ? (
-        <div className={projectStyles.footer}>
+        <div
+          className={projectStyles.footer}
+          data-clean={nextDesign && !dirty && !saving ? '' : undefined}
+        >
           <Button type="button" variant="ghost" onClick={discard} disabled={!dirty || saving}>
             Discard
           </Button>

@@ -59,10 +59,12 @@ const markedAt = () =>
   [...document.querySelectorAll('[data-drawer] li a')].findIndex((a) =>
     a.hasAttribute('aria-current'),
   )
-const selectedAt = () =>
-  [...document.querySelectorAll('[data-panel] [data-row-id]')].findIndex((row) =>
-    row.querySelector('[aria-current], [aria-pressed="true"], [data-selected]'),
+const selectedAt = () => {
+  const id = document.querySelector<HTMLElement>('[data-panel] [data-row-id]')?.dataset['rowId']
+  return [...document.querySelectorAll<HTMLAnchorElement>('[data-drawer] li a')].findIndex(
+    (a) => new URL(a.href).searchParams.get('item') === id,
   )
+}
 
 /** A workspace with more flaky screenshots than one answer holds, so the other kinds aren't in it. */
 const crowd = () => {
@@ -80,8 +82,6 @@ const crowd = () => {
   }
 }
 
-const flakyCard = () =>
-  document.querySelector('[data-report="flaky"]')?.getBoundingClientRect().top ?? 9999
 const openRow = () => document.querySelector('[data-drawer] [aria-current="page"]')
 
 /** The part of the drawer that scrolls. */
@@ -266,7 +266,7 @@ describe('a held J', () => {
 describe('a link to a notification that is not there', () => {
   it('says so, keeps the address and reads no other', async () => {
     const { calls, href } = await open('/inbox?item=zzz')
-    await expect.element(page.getByText("That notification isn't here.")).toBeVisible()
+    await expect.element(page.getByText("That notification isn't here")).toBeVisible()
     await new Promise((done) => setTimeout(done, 300))
     expect(href()).toContain('item=zzz')
     expect(marked()).toEqual([])
@@ -274,13 +274,13 @@ describe('a link to a notification that is not there', () => {
     expect(calls.filter((c) => c.path.endsWith('/read'))).toEqual([])
     await userEvent.keyboard('j')
     await expect.poll(href).toContain('item=n1')
-    await expect.element(page.getByText("That notification isn't here.")).not.toBeInTheDocument()
+    await expect.element(page.getByText("That notification isn't here")).not.toBeInTheDocument()
   })
 
   it('says so in an empty inbox too', async () => {
     fullInbox(0)
     await open('/inbox?item=zzz')
-    await expect.element(page.getByText("That notification isn't here.")).toBeVisible()
+    await expect.element(page.getByText("That notification isn't here")).toBeVisible()
   })
 })
 
@@ -311,7 +311,7 @@ describe('Reviews', () => {
     }
     await open('/workspaces/acme/reviews')
     await expect
-      .element(list('Reviews', 'Overdue').getByRole('link', { name: /#5 New header.*6h over/ }))
+      .element(list('Reviews', 'Overdue').getByRole('link', { name: /New header.*6h over/ }))
       .toBeVisible()
     expect(list('Reviews', 'Overdue').getByRole('link').elements()).toHaveLength(1)
     expect(list('Reviews', 'On time').getByRole('link').elements()).toHaveLength(2)
@@ -339,7 +339,7 @@ describe('Reviews', () => {
 describe('Triage', () => {
   it('opens on the first item and marks it in the drawer', async () => {
     const { href } = await open('/workspaces/acme/triage')
-    await expect.poll(href).toBe('/acme/web/triage?item=flaky%3Ahome+%2F+hero')
+    await expect.poll(href).toBe('/workspaces/acme/triage?item=web%2Fflaky%3Ahome+%2F+hero')
     await expect
       .element(list('Triage', 'Flaky').getByRole('link', { name: /home \/ hero/ }))
       .toHaveAttribute('aria-current', 'true')
@@ -347,7 +347,7 @@ describe('Triage', () => {
 
   it('has every kind that waits with its count, also those the first answer has no room for', async () => {
     crowd()
-    await open('/acme/web/triage')
+    await open('/workspaces/acme/triage')
     await expect
       .element(list('Triage', 'No baseline').getByRole('link', { name: /pricing/ }))
       .toBeVisible()
@@ -361,7 +361,7 @@ describe('Triage', () => {
 
   it('gets the rest of a kind when asked for more', async () => {
     crowd()
-    const { calls } = await open('/acme/web/triage')
+    const { calls } = await open('/workspaces/acme/triage?item=web/no_baseline:pricing')
     const flaky = list('Triage', 'Flaky').getByRole('link')
     await expect.poll(() => flaky.elements().length).toBe(1)
     expect(calls.some((c) => c.search.includes('kind=flaky'))).toBe(false)
@@ -416,7 +416,7 @@ describe('Triage', () => {
   })
 
   it('loads what is snoozed only when that section opens', async () => {
-    const { calls } = await open('/acme/web/triage')
+    const { calls } = await open('/workspaces/acme/triage')
     await expect.element(list('Triage', 'Flaky')).toBeVisible()
     const asked = () => calls.filter((c) => c.search.includes('snoozed=true')).length
     expect(asked()).toBe(0)
@@ -444,25 +444,6 @@ describe('Triage', () => {
       .element(page.getByRole('main').getByRole('heading', { name: 'Triage is clear' }))
       .toBeVisible()
     expect(href()).toBe('/workspaces/acme/triage')
-  })
-
-  it('goes by what the server says now, not by an older answer', async () => {
-    const whole = nextRoutes()['GET /api/workspaces/acme/triage']
-    const all = typeof whole === 'function' ? whole() : undefined
-    const docs = { ...all, items: all.items.slice(1, 2) }
-    const { router, queryClient, href } = await open('/inbox')
-    queryClient.setQueryData(['workspace-triage', 'acme', 'open'], all)
-    const gate = deferred()
-    answers['GET /api/workspaces/acme/triage'] = async () => {
-      await gate.promise
-      return docs
-    }
-    router.history.push('/workspaces/acme/triage')
-    await expect.element(page.getByRole('heading', { name: 'Triage' }).first()).toBeVisible()
-    await new Promise((done) => setTimeout(done, 200))
-    expect(href()).toBe('/workspaces/acme/triage')
-    gate.resolve()
-    await expect.poll(href).toContain('/acme/docs/triage')
   })
 
   it("doesn't say it is clear from an older answer, nor when it couldn't ask", async () => {
@@ -497,7 +478,7 @@ describe('Triage', () => {
     await expect.element(page.getByText('Nothing waits in Web App')).toBeVisible()
     expect(document.body.textContent).not.toContain('Triage is clear')
     await page.getByRole('button', { name: 'Go to the next item' }).click()
-    await expect.poll(href).toContain('/acme/docs/triage?item=flaky')
+    await expect.poll(href).toContain('/workspaces/acme/triage?item=docs%2Fflaky')
   })
 })
 
@@ -508,22 +489,24 @@ describe('Insights', () => {
     await reports.getByRole('link', { name: /Flaky screenshots/ }).click()
     await expect.poll(href).toContain('report=flaky')
     await expect
-      .poll(() => document.querySelector('[data-report="flaky"]')?.getBoundingClientRect().top)
-      .toBeLessThan(700)
+      .element(page.getByRole('heading', { level: 1, name: 'Flaky screenshots' }))
+      .toBeVisible()
+    expect(document.querySelector('[data-report="speed"]')).toBeNull()
     await drawer('Insights').getByRole('button', { name: '7 days' }).click()
     await expect.poll(href).toContain('range=7')
     expect(href()).toContain('report=flaky')
   })
 
-  it('brings the same report back after the page was scrolled', async () => {
-    await open('/workspaces/acme/insights')
-    const reports = drawer('Insights').getByRole('navigation', { name: 'Reports' })
-    await reports.getByRole('link', { name: /Flaky screenshots/ }).click()
-    await expect.poll(flakyCard).toBeLessThan(700)
-    document.querySelector('#content')?.scrollTo({ top: 0 })
-    const away = flakyCard()
-    await reports.getByRole('link', { name: /Flaky screenshots/ }).click()
-    await expect.poll(flakyCard).toBeLessThan(away)
+  it('goes back to the top of a report that is pressed again', async () => {
+    await open('/workspaces/acme/insights?report=outcomes')
+    await expect.element(page.getByText('Why builds failed')).toBeInTheDocument()
+    const pane = document.querySelector('#content')!
+    pane.scrollTo({ top: 300 })
+    await expect.poll(() => pane.scrollTop).toBe(300)
+    await drawer('Insights')
+      .getByRole('link', { name: /Outcomes/ })
+      .click()
+    await expect.poll(() => pane.scrollTop).toBe(0)
   })
 
   it("doesn't load its figures for a pointer that only passes", async () => {
@@ -587,7 +570,7 @@ describe('the current row', () => {
       await gate.promise
       return whole
     }
-    await open('/acme/web/triage?item=flaky%3Ahome+%2F+hero')
+    await open('/workspaces/acme/triage?item=web/flaky:home+%2F+hero')
     await expect.element(drawer('Triage')).toBeVisible()
     const jump = vi.spyOn(Element.prototype, 'scrollIntoView')
     await expect.poll(scroller).toBeTruthy()

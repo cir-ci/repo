@@ -2,23 +2,21 @@ import { useDesign } from '@circi/ui'
 import { useRouterState } from '@tanstack/react-router'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
-import { focusRow } from './list-keys.ts'
-import { type SelectionStore, useSelectionStore } from './stores/selection-store.ts'
-import { usePhone } from './use-phone.ts'
+import { useSelectionStore } from './stores/selection-store.ts'
 import { searchText, useRestingWrite } from './use-resting-write.ts'
 
 /**
  * The next design's counterpart of `useSelectFromParam`: the row a list page shows as selected is
- * in its address (`?item=`) once it rests there, so Copy link copies it, and the drawer marks it at
+ * in its address (`?item=`, or `param`) once it rests there, so Copy link copies it, and the drawer marks it at
  * once (`useShownSelection`). With the switch off nothing is written.
  *
  * An address that names another row (a link, a click in the drawer, Back) is newer than the
  * selection: it is left alone, and `useSelectFromParam` selects that row.
  */
-export function useSelectionInAddress(selected: string | undefined): void {
+export function useSelectionInAddress(selected: string | undefined, name = 'item'): void {
   const next = useDesign() === 'next'
-  const { write, cancel } = useRestingWrite('item')
-  const param = useRouterState({ select: (s) => searchText(s.location.search, 'item') })
+  const { write, cancel } = useRestingWrite(name)
+  const param = useRouterState({ select: (s) => searchText(s.location.search, name) })
   // While another page loads, the address is already its own.
   const here = useRouterState({
     select: (s) => s.status === 'idle' || s.resolvedLocation?.pathname === s.location.pathname,
@@ -71,28 +69,18 @@ export function useShowSelection(selected: string | undefined): void {
   }, [selected])
 }
 
+/**
+ * The item a list keeps, also where its group is folded: the one the address names, and once the
+ * page has written to the address (or it names none), the one the page shows as selected.
+ */
+export function useKeptItem(name = 'item'): string | undefined {
+  const param = useRouterState({ select: (s) => searchText(s.location.search, name) })
+  const written = useSelectionStore((s) => s.written)
+  const shown = useSelectionStore((s) => s.shown)
+  return param === undefined || param === written ? (shown ?? param) : param
+}
+
 /** For a drawer: the item its page shows as selected, or the one the address names until it does. */
 export function useShownSelection(param: string | undefined): string | undefined {
   return useSelectionStore((s) => s.shown) ?? param
-}
-
-/**
- * For a list page: `open` runs when the item that was pressed in the drawer is the selected one
- * here, which is after the page and its list have loaded.
- */
-export function useOpening<T>(
-  list: NonNullable<SelectionStore.State['opening']>['list'],
-  selected: T | undefined,
-  getId: (item: T) => string,
-  open: (item: T) => void,
-): void {
-  const opening = useSelectionStore((s) => s.opening)
-  const phone = usePhone()
-  useEffect(() => {
-    if (opening?.list !== list || selected === undefined || getId(selected) !== opening.id) return
-    useSelectionStore.getState().setOpening(undefined)
-    // The sheet it was pressed in is gone: the details give the focus back to its row here.
-    if (phone) focusRow(document, opening.id)
-    open(selected)
-  })
 }

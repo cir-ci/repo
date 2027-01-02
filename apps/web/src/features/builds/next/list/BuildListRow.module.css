@@ -1,0 +1,238 @@
+/* Answers to the list's own width (`builds`), which the drawers change. */
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--circi-space-3);
+  box-sizing: border-box;
+  height: 100%;
+  padding: 0 var(--circi-space-4) 0 42px;
+  border-bottom: 1px solid var(--circi-line-subtle);
+  font-size: var(--circi-text-body);
+}
+
+.row:hover {
+  background: var(--circi-action-hover);
+}
+
+.row[data-current],
+.row[data-checked] {
+  background: var(--circi-action-selected);
+}
+
+.link {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--circi-text-primary);
+  text-decoration: none;
+}
+
+/* The whole row is the link. */
+.link::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+/* Drawn around the whole row instead. */
+.link:focus-visible {
+  outline-color: transparent;
+}
+
+.link:focus-visible::after {
+  outline: 1px solid var(--circi-accent-main);
+  outline-offset: -1px;
+}
+
+.number {
+  flex: none;
+  min-width: 34px;
+  color: var(--circi-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.number:empty {
+  display: none;
+}
+
+.title {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quiet,
+.branch {
+  flex: none;
+  color: var(--circi-text-tertiary);
+  white-space: nowrap;
+}
+
+.branch {
+  flex: 0 1 auto;
+  overflow: hidden;
+  font-family: var(--circi-font-mono);
+  font-size: var(--circi-text-detail);
+  text-overflow: ellipsis;
+}
+
+.tag {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--circi-line-subtle);
+  color: var(--circi-text-secondary);
+  font-size: var(--circi-text-detail);
+  line-height: 18px;
+}
+
+.check {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  z-index: 1;
+  opacity: 0;
+  transform: translateY(-50%);
+}
+
+.row:hover .check,
+.row[data-checked] .check,
+.check:focus-within,
+[data-selecting] .check {
+  opacity: 1;
+}
+
+.meta {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--circi-space-4);
+  color: var(--circi-text-secondary);
+}
+
+.prints {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--circi-space-1);
+}
+
+.more,
+.age,
+.commit {
+  color: var(--circi-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.changes {
+  width: 196px;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.changes[data-failed] {
+  color: var(--circi-state-failed-text);
+}
+
+.commit {
+  width: 62px;
+  font-family: var(--circi-font-mono);
+  font-size: var(--circi-text-detail);
+}
+
+.pr {
+  width: 58px;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.author {
+  display: inline-flex;
+  width: 20px;
+}
+
+.age {
+  width: 28px;
+  text-align: right;
+}
+
+/* Muted text on a selected row still needs 4.5:1. */
+.row[data-current] :is(.number, .quiet, .branch, .commit, .age, .more),
+.row[data-checked] :is(.number, .quiet, .branch, .commit, .age, .more) {
+  color: var(--circi-text-secondary);
+}
+
+@container builds (max-width: 900px) {
+  .prints > :nth-child(n + 2) {
+    display: none;
+  }
+
+  .changes {
+    width: auto;
+    max-width: 130px;
+  }
+
+  .meta {
+    gap: var(--circi-space-3);
+  }
+}
+
+/* A touch screen has no hover: the box shows, so a build can be ticked. */
+@media (hover: none) {
+  .check {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 760px) {
+  .row {
+    flex-wrap: wrap;
+    align-content: center;
+    gap: var(--circi-space-1) 10px;
+    padding: 0 var(--circi-space-3) 0 var(--circi-space-3);
+  }
+
+  .link {
+    flex: 1 1 100%;
+  }
+
+  .meta {
+    gap: 10px;
+    width: 100%;
+    padding-left: 24px;
+    font-size: var(--circi-text-detail);
+  }
+
+  .changes {
+    flex: 1;
+    max-width: none;
+  }
+
+  /* Under the status icon, where the second line leaves room. */
+  .check {
+    top: auto;
+    bottom: 6px;
+    left: var(--circi-space-3);
+    transform: none;
+  }
+
+  .prints,
+  .pr,
+  .author {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .row[data-current] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

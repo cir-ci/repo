@@ -76,3 +76,19 @@
 .meaning {
   margin: 0;
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .code {
+    border-radius: 0;
+    background: var(--circi-code);
+  }
+  .box {
+    border-radius: 0;
+    background: var(--circi-surface-panel);
+  }
+
+  .kv {
+    min-height: 60px;
+  }
+}

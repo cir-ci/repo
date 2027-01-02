@@ -1,0 +1,79 @@
+.reject {
+  position: absolute;
+  right: var(--circi-space-2);
+  bottom: 60px;
+  z-index: 8;
+  display: grid;
+  gap: var(--circi-space-2);
+  box-sizing: border-box;
+  width: min(400px, calc(100% - 16px));
+  padding: 14px;
+  border: 1px solid var(--circi-line-strong);
+  background: var(--circi-surface-overlay);
+  box-shadow: var(--circi-shadow-popup);
+  font-size: var(--circi-text-body);
+}
+
+.reject h2 {
+  margin: 0;
+  font-size: var(--circi-text-body);
+  font-weight: 450;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--circi-space-2);
+}
+
+.done,
+.save {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0 var(--circi-space-2) 0 var(--circi-space-4);
+  color: var(--circi-text-secondary);
+  font-size: var(--circi-text-body);
+}
+
+.done {
+  border-top: 1px solid var(--circi-line-subtle);
+}
+
+.save {
+  border-bottom: 1px solid var(--circi-line-subtle);
+  background: var(--circi-fill-quiet);
+}
+
+.done b,
+.save b {
+  color: var(--circi-text-primary);
+  font-weight: 600;
+}
+
+.grow {
+  flex: 1;
+}
+
+.next {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .reject {
+    bottom: 120px;
+  }
+
+  .done,
+  .save {
+    padding: var(--circi-space-2) var(--circi-space-3);
+  }
+}

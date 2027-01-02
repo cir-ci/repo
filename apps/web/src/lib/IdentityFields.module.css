@@ -61,3 +61,34 @@
   width: 344px;
   max-width: calc(100vw - 32px);
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  /* The picture is the first row, each field a row under it. */
+  .root {
+    display: grid;
+    flex: 1 1 100%;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0;
+    width: auto;
+    margin: -14px calc(-1 * var(--circi-space-4));
+  }
+
+  .what {
+    padding-left: var(--circi-space-4);
+    color: var(--circi-text-primary);
+    font-weight: 600;
+  }
+
+  .avatar,
+  .trigger {
+    margin: 10px var(--circi-space-4);
+  }
+
+  .root > .fields.fields {
+    grid-column: 1 / -1;
+    margin: 0;
+    border-top: 1px solid var(--circi-line-subtle);
+  }
+}

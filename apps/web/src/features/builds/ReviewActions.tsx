@@ -1,10 +1,21 @@
 import type { Build } from '@circi/api'
 import { Button, CancelIcon, Kbd, TaskDoneIcon, Tooltip } from '@circi/ui'
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
-import { isActive, useReviewSnapshots } from '#features/builds/api/index.ts'
+import {
+  buildQuery,
+  isActive,
+  type SnapshotDecision,
+  useReviewSnapshots,
+} from '#features/builds/api/index.ts'
 import { useRejectReasonRequired } from '#features/projects/api/index.ts'
 import { authClient } from '#lib/auth-client.ts'
+import {
+  type FailedDecisionsStore,
+  useFailedDecisionsStore,
+} from '#lib/stores/failed-decisions-store.ts'
+import { toast } from '#lib/toast.ts'
 import { useActionTarget } from '#lib/use-action-target.ts'
 
 import { shotDecision } from './diff-status.ts'
@@ -40,6 +51,25 @@ export interface ReviewControls {
   canRejectFor: (d: Build.DiffItem) => boolean
   approveFor: (d: Build.DiffItem) => void
   askRejectFor: (d: Build.DiffItem) => void
+  /** The names Approve all decides. */
+  undecided: readonly string[]
+  /** Approves the ones of `names` that still have no decision (what a confirmation listed). */
+  approveNames: (names: readonly string[]) => void
+  /** Like `confirmReject`, without waiting for the answer: a refusal is in `failed`, with its reason. */
+  rejectNow: (reason: string) => void
+  /** Decisions that weren't saved, to try again or let go. */
+  failed: readonly FailedDecisionsStore.Failed[]
+  /**
+   * Sends them again, after asking the server for the build as it is now: only for the screenshots
+   * that are still as they were. The others are in `changedSince`, to be decided again.
+   */
+  retry: () => void
+  /** The build is being asked for, before anything is sent again. */
+  retrying: boolean
+  /** Of the failed ones, the screenshots that somebody decided, or that were compared again, since. */
+  changedSince: readonly ChangedSince[]
+  /** Forgets what failed: about these screenshots, or all of it. */
+  dismissFailed: (names?: readonly string[]) => void
   /** The snapshot the reject dialog is asking about; undefined while it is closed. */
   rejectName: string | undefined
   /** The `key` of the buttons about the selected screenshot. */
@@ -58,8 +88,10 @@ export function useReviewControls(
   selected: Build.DiffItem | undefined,
   /** `useTrackedSelection`'s: the buttons go with the screenshot they were drawn for. */
   handovers: number,
-  /** Called as the current snapshot is approved, before the answer (not for Approve all or a rejection). */
-  onApproved?: (approved: Build.DiffItem) => void,
+  /** Called as the current snapshot is approved (or rejected with `rejectNow`), before the answer. */
+  onDecided?: (decided: Build.DiffItem) => void,
+  /** Called once the person took back a decision on one snapshot. */
+  onUndone?: (name: string) => void,
 ): ReviewControls {
   const { build, project } = data
   const { data: session } = authClient.useSession()
@@ -71,6 +103,11 @@ export function useReviewControls(
   )
   const reasonRequired = useRejectReasonRequired(project.workspaceSlug, project.slug)
   const [rejectPending, setRejectPending] = useState(false)
+  const queryClient = useQueryClient()
+  const home = `${project.workspaceSlug}/${project.slug}/${build.number}`
+  const everyFailed = useFailedDecisionsStore((s) => s.failed)
+  const failed = everyFailed.filter((f) => f.build === home)
+  const [retrying, setRetrying] = useState(false)
   // The dialog is about the screenshot it was opened for, whatever is selected since. By name, and
   // held while the build is compared again: a re-run gives each comparison a new ID.
   const rejecting = useActionTarget(data.diffs, (d) => d.name, isActive(build.status))
@@ -90,10 +127,64 @@ export function useReviewControls(
   const undecided = reviewable ? undecidedNames(data.diffs, build.reviewStatus) : []
   const canApproveAll = undecided.length > 0
 
+  /** Sends a decision; refused, it is kept for `retry`. A newer one on the same snapshots replaces it. */
+  const send = async (decision: SnapshotDecision) => {
+    const names = decision.snapshotNames
+    const [name] = names
+    const one = names.length === 1 && name !== undefined
+    const sent = one && onUndone ? { ...decision, undone: () => onUndone(name) } : decision
+    const now = Object.fromEntries(names.map((n) => [n, stateNow(data.diffs, n)]))
+    const begun = useFailedDecisionsStore.getState().begin(home, now)
+    const saved = await review.run(sent)
+    useFailedDecisionsStore
+      .getState()
+      .end(
+        { build: home, names, decision: decision.decision, reason: decision.reason },
+        begun,
+        saved,
+      )
+  }
+  const retry = async () => {
+    if (retrying) return
+    setRetrying(true)
+    try {
+      const now = await queryClient.fetchQuery({
+        ...buildQuery(project.workspaceSlug, project.slug, build.number),
+        staleTime: 0,
+      })
+      // Read after the answer: one that was decided again meanwhile has left the list.
+      for (const f of useFailedDecisionsStore
+        .getState()
+        .failed.filter((entry) => entry.build === home)) {
+        const names = f.names.filter((n) => stateNow(now.diffs, n) === f.before[n])
+        if (names.length === 0) continue
+        void send({
+          snapshotNames: names,
+          decision: f.decision,
+          message: decidedMessage(f.decision, names),
+          ...(f.reason ? { reason: f.reason } : {}),
+        })
+      }
+    } catch (error) {
+      toast.failed('try again', error)
+    } finally {
+      setRetrying(false)
+    }
+  }
+  const approveMany = (names: string[]) => {
+    if (names.length === 0) return
+    // Screenshots the server couldn't read are never approved; the toast says they were skipped.
+    const skipped = unreadableCount(data.diffs)
+    void send({
+      snapshotNames: names,
+      decision: 'approved',
+      message: `Approved ${names.length} ${names.length === 1 ? 'screenshot' : 'screenshots'}${skipped > 0 ? `; ${skipped} couldn't be read` : ''}`,
+    })
+  }
   const approveOne = (d: Build.DiffItem) => {
     // Moving on doesn't wait for the answer: a late one would pull back a reviewer who has.
-    if (d.id === selected?.id) onApproved?.(d)
-    void review.run({
+    if (d.id === selected?.id) onDecided?.(d)
+    void send({
       snapshotNames: [d.name],
       decision: 'approved',
       message: `Approved ${d.name}`,
@@ -121,17 +212,33 @@ export function useReviewControls(
     approve: () => {
       if (canApprove && selected) approveOne(selected)
     },
-    approveAll: () => {
-      if (canApproveAll) {
-        // Screenshots the server couldn't read are never approved; the toast says they were skipped.
-        const skipped = unreadableCount(data.diffs)
-        void review.run({
-          snapshotNames: undecided,
-          decision: 'approved',
-          message: `Approved ${undecided.length} ${undecided.length === 1 ? 'screenshot' : 'screenshots'}${skipped > 0 ? `; ${skipped} couldn't be read` : ''}`,
-        })
-      }
+    approveAll: () => approveMany(undecided),
+    undecided,
+    approveNames: (names) => approveMany(undecided.filter((name) => names.includes(name))),
+    rejectNow: (reason) => {
+      const target = rejecting.target
+      if (!target || !canRejectFor(target)) return
+      rejecting.close()
+      if (target.id === selected?.id) onDecided?.(target)
+      void send({
+        snapshotNames: [target.name],
+        decision: 'rejected',
+        message: `Rejected ${target.name}`,
+        ...(reason ? { reason } : {}),
+      })
     },
+    failed,
+    retry: () => void retry(),
+    retrying,
+    changedSince: failed.flatMap((f) =>
+      f.names.flatMap((name) => {
+        const shot = data.diffs.find((d) => d.name === name)
+        if (stateNow(data.diffs, name) === f.before[name]) return []
+        return [{ name, decision: f.decision, what: whatChanged(shot, f.before[name]) }]
+      }),
+    ),
+    dismissFailed: (names) =>
+      useFailedDecisionsStore.getState().dismiss(home, names ?? failed.flatMap((f) => f.names)),
     askReject: () => {
       if (canReject && selected) rejecting.openFor(selected)
     },
@@ -155,6 +262,43 @@ export function useReviewControls(
         })
     },
   }
+}
+
+/** A decision that wasn't saved, on a screenshot that is no longer what it was made on. */
+export interface ChangedSince {
+  name: string
+  decision: 'approved' | 'rejected'
+  /** "was rejected by Ada Lovelace". */
+  what: string
+}
+
+/** What a screenshot is now, to tell a changed one: its comparison, and the decision in force. */
+const stateNow = (diffs: readonly Build.DiffItem[], name: string): string => {
+  const d = diffs.find((item) => item.name === name)
+  if (!d) return 'gone'
+  const { review } = d
+  return JSON.stringify([
+    [d.id, d.base?.sha256 ?? null, d.head?.sha256 ?? null],
+    review ? [review.decision, review.reviewer?.id ?? null, review.at, review.reason] : null,
+  ])
+}
+
+const whatChanged = (d: Build.DiffItem | undefined, before: string | undefined): string => {
+  if (!d) return 'is no longer in this build'
+  const compared = JSON.stringify([d.id, d.base?.sha256 ?? null, d.head?.sha256 ?? null])
+  if (!before?.startsWith(`[${compared}`)) return 'was compared again'
+  if (!d.review) return 'has no decision any more'
+  const by = d.review.reviewer?.name
+  return `was ${d.review.decision}${by ? ` by ${by}` : ''}`
+}
+
+/** "Approved home", "Rejected 3 screenshots". */
+export const decidedMessage = (
+  decision: 'approved' | 'rejected',
+  names: readonly string[],
+): string => {
+  const verb = decision === 'approved' ? 'Approved' : 'Rejected'
+  return `${verb} ${names.length === 1 ? names[0] : `${names.length} screenshots`}`
 }
 
 /**

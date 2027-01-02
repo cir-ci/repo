@@ -1,7 +1,11 @@
 import type { Inbox } from '@circi/api'
 import { describe, expect, it } from 'vitest'
 
-import { notificationHeading, notificationLine } from '#features/inbox/drawer-lines.ts'
+import {
+  notificationFields,
+  notificationHeading,
+  notificationLine,
+} from '#features/inbox/drawer-lines.ts'
 
 const item = (over: Partial<Inbox.Item>): Inbox.Item => ({
   id: 'n1',
@@ -30,6 +34,20 @@ const item = (over: Partial<Inbox.Item>): Inbox.Item => ({
 })
 
 describe("a notification's two lines in the drawer", () => {
+  it('says where a build failed', () => {
+    const { build } = item({})
+    const failed = item({
+      kind: 'triage_assigned',
+      payload: { label: 'Build #7', count: 1 },
+      build: build && { ...build, status: 'error' },
+    })
+    expect(notificationHeading(failed)).toBe('Build #7 failed on main')
+  })
+
+  it('can be found by its heading', () => {
+    expect(notificationFields(item({}))).toContain('#7 New checkout')
+  })
+
   it('names the build by its title, or by its number without one', () => {
     const { build } = item({})
     expect(notificationHeading(item({}))).toBe('#7 New checkout')

@@ -38,6 +38,8 @@ describe('keys', () => {
     expect(keys.workspaceTriage('w', 'open')).toEqual(['workspace-triage', 'w', 'open'])
     expect(keys.workspaceTriage()).toEqual(['workspace-triage'])
     expect(keys.viewCounts('w')).toEqual(['view-counts', 'w'])
+    expect(keys.buildCounts()).toEqual(['build-counts'])
+    expect(keys.buildCounts('w', 'p', 'status')).toEqual(['build-counts', 'w', 'p', 'status'])
     expect(keys.reviews()).toEqual(['reviews'])
     expect(keys.reviews('open')).toEqual(['reviews', 'open'])
     expect(keys.inbox('unread')).toEqual(['inbox', 'unread'])

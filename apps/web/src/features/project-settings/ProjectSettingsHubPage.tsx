@@ -1,17 +1,6 @@
-import {
-  GlobeIcon,
-  KeyIcon,
-  EyeIcon,
-  SettingsLinkRow,
-  SettingsSection,
-  SlidersIcon,
-  SquareDashedIcon,
-  UsersIcon,
-  WebhookIcon,
-} from '@circi/ui'
+import { SettingsLinkRow, SettingsSection } from '@circi/ui'
 import { useQuery } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
 
 import type { ProjectSettingsKey } from '#app/shell-model.ts'
 import { ignoreRegionsQuery, projectsQuery } from '#features/projects/api/index.ts'
@@ -20,6 +9,7 @@ import { useSidebarModel } from '#features/sidebar/api.ts'
 import { useClientLink } from '#lib/use-client-link.ts'
 
 import { hubGroups } from './hub-model.ts'
+import { PROJECT_PAGE_ICONS } from './page-icons.tsx'
 import { ProjectSettingsFrame } from './ProjectSettingsFrame.tsx'
 
 const PATHS = {
@@ -31,16 +21,6 @@ const PATHS = {
   'ignore-regions': '/$workspace/$project/settings/ignore-regions',
   sites: '/$workspace/$project/settings/sites',
 } as const satisfies Record<ProjectSettingsKey, string>
-
-const ICONS: Record<ProjectSettingsKey, ReactNode> = {
-  general: <SlidersIcon />,
-  members: <UsersIcon />,
-  token: <KeyIcon />,
-  reviews: <EyeIcon />,
-  'ignore-regions': <SquareDashedIcon />,
-  webhooks: <WebhookIcon />,
-  sites: <GlobeIcon />,
-}
 
 /**
  * A project's settings hub (the canvas's ProjectSettingsHub board): the project's name and size, then one
@@ -89,7 +69,7 @@ function Hub({ workspace, project, canManage, webhookCount }: Hub.Props) {
           {group.rows.map((row) => (
             <SettingsLinkRow
               key={row.key}
-              icon={ICONS[row.key]}
+              icon={PROJECT_PAGE_ICONS[row.key]}
               label={row.label}
               detail={row.detail}
               value={row.value}

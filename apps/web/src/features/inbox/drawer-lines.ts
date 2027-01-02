@@ -2,10 +2,13 @@ import type { Inbox, NotificationKind } from '@circi/api'
 
 import { buildHeading } from '#features/builds/build-title.ts'
 
-import { notificationText, text } from './api.ts'
+import { inboxFields, notificationText, text } from './api.ts'
 
 /** A row's first line in the drawer: the build it is about, or what happened where there is none. */
 export function notificationHeading(item: Inbox.Item): string {
+  // Nobody asks about a failed build: it is in the Inbox because it failed.
+  if (item.build?.status === 'error')
+    return `Build #${item.build.number} failed${item.build.branch ? ` on ${item.build.branch}` : ''}`
   return item.build
     ? buildHeading(item.build.number, item.build.title)
     : notificationText(item).title
@@ -33,3 +36,9 @@ export function notificationLine(item: Inbox.Item): string {
 }
 
 const firstWord = (name: string) => name.split(/\s+/)[0] ?? name
+
+/** What finding looks at: what today's list has, and the heading this design's rows show. */
+export const notificationFields = (item: Inbox.Item) => [
+  notificationHeading(item),
+  ...inboxFields(item),
+]

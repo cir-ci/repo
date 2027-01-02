@@ -269,7 +269,7 @@ function MailSection({
         />
       ) : (
         <SettingsRow>
-          <div className={styles.fields}>
+          <div className={styles.fields} data-field-rows="">
             <TextField
               label="Host"
               value={draft.smtp.host}
@@ -389,7 +389,7 @@ function SlackSection({
         />
       ) : (
         <SettingsRow>
-          <div className={styles.fields}>
+          <div className={styles.fields} data-field-rows="">
             <TextField
               label="Client ID"
               value={draft.slack.clientId}

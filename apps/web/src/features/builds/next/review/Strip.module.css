@@ -1,0 +1,254 @@
+.root {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 106px;
+  min-height: 0;
+  border-right: 1px solid var(--circi-line-subtle);
+  font-size: var(--circi-text-body);
+}
+
+.root[data-names] {
+  width: 264px;
+}
+
+.head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  padding: 0 var(--circi-space-1) 0 var(--circi-space-3);
+  color: var(--circi-text-secondary);
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.ticks {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 0 var(--circi-space-3) var(--circi-space-2);
+}
+
+.ticks i {
+  flex: 1 1 0;
+  height: 3px;
+  background: var(--circi-line-strong);
+}
+
+.ticks [data-decision='approved'] {
+  background: var(--circi-state-approved);
+}
+
+.ticks [data-decision='rejected'] {
+  background: var(--circi-state-rejected);
+}
+
+.scroller {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.list {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.place {
+  position: absolute;
+  inset-inline: 0;
+}
+
+.group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0 var(--circi-space-3);
+  border: 0;
+  background: transparent;
+  color: var(--circi-text-secondary);
+  font: inherit;
+  font-size: var(--circi-text-detail);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.group span {
+  font-weight: 450;
+}
+
+button.group {
+  cursor: pointer;
+}
+
+button.group:hover {
+  color: var(--circi-text-primary);
+}
+
+.card {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 7px var(--circi-space-3);
+  color: var(--circi-text-primary);
+  text-decoration: none;
+}
+
+.card:hover {
+  background: var(--circi-action-hover);
+}
+
+.card[aria-current] {
+  background: var(--circi-action-selected);
+}
+
+.card[aria-current]::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: var(--circi-accent-main);
+  content: '';
+}
+
+.card:focus-visible,
+.group:focus-visible {
+  outline: 2px solid var(--circi-accent-main);
+  outline-offset: -2px;
+}
+
+.card svg,
+.thumbnail {
+  flex: none;
+}
+
+.thumbnail {
+  display: block;
+  width: 80px;
+  height: 50px;
+  object-fit: cover;
+  object-position: top;
+  outline: 1px solid var(--circi-line-subtle);
+  opacity: 0.75;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-top: 5px;
+  font-size: var(--circi-text-detail);
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.threads,
+.badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  color: var(--circi-text-secondary);
+  font-size: var(--circi-text-detail);
+  font-variant-numeric: tabular-nums;
+}
+
+.root[data-names] .card {
+  display: flex;
+  align-items: center;
+  gap: var(--circi-space-2);
+}
+
+.root[data-names] .line {
+  flex: 1;
+  margin: 0;
+}
+
+.root[data-names] .card[aria-current] :is(.threads, .badge) {
+  color: var(--circi-text-primary);
+}
+
+@media (min-width: 761px) and (max-width: 1100px) {
+  .root:not([data-names]) {
+    width: 96px;
+  }
+
+  .root:not([data-names]) .card {
+    padding-inline: 7px;
+  }
+}
+
+/* A phone: one row over the stage. */
+.root[data-phone] {
+  flex-direction: row;
+  align-items: center;
+  width: 100%;
+  height: 66px;
+  border-right: 0;
+  border-bottom: 1px solid var(--circi-line-subtle);
+}
+
+.root[data-phone] .head {
+  padding-right: var(--circi-space-2);
+}
+
+.root[data-phone] .scroller {
+  height: 100%;
+  overflow: auto hidden;
+}
+
+.root[data-phone] .list {
+  height: 100%;
+}
+
+.root[data-phone] .place {
+  inset-block: 0;
+  inset-inline-end: auto;
+}
+
+.root[data-phone] .card {
+  padding: 6px;
+}
+
+.root[data-phone] .card[aria-current]::before {
+  inset: 0 0 auto;
+  width: auto;
+  height: 2px;
+}
+
+.root[data-phone] :is(.card > svg, .thumbnail) {
+  width: 56px;
+  height: 35px;
+}
+
+.root[data-phone] .line {
+  margin-top: 1px;
+}

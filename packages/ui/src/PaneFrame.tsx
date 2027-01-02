@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom'
 import { IconButton } from './IconButton.tsx'
 import { CloseIcon } from './icons.ts'
 import { PanelSlotContext } from './panel-slot.ts'
+import { visuallyHidden } from './theme.ts'
 
 import styles from './PaneFrame.module.css'
 
@@ -73,9 +74,11 @@ export function PaneDrawer({
   open,
   onClose,
   title,
+  tabs,
   actions,
   wide,
   focusOnOpen = true,
+  footer,
   children,
 }: PaneDrawer.Props) {
   const { drawer } = useContext(SlotsContext)
@@ -115,15 +118,23 @@ export function PaneDrawer({
       onKeyDown={onKeyDown}
     >
       <div className={styles.drawerHead}>
-        <h2 id={id} ref={heading} tabIndex={-1} className={styles.drawerTitle}>
+        <h2
+          id={id}
+          ref={heading}
+          tabIndex={-1}
+          className={styles.drawerTitle}
+          style={tabs ? visuallyHidden : undefined}
+        >
           {title}
         </h2>
+        {tabs ? <div className={styles.drawerTabs}>{tabs}</div> : null}
         {actions}
         <IconButton label="Close" onClick={onClose}>
           <CloseIcon />
         </IconButton>
       </div>
       <div className={styles.drawerBody}>{children}</div>
+      {footer ? <div className={styles.drawerFoot}>{footer}</div> : null}
     </aside>,
     drawer,
   )
@@ -149,12 +160,16 @@ export namespace PaneDrawer {
     onClose: () => void
     /** Its heading, which also names it. */
     title: ReactNode
+    /** A switch between what the drawer can show, drawn in place of the heading (which still names it). */
+    tabs?: ReactNode
     /** Buttons before Close. */
     actions?: ReactNode
     /** 440px instead of 340px: a peek with screenshots in it. */
     wide?: boolean
     /** Off for a drawer that follows the selected row, so the list keeps the keyboard. True. */
     focusOnOpen?: boolean
+    /** Stays at the bottom while the content scrolls: the drawer's actions, a comment's field. */
+    footer?: ReactNode
     children: ReactNode
   }
 }

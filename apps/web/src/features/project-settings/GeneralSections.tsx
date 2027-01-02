@@ -341,7 +341,7 @@ export function HostedSitesSection({
       </SettingsRow>
       {hosting ? (
         <SettingsRow>
-          <div className={styles.fields}>
+          <div className={styles.fields} data-field-rows="">
             <Checkbox
               label="Upload sites from GitHub Actions"
               description={

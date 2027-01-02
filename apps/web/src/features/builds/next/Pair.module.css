@@ -1,0 +1,42 @@
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr);
+  align-items: start;
+}
+
+.one {
+  display: block;
+}
+
+.pair img,
+.one img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 320px;
+  object-fit: cover;
+  object-position: top;
+  outline: 1px solid var(--circi-line-subtle);
+}
+
+.seam {
+  position: relative;
+  align-self: stretch;
+}
+
+.seam::before {
+  position: absolute;
+  inset: 0 auto 0 50%;
+  width: 1px;
+  background: var(--circi-line-subtle);
+  content: '';
+}
+
+.seam i {
+  position: absolute;
+  left: 50%;
+  width: 4px;
+  min-height: 3px;
+  margin-left: -2px;
+  background: var(--circi-diff);
+}

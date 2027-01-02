@@ -69,7 +69,7 @@ export function ProjectDetailsSection({
       }}
     >
       <SettingsRow>
-        <div className={styles.fields}>
+        <div className={styles.fields} data-field-rows="">
           <TextField
             label="URL slug"
             name="slug"

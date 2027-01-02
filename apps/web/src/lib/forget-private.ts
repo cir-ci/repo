@@ -4,10 +4,9 @@ export const DRAWER_KEY = 'circi.drawers'
 /** How a store that isn't part of the first load drops what it knows of a workspace; it adds itself. */
 export const forgetters = new Set<() => void>()
 
-/** Runs them at sign-out. When the drawers' store never loaded, what it keeps is edited in place. */
+/** Runs them at sign-out. The drawers' store may not have loaded: what it keeps is edited in place. */
 export function forgetLazyStores(): void {
   for (const forget of forgetters) forget()
-  if (forgetters.size > 0) return
   try {
     const kept = localStorage.getItem(DRAWER_KEY)
     if (kept !== null) localStorage.setItem(DRAWER_KEY, withoutProjects(kept))

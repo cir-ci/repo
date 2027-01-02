@@ -143,7 +143,8 @@ export function NextFrame({ user, notices, children }: NextFrame.Props) {
         // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
         <div className={styles.scrim} onClick={drawer.closeSheet} data-scrim="" />
       ) : null}
-      <PaneFrame inert={sheet}>
+      {/* Under a drawer that lies over it the page is out of reach: Tab stays with what shows. */}
+      <PaneFrame inert={sheet || mode === 'over'}>
         <HeaderEndsContext value={HEADER_ENDS}>
           <PanelNotices notices={notices}>
             <ShortcutLayer onGo={() => (drawer.size === 'wide' ? setOpen(true) : undefined)}>

@@ -1,6 +1,8 @@
 import { Toggle } from '@base-ui/react/toggle'
 import { ToggleGroup } from '@base-ui/react/toggle-group'
-import type { ReactNode } from 'react'
+import type { MouseEventHandler, ReactNode } from 'react'
+
+import { cx } from './cx.ts'
 
 import styles from './SegmentedControl.module.css'
 
@@ -57,5 +59,45 @@ export namespace SegmentedControl {
      * itself as a last resort.
      */
     compact?: boolean
+  }
+}
+
+/**
+ * The same control made of links: a page and the pages beside it (Builds, Baselines, Sites). It is a
+ * navigation landmark named by `label`, and the page shown is its current one. The next design's;
+ * today's pages use `TabList`.
+ */
+export function SegmentedLinks({ label, items }: SegmentedLinks.Props) {
+  return (
+    <nav className={styles.root} aria-label={label}>
+      {items.map(({ key, label: text, current, ...link }) => (
+        <a
+          key={key}
+          {...link}
+          className={cx(styles.item, styles.link)}
+          aria-current={current ? 'page' : undefined}
+          data-pressed={current ? '' : undefined}
+        >
+          {text}
+        </a>
+      ))}
+    </nav>
+  )
+}
+
+export namespace SegmentedLinks {
+  export interface Item {
+    key: string
+    /** What the link shows: its name, with a count if it has one. */
+    label: ReactNode
+    href: string
+    onClick?: MouseEventHandler<HTMLElement>
+    /** The page shown now. */
+    current?: boolean
+  }
+  export interface Props {
+    /** Names the navigation: "Web App pages". */
+    label: string
+    items: readonly Item[]
   }
 }

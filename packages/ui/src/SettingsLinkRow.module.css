@@ -63,3 +63,19 @@
   flex: none;
   color: var(--circi-text-tertiary);
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .root {
+    min-height: 60px;
+    padding-block: 14px;
+  }
+
+  .label {
+    font-weight: 600;
+  }
+
+  .detail {
+    color: var(--circi-text-secondary);
+  }
+}

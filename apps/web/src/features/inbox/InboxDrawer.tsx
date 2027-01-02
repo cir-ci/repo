@@ -20,9 +20,11 @@ import {
   DrawerList,
   DrawerQuery,
   DrawerRow,
+  useDrawerFind,
 } from '#app/next/DrawerParts.tsx'
 import { useSidebarModel } from '#features/sidebar/api.ts'
 import { useWorkspaces } from '#features/sidebar/use-workspaces.ts'
+import { findIn } from '#lib/find.ts'
 import { Age } from '#lib/RelativeTime.tsx'
 import { useSelectionStore } from '#lib/stores/selection-store.ts'
 import { useChosenWorkspace } from '#lib/stores/workspace-store.ts'
@@ -35,7 +37,9 @@ import {
   useMarkAllRead,
   validateInboxSearch,
 } from './api.ts'
-import { notificationHeading, notificationLine } from './drawer-lines.ts'
+import { notificationFields, notificationHeading, notificationLine } from './drawer-lines.ts'
+import { targetOf } from './next-target.ts'
+import { useAskingInboxActions } from './use-asking-inbox-actions.tsx'
 
 import styles from './InboxDrawer.module.css'
 
@@ -61,10 +65,20 @@ export function InboxDrawer() {
     snoozed: snoozedCount,
   }
 
+  const find = useDrawerFind('notifications', onPage)
+  const q = find.text.trim()
+  const actions = useAskingInboxActions({
+    tab,
+    linkOf: (item) => targetOf(item)?.link,
+    // The page's selection moves on only when it is this one (`useQueuePane`).
+    leave: (item) => useSelectionStore.getState().leave?.(item.id),
+  })
+
   const choose = (value: string) => {
     const next = INBOX_TABS.find((t) => t.value === value)?.value
     if (!next) return
-    if (onPage) void navigate({ to: '/inbox', search: { tab: next }, replace: true })
+    if (onPage)
+      void navigate({ to: '/inbox', search: { tab: next, ...(q ? { q } : {}) }, replace: true })
     else setElsewhere(next)
   }
 
@@ -73,16 +87,19 @@ export function InboxDrawer() {
       <DrawerHead
         title="Inbox"
         actions={
-          <Tooltip content="Mark all read" side="bottom">
-            <IconButton
-              label="Mark all read"
-              disabled={unread === 0}
-              focusableWhenDisabled
-              onClick={() => void markAll.run(undefined)}
-            >
-              <CheckCheckIcon strokeWidth={2} />
-            </IconButton>
-          </Tooltip>
+          <>
+            {find.button}
+            <Tooltip content="Mark all read" side="bottom">
+              <IconButton
+                label="Mark all read"
+                disabled={unread === 0}
+                focusableWhenDisabled
+                onClick={() => void markAll.run(undefined)}
+              >
+                <CheckCheckIcon strokeWidth={2} />
+              </IconButton>
+            </Tooltip>
+          </>
         }
       />
       <DrawerBar>
@@ -96,11 +113,15 @@ export function InboxDrawer() {
             label: count[t.value] > 0 ? `${t.label} ${count[t.value]}` : t.label,
           }))}
         />
+        {find.field}
       </DrawerBar>
       <DrawerBody current={onPage ? shown : undefined}>
         <DrawerQuery query={query} announce="Loading your inbox">
-          {({ items }) =>
-            items.length === 0 ? (
+          {({ items: all }) => {
+            const items = findIn(all, q, notificationFields)
+            if (all.length > 0 && items.length === 0)
+              return <DrawerEmpty title="No notification matches" />
+            return items.length === 0 ? (
               tab === 'snoozed' ? (
                 <DrawerEmpty title="Nothing is snoozed">
                   Snoozed notifications wait here until they come back.
@@ -116,9 +137,10 @@ export function InboxDrawer() {
                   <DrawerRow
                     key={item.id}
                     top
-                    link={{ to: '/inbox', search: { tab, item: item.id } }}
+                    link={{ to: '/inbox', search: { tab, item: item.id, ...(q ? { q } : {}) } }}
                     current={onPage && shown === item.id}
-                    onOpen={() => setOpening({ list: 'inbox', id: item.id })}
+                    onOpen={() => setOpening(item.id)}
+                    menu={actions.menu(item)}
                     unread={item.readAt === null}
                     lead={<Lead item={item} />}
                     title={notificationHeading(item)}
@@ -128,9 +150,10 @@ export function InboxDrawer() {
                 ))}
               </DrawerList>
             )
-          }
+          }}
         </DrawerQuery>
       </DrawerBody>
+      {actions.question}
     </>
   )
 }

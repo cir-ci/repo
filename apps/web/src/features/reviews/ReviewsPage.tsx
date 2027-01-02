@@ -9,10 +9,11 @@ import {
   PullRequestIcon,
   Text,
   Tooltip,
+  useDesign,
 } from '@circi/ui'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { useState } from 'react'
+import { lazy, Suspense } from 'react'
 
 import { useCrumbNames } from '#features/projects/crumb-names.ts'
 import { PushPrompt } from '#features/pwa/PushPrompt.tsx'
@@ -25,39 +26,36 @@ import { crumbsFor, PageHeading } from '#lib/PageHeading.tsx'
 import { PaneHandle, paneVars } from '#lib/PaneHandle.tsx'
 import { QueryBoundary } from '#lib/QueryBoundary.tsx'
 import { RelativeTime } from '#lib/RelativeTime.tsx'
-import { copyLinkItem, menuEntries, openInNewTabItem, snoozeItems } from '#lib/row-menu.ts'
 import { useShortcutHandlers } from '#lib/shortcuts.ts'
-import type { SnoozeChoice } from '#lib/snooze.ts'
 import { SnoozeMenu } from '#lib/SnoozeMenu.tsx'
 import { usePaneWidth } from '#lib/stores/pane-store.ts'
 import { useActionTarget } from '#lib/use-action-target.ts'
 import { useClientLink } from '#lib/use-client-link.ts'
 import { useListNavigation } from '#lib/use-list-navigation.ts'
 import { usePhone } from '#lib/use-phone.ts'
-import { useChoiceInAddress, useShowSelection } from '#lib/use-selection-in-address.ts'
+import { useChoiceInAddress } from '#lib/use-selection-in-address.ts'
 import { useTrackedSelection } from '#lib/use-tracked-selection.ts'
 
-import {
-  firstName,
-  groupRequests,
-  isProcessing,
-  isWaitingOnOther,
-  requestFields,
-  reviewsQuery,
-  useApproveRequest,
-  useDismissRequest,
-  useNudgeRequest,
-  useRequestReview,
-  useSnoozeRequest,
-  useUnsnoozeRequest,
-} from './api.ts'
+import { firstName, groupRequests, isWaitingOnOther, requestFields, reviewsQuery } from './api.ts'
 import { MemberPicker } from './MemberPicker.tsx'
 import { ReviewDetail } from './ReviewDetail.tsx'
 import { ReviewList } from './ReviewList.tsx'
+import { useReviewActions } from './use-review-actions.ts'
 
 import styles from './Reviews.module.css'
 
 const ROUTE = '/workspaces/$workspace/reviews' as const
+
+export function ReviewsPage() {
+  // The next design's drawer is the queue, so its page is the brief of the chosen build.
+  return useDesign() === 'next' ? (
+    <Suspense fallback={null}>
+      <NextReviewsPage />
+    </Suspense>
+  ) : (
+    <TodayReviews />
+  )
+}
 
 /** An icon button with its tooltip. A menu trigger passes its props (and ref) through it to the button. */
 function TipButton({ label, ...props }: IconButton.Props) {
@@ -68,12 +66,14 @@ function TipButton({ label, ...props }: IconButton.Props) {
   )
 }
 
+const NextReviewsPage = lazy(() => import('./NextReviewsPage.tsx'))
+
 /**
  * Reviews, Linear style: the list of review requests (340px) beside the selected one. The
  * selection is the `?review=` of the address, so it can be linked; J / K move it, Enter opens the
  * build. On a phone the list and the review take turns.
  */
-export function ReviewsPage() {
+function TodayReviews() {
   const listWidth = usePaneWidth('reviews-list')
   useDocumentTitle('Reviews')
   const { workspace } = useParams({ from: ROUTE })
@@ -92,14 +92,6 @@ export function ReviewsPage() {
     (list?.requests ?? []).filter((r) => r.workspace.slug === workspace).length
   const pending = inWorkspace(tab === 'for-you' ? data : forYou.data)
   const snoozedCount = inWorkspace(tab === 'snoozed' ? data : snoozedList.data)
-
-  const approve = useApproveRequest()
-  const snooze = useSnoozeRequest()
-  const unsnooze = useUnsnoozeRequest()
-  const dismiss = useDismissRequest()
-  const requestReview = useRequestReview()
-  const nudge = useNudgeRequest()
-  const [nudged, setNudged] = useState<ReadonlySet<string>>(new Set())
 
   // This page is one workspace's reviews; the list spans all of the person's.
   const [find, setFind] = useFindParam()
@@ -132,7 +124,6 @@ export function ReviewsPage() {
   const { choose, act } = tracked
   // On a phone it is the whole page: a request that went away by itself leads back to the list.
   const selected = phone && tracked.lost ? undefined : tracked.selected
-  useShowSelection(selected?.id)
   const snoozing = useActionTarget(items, (r) => r.id)
   const asking = useActionTarget(items, (r) => r.id)
   const waiting = selected !== undefined && isWaitingOnOther(selected, userId)
@@ -148,16 +139,6 @@ export function ReviewsPage() {
     onSelect: (r) => choose(r.id),
   })
 
-  const openBuild = (r: Review.Request) =>
-    void navigate({
-      to: '/$workspace/$project/builds/$number',
-      params: {
-        workspace: r.workspace.slug,
-        project: r.project.slug,
-        number: String(r.build.number),
-      },
-    })
-
   /**
    * Selects the request after one about to leave the list, in the same step as the change that
    * takes it out: by the time the server answers, the reader may be on another tab or page.
@@ -167,23 +148,7 @@ export function ReviewsPage() {
     choose(to)
     if (to) handFocusTo(document.getElementById('reviews-list'), to)
   }
-  // Approving and snoozing act at once and the toast offers Undo (the server takes them back).
-  const doApprove = (request: Review.Request) => {
-    leave(request)
-    void approve.run({ request })
-  }
-  const doSnooze = (request: Review.Request, choice: SnoozeChoice) => {
-    leave(request)
-    void snooze.run({ request, choice })
-  }
-  const doUnsnooze = (request: Review.Request) => {
-    leave(request)
-    void unsnooze.run({ request })
-  }
-  const doDismiss = (request: Review.Request) => {
-    leave(request)
-    void dismiss.run({ request })
-  }
+  const actions = useReviewActions({ userId, leave })
 
   const empty = selected === undefined
   useShortcutHandlers({
@@ -192,7 +157,7 @@ export function ReviewsPage() {
     open: (_action, event) => {
       const inRow = event.target instanceof Element && event.target.closest('[data-row-id]')
       if ((!inRow && leavesKeyToFocus(event)) || empty) return false
-      act(openBuild)
+      act(actions.open)
       return undefined
     },
     snooze: () => {
@@ -203,42 +168,7 @@ export function ReviewsPage() {
     },
   })
 
-  const doNudge = (r: Review.Request) =>
-    void nudge.run(r).then((made) => {
-      if (made) setNudged((ids) => new Set(ids).add(r.id))
-    })
-
-  /** A row's right-click menu: the header's buttons and the keys, for that request (the selection stays as it is). */
-  const rowMenu = (r: Review.Request) => {
-    const waitingOnOther = isWaitingOnOther(r, userId)
-    const canApprove =
-      !waitingOnOther && tab !== 'created' && tab !== 'reviewed' && !isProcessing(r.build)
-    const href = clientLink({
-      to: '/$workspace/$project/builds/$number',
-      params: {
-        workspace: r.workspace.slug,
-        project: r.project.slug,
-        number: String(r.build.number),
-      },
-    }).href
-    return menuEntries([
-      { label: 'Open review', onSelect: () => openBuild(r) },
-      openInNewTabItem(href),
-      copyLinkItem(href),
-      canApprove && { label: 'Approve', onSelect: () => doApprove(r) },
-      ...(tab === 'for-you' ? snoozeItems(true, (choice) => doSnooze(r, choice)) : []),
-      tab === 'snoozed' && { label: 'Unsnooze', onSelect: () => doUnsnooze(r) },
-      waitingOnOther &&
-        !nudged.has(r.id) && {
-          label: `Nudge ${firstName(r.reviewer.name)}`,
-          onSelect: () => doNudge(r),
-        },
-    ])
-  }
-
-  const failed = [approve, snooze, unsnooze, dismiss, requestReview, nudge].find(
-    (m) => m.error,
-  )?.error
+  const { nudged, error: failed } = actions
   const back = clientLink(searchFor({}))
 
   return (
@@ -267,8 +197,8 @@ export function ReviewsPage() {
                     key={selected.id}
                     size="sm"
                     disabled={nudged.has(selected.id)}
-                    loading={nudge.pending}
-                    onClick={() => doNudge(selected)}
+                    loading={actions.nudging}
+                    onClick={() => actions.nudge(selected)}
                   >
                     {nudged.has(selected.id)
                       ? 'Nudged'
@@ -303,7 +233,7 @@ export function ReviewsPage() {
                 onFind={setFind}
                 hasRequests={inThisWorkspace.length > 0}
                 linkTo={(id) => clientLink(searchFor({ review: id }))}
-                rowMenu={rowMenu}
+                rowMenu={(r) => actions.menu(r, tab)}
                 onTab={(next) =>
                   void navigate({
                     ...searchFor({ tab: next }),
@@ -331,7 +261,7 @@ export function ReviewsPage() {
                     onBack={back.onClick}
                   >
                     {can.unsnooze ? (
-                      <Button size="sm" onClick={() => doUnsnooze(selected)}>
+                      <Button size="sm" onClick={() => actions.unsnooze(selected)}>
                         Unsnooze
                       </Button>
                     ) : null}
@@ -341,7 +271,7 @@ export function ReviewsPage() {
                         onOpenChange={(open) =>
                           open ? snoozing.openFor(selected) : snoozing.close()
                         }
-                        onSnooze={(choice) => doSnooze(selected, choice)}
+                        onSnooze={(choice) => actions.snooze(selected, choice)}
                         trigger={
                           <TipButton label="Snooze" aria-keyshortcuts="h">
                             <AlarmClockIcon size={16} />
@@ -350,7 +280,7 @@ export function ReviewsPage() {
                       />
                     ) : null}
                     {tab === 'reviewed' || waiting ? null : (
-                      <TipButton label="Dismiss" onClick={() => doDismiss(selected)}>
+                      <TipButton label="Dismiss" onClick={() => actions.dismiss(selected)}>
                         <CloseIcon size={16} />
                       </TipButton>
                     )}
@@ -382,7 +312,7 @@ export function ReviewsPage() {
           if (!open) asking.close()
         }}
         onPick={(member) => {
-          if (asking.target) void requestReview.run({ request: asking.target, reviewer: member })
+          if (asking.target) actions.requestReview(asking.target, member)
         }}
       />
     </>

@@ -1,7 +1,7 @@
 import { Button, EmptyState } from '@circi/ui'
 import { useNavigate } from '@tanstack/react-router'
 
-import { triageItemLink } from './api.ts'
+import { workspaceItemLink } from './api.ts'
 import { useWaiting } from './use-waiting.ts'
 
 /**
@@ -33,7 +33,7 @@ export function NothingHere({ workspace, project, name }: NothingHere.Props) {
                 onClick={() =>
                   void navigate(
                     item
-                      ? triageItemLink(workspace, item)
+                      ? workspaceItemLink(workspace, item)
                       : {
                           to: '/$workspace/$project/triage',
                           params: { workspace, project: first.slug },

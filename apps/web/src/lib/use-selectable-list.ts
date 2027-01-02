@@ -5,6 +5,7 @@ import { useShortcutHandlers } from './shortcuts.ts'
 import { useListStore } from './stores/list-store.ts'
 import { useListNavigation, type NavGroup } from './use-list-navigation.ts'
 import { useTrackedSelection } from './use-tracked-selection.ts'
+import { useUnlistedLink } from './use-unlisted-link.ts'
 
 /**
  * What a list screen (Inbox, Triage, the builds list) shares: the selected row (the store's cursor,
@@ -24,6 +25,7 @@ export function useSelectableList<T>({
   onOpen,
   peekable = true,
   startsEmpty = false,
+  waitsForChoice = false,
 }: useSelectableList.Options<T>): useSelectableList.Result<T> {
   const chosen = useListStore((s) => s.cursorId)
   const onChoose = useListStore((s) => s.setCursorId)
@@ -31,6 +33,7 @@ export function useSelectableList<T>({
   const togglePeek = useListStore((s) => s.togglePeek)
   useEffect(() => () => useListStore.getState().reset(), [])
 
+  const unlisted = useUnlistedLink(chosen, items.map(getId))
   const { selected, missing, awaiting, choose, act } = useTrackedSelection({
     items,
     getId,
@@ -38,9 +41,7 @@ export function useSelectableList<T>({
     onChoose,
     scope,
     first:
-      startsEmpty && chosen !== undefined && !items.some((i) => getId(i) === chosen)
-        ? undefined
-        : items[0],
+      (waitsForChoice && chosen === undefined) || (startsEmpty && unlisted) ? undefined : items[0],
   })
 
   const {
@@ -119,6 +120,8 @@ export namespace useSelectableList {
      * Default false: the first row is selected. The next design's.
      */
     startsEmpty?: boolean
+    /** Nothing is selected until something is chosen: the next design's phone, which starts on the list. */
+    waitsForChoice?: boolean
   }
   export interface Result<T> {
     /** The row to show as selected. A key that changes something goes through `act` instead. */

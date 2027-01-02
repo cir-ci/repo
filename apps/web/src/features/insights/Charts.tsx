@@ -1,5 +1,6 @@
 import type { Insights } from '@circi/api'
-import type { ReactNode } from 'react'
+import { useDesign } from '@circi/ui'
+import { type ReactNode, useState } from 'react'
 
 import { formatCount, formatHours } from './api.ts'
 import { Card, Legend, Pill } from './Card.tsx'
@@ -38,10 +39,16 @@ function Plot(props: {
   edgeLast?: boolean
   children: ReactNode
 }) {
+  const next = useDesign() === 'next'
   const keep = labelIndexes(props.slots.length, props.maxLabels ?? 7)
+  const latest = next ? props.slots.at(-1)?.tip : undefined
   return (
     <div className={styles.plotWrap}>
-      <div className={styles.plot} role="img" aria-label={props.label}>
+      <div
+        className={styles.plot}
+        role="img"
+        aria-label={latest ? `${props.label} Latest: ${latest}` : props.label}
+      >
         <div className={styles.area}>
           {props.axis.ticks.map((t) => (
             <div
@@ -53,11 +60,15 @@ function Plot(props: {
             </div>
           ))}
           {props.children}
-          <div className={styles.slots}>
-            {props.slots.map((s) => (
-              <span key={s.label} className={styles.slot} title={s.tip} />
-            ))}
-          </div>
+          {next ? (
+            <Tips slots={props.slots} />
+          ) : (
+            <div className={styles.slots}>
+              {props.slots.map((s) => (
+                <span key={s.label} className={styles.slot} title={s.tip} />
+              ))}
+            </div>
+          )}
         </div>
       </div>
       <div className={styles.xlabels}>
@@ -70,6 +81,47 @@ function Plot(props: {
           </span>
         ))}
       </div>
+    </div>
+  )
+}
+
+/**
+ * The next design's tooltips: a bar's or a point's figures above it, at once for a pointer and on a
+ * tap (a `title` shows on neither a phone nor quickly). The same figures are in the card's table.
+ */
+function Tips({ slots }: { slots: readonly { label: string; tip: string }[] }) {
+  const [at, setAt] = useState<number>()
+  const shown = at === undefined ? undefined : slots[at]
+  const side = at === undefined ? 0 : (at + 0.5) / slots.length
+  return (
+    <div
+      className={styles.slots}
+      onPointerLeave={(event) => {
+        // A finger that lifts leaves too: its tooltip stays until the next tap.
+        if (event.pointerType === 'mouse') setAt(undefined)
+      }}
+    >
+      {slots.map((s, i) => (
+        <span
+          key={s.label}
+          className={styles.slot}
+          data-on={i === at ? '' : undefined}
+          onPointerEnter={(event) => {
+            if (event.pointerType === 'mouse') setAt(i)
+          }}
+          onPointerUp={(event) => {
+            if (event.pointerType !== 'mouse') setAt(i === at ? undefined : i)
+          }}
+        />
+      ))}
+      {shown ? (
+        <span
+          className={styles.tip}
+          style={{ left: `${side * 100}%`, transform: `translateX(-${side * 100}%)` }}
+        >
+          {shown.tip}
+        </span>
+      ) : null}
     </div>
   )
 }

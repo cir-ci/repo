@@ -29,3 +29,23 @@
 .list > :last-child {
   border-bottom: 0;
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .content {
+    margin-inline: auto;
+    padding: var(--circi-space-5);
+  }
+
+  /* In the project's settings the page's own column has the margins. */
+  @container settings (min-width: 0) {
+    .content {
+      max-width: none;
+      padding: 0;
+    }
+  }
+
+  .list {
+    border-radius: 0;
+  }
+}

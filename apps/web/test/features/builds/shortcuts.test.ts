@@ -29,7 +29,7 @@ describe('shortcutFor', () => {
   })
 
   it('ignores other keys and lists each key once per scope', () => {
-    expect(shortcutFor('z')).toBeUndefined()
+    expect(shortcutFor('w')).toBeUndefined()
     expect(new Set(SHORTCUTS.map((s) => `${s.scope}:${s.key}`)).size).toBe(SHORTCUTS.length)
   })
 })
@@ -38,6 +38,17 @@ const keys = (enabled: boolean) =>
   shortcutGroups(enabled).flatMap((g) => g.shortcuts.map((s) => s.key))
 
 describe('build review keys', () => {
+  it("offers the next design's own keys only there", () => {
+    const own = ['n', 'shift+n', 'z', '=', '-', 'o', 'p', 'i', 'shift+j', 'shift+k']
+    const offered = (next: boolean) =>
+      own.filter((key) => {
+        const shortcut = shortcutFor(key)
+        return shortcut !== undefined && isAvailable(shortcut, false, false, next)
+      })
+    expect(offered(false)).toEqual([])
+    expect(offered(true)).toEqual(own)
+  })
+
   it('declares comment, request review, submit and the Design mode once each', () => {
     expect(shortcutFor('c')?.action).toEqual({ type: 'comment' })
     expect(shortcutFor('shift+r')?.action).toEqual({ type: 'requestReview' })

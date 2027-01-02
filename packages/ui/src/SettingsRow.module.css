@@ -179,3 +179,73 @@
     justify-content: flex-end;
   }
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .root {
+    gap: 10px var(--circi-space-5);
+    min-height: 60px;
+    padding-block: 14px;
+  }
+
+  .text {
+    gap: 2px;
+  }
+
+  .label {
+    font-weight: 600;
+  }
+
+  .detail {
+    max-width: 62ch;
+    color: var(--circi-text-secondary);
+    line-height: 1.5;
+  }
+
+  /* A field sits beside its label as soon as the pane has room for both. */
+  @container settings (min-width: 560px) {
+    .root[data-layout='labelled']:not(:has(> .text > .env:only-child)) {
+      flex-wrap: nowrap;
+    }
+
+    .root[data-layout='labelled'] > .control {
+      flex-wrap: nowrap;
+    }
+  }
+
+  /* Several fields in one row of the page's markup: each is a row of its own. */
+  .root :global([data-field-rows]) {
+    display: flex;
+    flex: 1 1 100%;
+    flex-direction: column;
+    gap: 0;
+    width: auto;
+    margin: -14px calc(-1 * var(--circi-space-4));
+  }
+
+  .root :global([data-field-rows]) > * {
+    flex: none;
+    box-sizing: border-box;
+    min-width: 0;
+    padding: 14px var(--circi-space-4);
+  }
+
+  .root :global([data-field-rows]) > * + * {
+    border-top: 1px solid var(--circi-line-subtle);
+  }
+
+  /* A form row whose only text is the variable that locks it: the variable goes under the field. */
+  .text:has(> .env:only-child) {
+    flex: 1 1 100%;
+    order: 1;
+  }
+
+  .text:has(> .env:only-child) + .control {
+    flex: 1 1 100%;
+  }
+
+  .text:has(> .env:only-child) + .control > :only-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}

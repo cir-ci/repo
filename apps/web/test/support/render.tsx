@@ -11,7 +11,7 @@ import {
 } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { render } from 'vitest-browser-react'
-import { page as browserPage } from 'vitest/browser'
+import { page as browserPage, userEvent } from 'vitest/browser'
 
 import type { SessionUser } from '#lib/auth-client.ts'
 import { createMutationCache } from '#lib/mutation-cache.ts'
@@ -47,6 +47,12 @@ export interface RenderPageOptions {
   beforeRender?: () => void | Promise<void>
 }
 
+/** Moves the pointer to the window's bottom right corner, where no page has a control. */
+async function parkPointer() {
+  const position = { x: window.innerWidth - 1, y: window.innerHeight - 1 }
+  await userEvent.hover(document.documentElement, { position, force: true })
+}
+
 /**
  * Renders `ui` as the component of a route inside the theme, a fresh QueryClient (no retries) and
  * a memory-history router, so page tests share one setup.
@@ -57,6 +63,9 @@ export async function renderPage(ui: ReactNode, options: RenderPageOptions = {})
   const fake = options.api ? fakeApi(options.api) : undefined
   const calls: FakeRequest[] = fake?.calls ?? []
   if (options.viewport) await browserPage.viewport(...options.viewport)
+  // The pointer of the test before, even one in another file, may rest on the rail: the drawer would
+  // peek over the page, and a click that waits for it to go never moves the pointer.
+  if (options.design === 'next') await parkPointer()
   await options.beforeRender?.()
   const route = options.route ?? '/'
   const router =

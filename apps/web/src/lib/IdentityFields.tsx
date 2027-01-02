@@ -1,4 +1,4 @@
-import { Popover } from '@circi/ui'
+import { Popover, useDesign } from '@circi/ui'
 import type { ReactNode } from 'react'
 
 import styles from './IdentityFields.module.css'
@@ -18,8 +18,10 @@ export function IdentityFields({
   canEdit = true,
   children,
 }: IdentityFields.Props) {
+  const next = useDesign() === 'next'
   return (
     <div className={styles.root}>
+      {next ? <span className={styles.what}>{panelLabel}</span> : null}
       {canEdit ? (
         <Popover
           label={panelLabel}
@@ -35,7 +37,9 @@ export function IdentityFields({
       ) : (
         <div className={styles.avatar}>{avatar}</div>
       )}
-      <div className={styles.fields}>{children}</div>
+      <div className={styles.fields} data-field-rows="">
+        {children}
+      </div>
     </div>
   )
 }

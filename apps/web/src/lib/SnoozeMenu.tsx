@@ -1,6 +1,7 @@
 import { Button, Dialog, Menu, TextField } from '@circi/ui'
 import { type ReactElement, useState } from 'react'
 
+import { separator, snoozeItems } from './row-menu.ts'
 import { customSnoozeDate, dateInputValue, type SnoozeChoice, snoozeOptions } from './snooze.ts'
 
 /**
@@ -14,6 +15,7 @@ export function SnoozeMenu({
   allowNextPush = true,
   open,
   onOpenChange,
+  more,
 }: SnoozeMenu.Props) {
   const [picking, setPicking] = useState(false)
   const [value, setValue] = useState('')
@@ -30,22 +32,31 @@ export function SnoozeMenu({
     onSnooze({ kind: 'date', date })
   }
 
+  const pick = () => {
+    setValue('')
+    setError(undefined)
+    setPicking(true)
+  }
+
   return (
     <>
       <Menu
         trigger={trigger}
         {...(open === undefined ? {} : { open })}
         {...(onOpenChange ? { onOpenChange } : {})}
-        items={snoozeOptions(allowNextPush).map((o) => ({
-          label: o.label,
-          onSelect: () => {
-            if (o.kind === 'date') {
-              setValue('')
-              setError(undefined)
-              setPicking(true)
-            } else onSnooze({ kind: o.kind })
-          },
-        }))}
+        items={
+          more
+            ? [
+                ...snoozeItems(allowNextPush, onSnooze),
+                { label: 'Snooze until a date', onSelect: pick },
+                separator,
+                ...more,
+              ]
+            : snoozeOptions(allowNextPush).map((o) => ({
+                label: o.label,
+                onSelect: () => (o.kind === 'date' ? pick() : onSnooze({ kind: o.kind })),
+              }))
+        }
       />
       <Dialog
         open={picking}
@@ -90,5 +101,7 @@ export namespace SnoozeMenu {
     allowNextPush?: boolean
     open?: boolean
     onOpenChange?: (open: boolean) => void
+    /** Other actions below the snooze choices, for a phone's one "More actions" menu. */
+    more?: readonly Menu.Entry[]
   }
 }

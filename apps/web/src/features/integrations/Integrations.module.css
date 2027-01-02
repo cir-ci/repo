@@ -253,3 +253,28 @@
   font-size: inherit;
   text-decoration: underline;
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .box {
+    border-radius: 0;
+    background: var(--circi-surface-panel);
+  }
+
+  .logo[data-size] {
+    border-radius: 0;
+  }
+
+  .groups {
+    gap: calc(var(--circi-space-4) * 2);
+  }
+
+  .group {
+    gap: var(--circi-space-2);
+  }
+
+  .row {
+    gap: var(--circi-space-4);
+    min-height: 60px;
+  }
+}

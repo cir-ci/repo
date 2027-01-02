@@ -46,6 +46,8 @@ export interface SnapshotDecision {
   reason?: string
   /** What the toast says once it is saved ("Approved home"). */
   message: string
+  /** Called once the person took it back. */
+  undone?: () => void
 }
 
 /** The queue of one project's decisions: they reach the server in the order they were made. */
@@ -88,13 +90,14 @@ export function useReviewSnapshots(
       ),
     ],
     refresh: () => [...reviewChanged(workspace, project, number), keys.projects()],
-    said: (answer, { message }) => ({
+    said: (answer, { message, undone }) => ({
       // No token: the decision changed nothing (everything was decided that way already).
       message:
         answer.undo || keptNote(answer) ? `${message}${keptNote(answer)}` : 'Nothing to change',
       undo: answer.undo,
       scope: { workspace, project },
       undoFailed: `Couldn't undo: ${message.toLowerCase()}`,
+      ...(undone ? { undone } : {}),
     }),
     queue: () => decisionQueue(workspace, project),
   })

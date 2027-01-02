@@ -1,7 +1,7 @@
-import { ChartNoAxesColumnIcon, EmptyState, SegmentedControl, Select } from '@circi/ui'
+import { ChartNoAxesColumnIcon, EmptyState, SegmentedControl, Select, useDesign } from '@circi/ui'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 
 import { useCrumbNames } from '#features/projects/crumb-names.ts'
 import { useSidebarModel } from '#features/sidebar/api.ts'
@@ -16,9 +16,7 @@ import {
   type InsightsSearch,
   RANGE_OPTIONS,
   parseRange,
-  tiles,
 } from './api.ts'
-import { Pill } from './Card.tsx'
 import {
   BacklogCard,
   DecisionCard,
@@ -43,6 +41,7 @@ import {
 import { showReport } from './report-view.ts'
 import { ROUTE } from './routes.ts'
 import { InsightsSort } from './sort.tsx'
+import { Tiles } from './Tiles.tsx'
 
 import styles from './Insights.module.css'
 
@@ -55,7 +54,20 @@ function useReportInView(report: InsightsReport | undefined, ready: boolean) {
   }, [report, ready])
 }
 
+const NextInsightsPage = lazy(() => import('./NextInsightsPage.tsx'))
+
 export function InsightsPage() {
+  // The next design's drawer has the reports and the filters, so its page is one report.
+  return useDesign() === 'next' ? (
+    <Suspense fallback={null}>
+      <NextInsightsPage />
+    </Suspense>
+  ) : (
+    <TodayInsights />
+  )
+}
+
+function TodayInsights() {
   const { workspace } = useParams({ from: ROUTE })
   const search = useSearch({ from: ROUTE })
   const navigate = useNavigate()
@@ -135,18 +147,7 @@ export function InsightsPage() {
                   })
                 }
               >
-                <ul className={styles.tiles} aria-label="Summary">
-                  {tiles(data, search.range).map((t) => (
-                    <li key={t.id} className={styles.tile}>
-                      <span className={styles.tileLabel}>{t.title}</span>
-                      <span className={styles.tileRow}>
-                        <span className={styles.value}>{t.value}</span>
-                        <Pill {...t.delta} />
-                      </span>
-                      <span className={styles.tileNote}>{t.note}</span>
-                    </li>
-                  ))}
-                </ul>
+                <Tiles data={data} days={search.range} />
                 <h2 className={styles.section}>Trends</h2>
                 <div className={styles.grid}>
                   <ReviewCard data={data} />

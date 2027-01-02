@@ -41,7 +41,7 @@ export function SettingsRow({
       {children ? (
         <>
           {value ? <span className={styles.value}>{value}</span> : null}
-          <div className={styles.control} data-form={hasText ? undefined : ''}>
+          <div className={styles.control} data-form={label || detail ? undefined : ''}>
             {children}
           </div>
           {status ? <span className={styles.status}>{status}</span> : null}

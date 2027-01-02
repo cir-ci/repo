@@ -275,3 +275,41 @@
   align-items: center;
   gap: 8px;
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  /* Shown only while there is something to save, as a closing row of the form. */
+  .footer[data-clean] {
+    display: none;
+  }
+
+  .footer:not([data-clean]) {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    margin-inline: 0;
+    padding: 10px var(--circi-space-4);
+    border: 1px solid var(--circi-line-subtle);
+    background: var(--circi-fill-quiet);
+  }
+
+  .listBox {
+    border-radius: 0;
+    background: var(--circi-surface-panel);
+  }
+
+  .bar,
+  .barTrack,
+  .barFill {
+    border-radius: 0;
+  }
+
+  .emailField {
+    padding-right: var(--circi-space-4);
+  }
+
+  .fieldRow {
+    gap: 0;
+    padding: 0;
+  }
+}

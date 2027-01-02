@@ -42,3 +42,21 @@
     margin-top: 0;
   }
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  /* The label is beside the field here, so the button stands level with the field's row. */
+  @container settings (min-width: 560px) {
+    .form {
+      align-items: center;
+    }
+
+    .field {
+      flex: 1 1 320px;
+    }
+
+    .submit {
+      margin-top: 0;
+    }
+  }
+}

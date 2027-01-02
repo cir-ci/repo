@@ -81,3 +81,15 @@
 .created:focus {
   outline: none;
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .finding {
+    border-radius: 0;
+    background: var(--circi-surface-panel);
+  }
+
+  .segment {
+    height: 4px;
+  }
+}

@@ -1,0 +1,684 @@
+import type { Build } from '@circi/api'
+import { createMemoryHistory } from '@tanstack/react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
+
+import { createAppRouter } from '#app/router.tsx'
+import { LOOK_MS } from '#features/builds/next/review/use-looked.ts'
+import { renderPage } from '#test/support/render.tsx'
+
+import { nextRoutes } from '../../../../visual/next-data.ts'
+import { decision, detail, type FakeApi, fakeBuildApi, image, shot } from '../fake-build-api.tsx'
+
+/** What may be approved: only what the person saw, as they saw it, and nothing decided since. */
+const ROOT = '/acme/web-app/builds/7'
+
+let run = 0
+/** A changed screenshot of 1280 by 960; `head` and `base` say how its images arrive. */
+const changed = (name: string, { head = 'ok', base = 'ok' } = {}, over = {}) => {
+  const file = (how: string, side: string) =>
+    image(how === 'ok' ? `pic-${side}-${name}` : `pic-${how}-${side}-${name}-${run}`, 1280, 960)
+  return shot(name, 'changed', {
+    id: `id-${name}`,
+    head: { ...file(head, 'head'), thumbnail: null, metadata: {} },
+    base: { ...file(base, 'base'), thumbnail: null },
+    diff: image(`pic-diff-${name}`, 1280, 960),
+    changedAreas: [[0.1, 0.1, 0.2, 0.1]],
+    ...over,
+  })
+}
+
+async function open(
+  diffs: Build.DiffItem[],
+  {
+    url = ROOT,
+    viewport = [1440, 900] as [number, number],
+    /** Wait until A answers. */
+    settle = true,
+    setup = (_api: FakeApi) => {},
+    routes = {},
+  } = {},
+) {
+  const api = fakeBuildApi(detail({ title: 'Safe' }, { diffs }), { ...nextRoutes(), ...routes })
+  setup(api)
+  const router = createAppRouter({ history: createMemoryHistory({ initialEntries: [url] }) })
+  const rendered = await renderPage(null, { router, design: 'next', viewport })
+  await expect.poll(stage).not.toBeNull()
+  if (settle) await wait(LOOK_MS + 50)
+  return { ...rendered, router, api }
+}
+
+const stage = () => document.querySelector<HTMLElement>('[data-stage]')
+const shown = () => stage()?.getAttribute('aria-label')
+const key = (keys: string) => userEvent.keyboard(keys)
+const says = (text: string | RegExp) =>
+  expect.element(page.getByText(text).first(), { timeout: 4000 }).toBeVisible()
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const approve = () => page.getByRole('button', { name: 'Approve this screenshot' })
+const sent = (api: FakeApi) =>
+  api.reviews.map((r): { snapshotNames: string[]; decision: string; reason?: string } =>
+    JSON.parse(r),
+  )
+const loaded = () =>
+  expect
+    .poll(
+      () => {
+        const images = [...(stage()?.querySelectorAll('img') ?? [])]
+        return images.length > 0 && images.every((i) => i.complete && i.naturalWidth > 0)
+      },
+      { timeout: 4000 },
+    )
+    .toBe(true)
+/** Loaded, and looked at for a moment. */
+const look = async () => {
+  await loaded()
+  await wait(400)
+}
+const dialog = () => page.getByRole('alertdialog')
+const colleague = (name: string) => ({
+  ...decision('rejected', 'Wrong logo'),
+  reviewer: { id: 'u9', name },
+})
+
+const bar = () => page.getByRole('group', { name: 'Not saved' })
+const view = () => stage()!.querySelector<HTMLElement>('[data-viewport]')!
+/** What Approve all asks. */
+const question = async (): Promise<string | undefined> => {
+  await key('{Shift>}A{/Shift}')
+  await expect.element(dialog()).toBeVisible()
+  return /looked at (\d+)/.exec(dialog().element().textContent ?? '')?.[1]
+}
+
+/** A build whose first approval wasn't saved; the server answers again. */
+const fail = async (diffs: Build.DiffItem[]) => {
+  const opened = await open(diffs, {
+    setup: (state) => {
+      state.reviewError = 'Down'
+    },
+  })
+  await look()
+  await key('a')
+  await expect.element(bar().getByText('Not saved: Approved a')).toBeVisible()
+  opened.api.reviewError = null
+  return opened
+}
+
+/** A page of 1280 by 9000 that changed in these places. */
+const long = (name: string, areas: [number, number, number, number][]) =>
+  changed(
+    name,
+    {},
+    {
+      head: { ...image(`pic-head-${name}`, 1280, 9000), thumbnail: null, metadata: {} },
+      base: { ...image(`pic-base-${name}`, 1280, 9000), thumbnail: null },
+      diff: image(`pic-diff-${name}`, 1280, 9000),
+      changedAreas: areas,
+    },
+  )
+/** Whether this height of the page, as a share, is on screen. */
+const showsAt = (share: number) => {
+  const el = view()
+  const at = share * el.scrollHeight - el.scrollTop
+  return at > 0 && at < el.clientHeight
+}
+const same = () => [shot('a', 'unchanged'), shot('b', 'unchanged')]
+const approveBuild = () => page.getByRole('button', { name: /^Approve build/ })
+
+afterEach(() => {
+  run += 1
+  vi.restoreAllMocks()
+})
+
+describe('approving one', () => {
+  it('leaves the pointer on the rail, which the next test must not notice', async () => {
+    await open([changed('a')])
+    await page.getByRole('button', { name: 'Search', exact: true }).hover()
+    await expect.element(page.getByLabelText('Search drawer')).toBeVisible()
+  })
+
+  it('waits for the image, by key, button and menu, and keeps no key press', async () => {
+    const { api } = await open([changed('a', { head: 'slow' }), changed('b')])
+    await key('aaa')
+    await says('This screenshot is still loading')
+    await expect.element(approve()).toHaveAttribute('aria-disabled', 'true')
+    approve()
+      .element()
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await page.getByRole('link', { name: /^a, Changed/ }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Approve' }).click()
+    await loaded()
+    // It only just came into sight: too early, and no reason to talk about changes out of view.
+    stage()!.focus()
+    await key('a')
+    await wait(100)
+    expect(api.reviews).toEqual([])
+    expect(page.getByText(/out of view/).elements()).toHaveLength(0)
+    expect(shown()).toBe('a')
+    await expect.element(approve()).not.toHaveAttribute('aria-disabled')
+    await look()
+    stage()!.focus()
+    await key('a')
+    await expect.poll(() => sent(api)).toEqual([{ snapshotNames: ['a'], decision: 'approved' }])
+  })
+
+  it('waits for the baseline too, and can reject meanwhile', async () => {
+    const { api } = await open([changed('a', { base: 'slow' }), changed('b')])
+    await key('a')
+    await says(/still loading/)
+    await key('r')
+    await key('No{Meta>}{Enter}{/Meta}')
+    await expect.poll(() => sent(api).map((d) => d.decision)).toEqual(['rejected'])
+  })
+
+  it('asks by name when the image is lost, and can load it again', async () => {
+    const { api } = await open([changed('a', { head: 'once' }), changed('b', { head: 'broken' })])
+    await says("Couldn't load this build's image.")
+    await key('a')
+    await expect.element(dialog().getByText('Approve a without seeing it?')).toBeVisible()
+    await dialog().getByRole('button', { name: 'Cancel' }).click()
+    expect(api.reviews).toEqual([])
+    await page.getByRole('button', { name: 'Load again' }).click()
+    await look()
+    stage()!.focus()
+    await key('a')
+    await expect.poll(() => sent(api)).toHaveLength(1)
+    await expect.poll(shown).toBe('b')
+    await says("Couldn't load this build's image.")
+    // A press right after it came would still be meant for the one before.
+    await wait(LOOK_MS + 50)
+    await key('a')
+    await dialog().getByRole('button', { name: 'Approve anyway' }).click()
+    await expect.poll(() => sent(api).at(-1)?.snapshotNames).toEqual(['b'])
+  })
+
+  it('needs the baseline of a removed screenshot', async () => {
+    const { api } = await open([
+      changed('gone', { base: 'slow' }, { status: 'removed', head: null, diff: null }),
+    ])
+    await key('a')
+    await says('This screenshot is still loading')
+    expect(api.reviews).toEqual([])
+    await look()
+    await key('a')
+    await expect.poll(() => sent(api)).toHaveLength(1)
+  })
+
+  it('does nothing while only the baseline shows', async () => {
+    const { api } = await open([changed('a'), changed('b')])
+    await look()
+    await page.getByRole('button', { name: 'Flip to the baseline' }).click()
+    await key('a')
+    await says(/You are looking at the baseline/)
+    expect(api.reviews).toEqual([])
+  })
+
+  it('opens another screenshot instead of approving it from its menu unseen', async () => {
+    const { api } = await open([changed('a'), changed('b')])
+    await look()
+    await page.getByRole('link', { name: /^b, Changed/ }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Approve' }).click()
+    await expect.poll(shown).toBe('b')
+    expect(api.reviews).toEqual([])
+  })
+})
+
+describe('what counts as seen', () => {
+  it('is not one that only flew by', async () => {
+    await open([changed('a'), changed('b'), changed('c')])
+    await look()
+    await key('j')
+    await loaded()
+    await key('j')
+    await look()
+    expect(await question()).toBe('1')
+  })
+
+  it('is not one met with Flip left on: the next screenshot shows this build', async () => {
+    await open([changed('a'), changed('b')])
+    await look()
+    await page.getByRole('button', { name: 'Flip to the baseline' }).click()
+    await key('j')
+    await expect.poll(shown).toBe('b')
+    expect(stage()!.querySelector('[data-on]')).toBeNull()
+  })
+
+  it('is not one whose baseline was held over it, or never came', async () => {
+    await open([changed('a'), changed('b', { base: 'broken' }), changed('c', { base: 'slow' })], {
+      settle: false,
+    })
+    await key('{ >}')
+    await look()
+    await key('{/ }')
+    await key('j')
+    await expect.poll(shown).toBe('b')
+    await wait(400)
+    await key('j')
+    await expect.poll(shown).toBe('c')
+    await wait(400)
+    expect(await question()).toBe('3')
+  })
+
+  it('is not one behind a drawer', async () => {
+    const { api } = await open([changed('a'), changed('b')], {
+      viewport: [390, 844],
+      url: `${ROOT}?sidebar=comments`,
+    })
+    await look()
+    stage()!.focus()
+    await key('a')
+    await says('Close the drawer to see the screenshot first')
+    expect(api.reviews).toEqual([])
+    expect(await question()).toBe('2')
+  })
+})
+
+describe('trying a decision again', () => {
+  it('is over once the person has decided that screenshot again', async () => {
+    const { api } = await open([changed('a'), changed('b')])
+    const first = api.holdPost('/snapshots/review', 'once')
+    await look()
+    await key('a')
+    await expect.poll(shown).toBe('b')
+    api.reviewError = 'Down'
+    await key('k')
+    await expect.poll(shown).toBe('a')
+    await look()
+    await key('r')
+    await key('No{Meta>}{Enter}{/Meta}')
+    first.refuse()
+    // Both were refused: only the newer one is offered again.
+    await expect.element(bar().getByText('Not saved: Rejected a')).toBeVisible()
+    expect(
+      bar()
+        .getByText(/Approved a/)
+        .elements(),
+    ).toHaveLength(0)
+    api.reviewError = null
+    await bar().getByRole('button', { name: 'Try again' }).click()
+    await expect.poll(() => sent(api).map((d) => d.decision)).toEqual(['rejected'])
+    await wait(200)
+    expect(bar().elements()).toHaveLength(0)
+  })
+
+  it('offers nothing when the newer decision was saved', async () => {
+    const { api } = await open([changed('a'), changed('b')])
+    const first = api.holdPost('/snapshots/review', 'once')
+    await look()
+    await key('a')
+    await expect.poll(shown).toBe('b')
+    await key('k')
+    await expect.poll(shown).toBe('a')
+    await look()
+    await key('r')
+    await key('No{Meta>}{Enter}{/Meta}')
+    first.refuse()
+    await expect.poll(() => sent(api).map((d) => d.decision)).toEqual(['rejected'])
+    await wait(200)
+    expect(bar().elements()).toHaveLength(0)
+  })
+
+  it('saves nothing over what somebody decided since, and says who', async () => {
+    const { api } = await fail([changed('a'), changed('b')])
+    api.build = {
+      ...api.build,
+      diffs: api.build.diffs.map((d) =>
+        d.name === 'a' ? Object.assign({}, d, { review: colleague('Grace Hopper') }) : d,
+      ),
+    }
+    // The page hasn't heard of it: trying again asks first.
+    await bar().getByRole('button', { name: 'Try again' }).click()
+    const since = page.getByRole('group', { name: 'Changed since: a' })
+    await expect.element(since.getByText('a was rejected by Grace Hopper')).toBeVisible()
+    expect(api.reviews).toEqual([])
+    await since.getByRole('button', { name: 'Look again' }).click()
+    await expect.poll(shown).toBe('a')
+    await expect.poll(() => since.elements()).toHaveLength(0)
+    await look()
+    await key('a')
+    await expect.poll(() => sent(api)).toHaveLength(1)
+  })
+
+  it('saves nothing for another comparison than the one that was decided', async () => {
+    const { api } = await fail([changed('a'), changed('b')])
+    api.build = {
+      ...api.build,
+      diffs: api.build.diffs.map((d) =>
+        d.name === 'a' ? Object.assign({}, d, { id: 'again', base: image('pic-base-new') }) : d,
+      ),
+    }
+    await bar().getByRole('button', { name: 'Try again' }).click()
+    await expect.element(page.getByText('a was compared again')).toBeVisible()
+    expect(api.reviews).toEqual([])
+  })
+
+  it('is still offered after leaving the build and coming back', async () => {
+    const { api, router } = await fail([changed('a'), changed('b')])
+    await router.navigate({ href: '/inbox' })
+    await expect.poll(stage).toBeNull()
+    await router.navigate({ href: ROOT })
+    await bar().getByRole('button', { name: 'Try again' }).click()
+    await expect.poll(() => sent(api)).toEqual([{ snapshotNames: ['a'], decision: 'approved' }])
+  })
+})
+
+describe('whose decision it is', () => {
+  it("rejects the form's screenshot when another is on screen", async () => {
+    const { api } = await open([changed('a'), changed('b')])
+    await look()
+    await key('r')
+    await key('Wrong')
+    document.querySelector<HTMLElement>('[data-strip] [title="b"]')!.click()
+    await expect.poll(shown).toBe('b')
+    await page.getByRole('button', { name: /^Reject screenshot/ }).click()
+    await expect
+      .poll(() => sent(api))
+      .toEqual([{ snapshotNames: ['a'], decision: 'rejected', reason: 'Wrong' }])
+  })
+
+  it('keeps a typed reason when the form is closed', async () => {
+    await open([changed('a'), changed('b')])
+    await look()
+    await key('r')
+    await key('Half a reason{Escape}')
+    await expect.poll(() => document.activeElement).toBe(stage())
+    await key('r')
+    await expect.element(page.getByRole('textbox')).toHaveValue('Half a reason')
+  })
+
+  it('refuses R on a screenshot somebody took away', async () => {
+    const { api, queryClient } = await open([changed('a'), changed('b')])
+    await look()
+    api.build = { ...api.build, diffs: api.build.diffs.filter((d) => d.name !== 'a') }
+    await queryClient.invalidateQueries()
+    await expect.poll(shown).not.toBe('a')
+    await key('r')
+    await says(/no longer in this build/)
+    expect(page.getByRole('dialog', { name: /^Why are you/ }).elements()).toHaveLength(0)
+  })
+
+  it('does not pull the person back to a build they left when they undo', async () => {
+    const { router, api } = await open([changed('a'), changed('b')])
+    await look()
+    await key('a')
+    await expect.poll(shown).toBe('b')
+    await router.navigate({ href: '/inbox' })
+    await expect.poll(stage).toBeNull()
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect.poll(() => api.undos).toHaveLength(1)
+    await wait(200)
+    expect(router.state.location.pathname).toBe('/inbox')
+    expect(router.state.location.search).not.toHaveProperty('shot')
+  })
+})
+
+describe('the focus and the picture', () => {
+  it('goes to the stage after Undo, and after the questions and lists that lie over it', async () => {
+    await open([changed('a'), changed('b')])
+    await look()
+    await key('a')
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect.poll(shown).toBe('a')
+    await expect.poll(() => document.activeElement).toBe(stage())
+    await key('{Shift>}?{/Shift}')
+    await expect.element(page.getByRole('dialog', { name: /shortcuts/i })).toBeVisible()
+    await key('{Escape}')
+    await expect.poll(() => document.activeElement).toBe(stage())
+    await key('{Shift>}A{/Shift}')
+    await expect.element(dialog()).toBeVisible()
+    await key('{Escape}')
+    await expect.poll(() => document.activeElement).toBe(stage())
+  })
+
+  it('opens a long page at a width to read, scrolling, and takes the size of one without', async () => {
+    await open([
+      changed(
+        'a',
+        {},
+        {
+          head: { ...image('pic-head-a', 1280, 12_400), thumbnail: null, metadata: {} },
+          base: { ...image('pic-base-a', 1280, 12_400), thumbnail: null },
+        },
+      ),
+      shot('b', 'added', {
+        head: {
+          ...image('pic-head-b'),
+          width: null,
+          height: null,
+          thumbnail: null,
+          metadata: {},
+        },
+        base: null,
+        diff: null,
+      }),
+    ])
+    await expect.poll(() => view().clientWidth).toBeGreaterThan(500)
+    expect(view().scrollHeight).toBeGreaterThan(view().clientHeight * 3)
+    await look()
+    await key('j')
+    await expect.poll(shown).toBe('b')
+    // 400 by 300, as it really is.
+    await expect.poll(() => view().getBoundingClientRect().height).toBeCloseTo(306, -1)
+    await expect.poll(() => view().getBoundingClientRect().width).toBeCloseTo(408, -1)
+  })
+})
+
+describe('a change that is out of view', () => {
+  const LOW: [number, number, number, number] = [0.1, 0.985, 0.2, 0.01]
+  const HIGH: [number, number, number, number] = [0.1, 0.01, 0.2, 0.01]
+  it('opens where the first change is, also the next one while zoomed in', async () => {
+    await open([long('a', [LOW]), long('b', [[0.1, 0.5, 0.2, 0.01]])])
+    expect(showsAt(0.99)).toBe(true)
+    await key('z')
+    await key('j')
+    await expect.poll(shown).toBe('b')
+    await expect.poll(() => showsAt(0.505)).toBe(true)
+  })
+
+  it('goes to a change nobody saw before approving it', async () => {
+    const { api } = await open([long('a', [LOW]), changed('b')], { url: `${ROOT}?shot=b` })
+    await look()
+    await key('k')
+    await expect.poll(shown).toBe('a')
+    // Scrolled away before it was on screen for a moment.
+    view().scrollTop = 0
+    await look()
+    expect(showsAt(0.99)).toBe(false)
+    await key('a')
+    await says(/The change was out of view/)
+    await expect.poll(() => showsAt(0.99)).toBe(true)
+    expect(api.reviews).toEqual([])
+    await wait(400)
+    await key('a')
+    await expect.poll(() => sent(api)).toEqual([{ snapshotNames: ['a'], decision: 'approved' }])
+  })
+
+  it('is asked about by Approve all until every change was on screen', async () => {
+    const { api } = await open([long('a', [HIGH, LOW]), changed('b')])
+    await look()
+    await key('j')
+    await look()
+    await key('{Shift>}A{/Shift}')
+    await expect.element(dialog().getByText(/haven't seen every change in 1 of them/)).toBeVisible()
+    await dialog().getByRole('button', { name: 'Cancel' }).click()
+    await key('k')
+    await expect.poll(shown).toBe('a')
+    await look()
+    view().scrollTop = view().scrollHeight
+    await wait(400)
+    await key('{Shift>}A{/Shift}')
+    await expect.poll(() => sent(api).map((d) => d.snapshotNames)).toEqual([['a', 'b']])
+  })
+
+  it('takes a few stops, not one for each of hundreds of changes', async () => {
+    const many = Array.from({ length: 400 }, (_, i): [number, number, number, number] => [
+      0.05 + (i % 4) * 0.2,
+      Math.floor(i / 4) / 100,
+      0.1,
+      0.004,
+    ])
+    const { api } = await open([long('a', many), changed('b')])
+    let stops = 0
+    for (; view().scrollTop + view().clientHeight < view().scrollHeight - 1; stops++) {
+      // oxlint-disable-next-line no-await-in-loop -- one stop after the other
+      await wait(400)
+      view().scrollTop += view().clientHeight * 0.9
+    }
+    await wait(400)
+    expect(stops).toBeLessThan(12)
+    await key('j')
+    await look()
+    await key('{Shift>}A{/Shift}')
+    await expect.poll(() => sent(api).map((d) => d.snapshotNames)).toEqual([['a', 'b']])
+  })
+})
+
+describe('a press that comes too early', () => {
+  it('approves one screenshot, not the next one too, and keeps nothing', async () => {
+    const { api } = await open(['a', 'b', 'c', 'd'].map((name) => changed(name)))
+    // All in the cache: what is next is drawn at once.
+    for (const _ of ['b', 'c', 'd']) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await key('j')
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await look()
+    }
+    await key('kkk')
+    await expect.poll(shown).toBe('a')
+    await look()
+    await key('aaaaa')
+    await wait(500)
+    expect(sent(api).map((d) => d.snapshotNames)).toEqual([['a']])
+    expect(shown()).toBe('b')
+    await key('a')
+    await expect.poll(() => sent(api)).toHaveLength(2)
+  })
+
+  it('says nothing about the next screenshot, which is still loading', async () => {
+    const { api } = await open([changed('a'), changed('b', { head: 'slow' })])
+    await look()
+    await key('a')
+    await expect.poll(shown, { interval: 10 }).toBe('b')
+    await key('a')
+    await wait(100)
+    expect(page.getByText(/still loading/).elements()).toHaveLength(0)
+    expect(sent(api)).toHaveLength(1)
+  })
+
+  it('opens the reject form at once, so the reason typed next is no shortcut', async () => {
+    const { api } = await open([changed('a'), changed('b'), changed('c')])
+    await look()
+    await key('j')
+    await key('r')
+    await key('header is bad')
+    await wait(LOOK_MS + 100)
+    expect(api.reviews).toEqual([])
+    expect(shown()).toBe('b')
+    await key('{Meta>}{Enter}{/Meta}')
+    await expect.poll(() => sent(api)).toHaveLength(1)
+    expect(sent(api)[0]).toMatchObject({ snapshotNames: ['b'], decision: 'rejected' })
+    expect(JSON.stringify(sent(api)[0])).toContain('header is bad')
+  })
+})
+
+describe('what lies over the screenshot', () => {
+  it.each([
+    ['the shortcuts', '{Shift>}?{/Shift}'],
+    ['a menu', ''],
+  ])('%s: nothing behind it counts as seen', async (_, opens) => {
+    const { api } = await open([changed('a', { head: 'slow' })])
+    if (opens) await key(opens)
+    else await page.getByRole('button', { name: 'More actions', exact: true }).first().click()
+    await look()
+    await key('{Escape}')
+    await expect.poll(() => document.querySelector('[role="dialog"],[role="menu"]')).toBeNull()
+    stage()!.focus()
+    await key('a')
+    await wait(50)
+    expect(api.reviews).toEqual([])
+  })
+
+  it('a hidden tab: nothing in it counts as seen', async () => {
+    const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    const { api } = await open([changed('a'), changed('b')])
+    await look()
+    state.mockReturnValue('visible')
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(await question()).toBe('2')
+    expect(api.reviews).toEqual([])
+  })
+})
+
+it('approves no newer image than the one that could not be loaded', async () => {
+  const { api, queryClient } = await open([changed('a', { head: 'broken' }), changed('b')])
+  await says("Couldn't load this build's image.")
+  await key('a')
+  await expect.element(dialog()).toBeVisible()
+  const newer = changed('a', { head: 'broken' })
+  api.build = {
+    ...api.build,
+    diffs: api.build.diffs.map((d) =>
+      d.name === 'a' ? Object.assign(newer, { head: { ...newer.head!, sha256: 'pic-newer' } }) : d,
+    ),
+  }
+  await queryClient.invalidateQueries()
+  await expect.poll(() => stage()!.querySelector('img[src*="pic-newer"]')).not.toBeNull()
+  await dialog().getByRole('button', { name: 'Approve anyway' }).click()
+  await says(/Nothing approved: a changed/)
+  expect(api.reviews).toEqual([])
+})
+
+it('says that the baseline is lost in every view', async () => {
+  await open([changed('a', { base: 'broken' })], { url: `${ROOT}?mode=diff` })
+  await says("Couldn't load the baseline.")
+  await key('3')
+  await says("Couldn't load the baseline.")
+  await expect.element(page.getByRole('button', { name: 'Load again' })).toBeVisible()
+})
+
+describe('a build without changes', () => {
+  const openSame = async (over: Partial<Build.Detail['build']>, diffs = same()) => {
+    const api = fakeBuildApi(
+      detail({ conclusion: 'no_changes', reviewStatus: 'pending', ...over }, { diffs }),
+      nextRoutes(),
+    )
+    const router = createAppRouter({ history: createMemoryHistory({ initialEntries: [ROOT] }) })
+    const rendered = await renderPage(null, { router, design: 'next', viewport: [1440, 900] })
+    await expect.poll(stage).not.toBeNull()
+    return { ...rendered, api }
+  }
+  it('is approved as a whole, after a question', async () => {
+    const { api } = await openSame({})
+    await approveBuild().click()
+    await expect.element(dialog().getByText('Approve build #7?')).toBeVisible()
+    await dialog().getByRole('button', { name: 'Cancel' }).click()
+    await expect.poll(() => dialog().elements()).toHaveLength(0)
+    expect(api.reviews).toEqual([])
+    await key('{Shift>}A{/Shift}')
+    await dialog().getByRole('button', { name: 'Approve', exact: true }).click()
+    await expect.poll(() => sent(api)).toEqual([{ state: 'approved' }])
+    await expect.poll(() => approveBuild().elements()).toHaveLength(0)
+  })
+
+  it('is not approved once it has a change', async () => {
+    const { api } = await openSame({})
+    await approveBuild().click()
+    await expect.element(dialog()).toBeVisible()
+    api.build = {
+      ...api.build,
+      build: { ...api.build.build, conclusion: 'changes_detected' },
+      diffs: [changed('a')],
+    }
+    await dialog().getByRole('button', { name: 'Approve', exact: true }).click()
+    await says(/Nothing approved: build #7 changed/)
+    expect(api.reviews).toEqual([])
+  })
+
+  it.each([
+    ['approved already', { reviewStatus: 'approved' as const }, same()],
+    ['with an unreadable screenshot', {}, [...same(), shot('c', 'failed')]],
+  ])('offers nothing for one %s', async (_, over, diffs) => {
+    await openSame(over, diffs)
+    await wait(200)
+    expect(approveBuild().elements()).toHaveLength(0)
+  })
+})

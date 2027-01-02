@@ -521,10 +521,10 @@
   max-width: 100%;
   overflow-x: auto;
   background:
-    linear-gradient(to right, var(--circi-surface-raised) 30%, transparent) left / 32px 100%
-      no-repeat local,
-    linear-gradient(to left, var(--circi-surface-raised) 30%, transparent) right / 32px 100%
-      no-repeat local,
+    linear-gradient(to right, var(--cover, var(--circi-surface-raised)) 30%, transparent) left /
+      32px 100% no-repeat local,
+    linear-gradient(to left, var(--cover, var(--circi-surface-raised)) 30%, transparent) right /
+      32px 100% no-repeat local,
     linear-gradient(
         to right,
         color-mix(in srgb, var(--circi-text-primary) 14%, transparent),
@@ -812,4 +812,258 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* The next design, behind its switch (next-design.ts): one hairline grid instead of cards, square
+   bars in ink, and the figures in the display face. */
+:where(:root[data-circi-design='next']) {
+  .scope {
+    display: flex;
+    gap: var(--circi-space-4);
+    color: var(--circi-text-tertiary);
+    white-space: nowrap;
+  }
+
+  .body {
+    gap: var(--circi-space-5);
+    max-width: calc(1240px + 2 * var(--circi-space-5));
+    margin: 0 auto;
+    padding: var(--circi-space-5);
+  }
+
+  .tiles,
+  .grid,
+  .grid1 {
+    gap: 1px;
+    border: 1px solid var(--circi-line-subtle);
+    background: var(--circi-line-subtle);
+  }
+
+  .tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .grid1 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tile,
+  .card {
+    border: 0;
+    border-radius: 0;
+    background: var(--circi-surface-panel);
+  }
+
+  .tile {
+    gap: var(--circi-space-1);
+    padding: var(--circi-space-4) 20px;
+  }
+
+  .tileLabel {
+    height: auto;
+    color: var(--circi-text-primary);
+    font-size: var(--circi-text-body);
+    font-weight: 600;
+  }
+
+  .tileRow {
+    display: grid;
+    justify-items: start;
+    gap: var(--circi-space-1);
+    padding-top: var(--circi-space-2);
+  }
+
+  .value {
+    font-family: var(--circi-font-display);
+    font-size: var(--circi-text-figure);
+    font-stretch: var(--circi-display-stretch);
+    font-weight: var(--circi-display-weight);
+    letter-spacing: 0;
+    line-height: 1.1;
+  }
+
+  .tileNote {
+    min-height: 0;
+    font-size: var(--circi-text-body);
+  }
+
+  .pill,
+  .pill:is([data-tone='good'], [data-tone='bad']) {
+    align-self: auto;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .card {
+    padding: 20px;
+  }
+
+  .head {
+    height: auto;
+    min-height: 24px;
+  }
+
+  .head button:not([aria-pressed='true']) {
+    border-color: transparent;
+  }
+
+  .sub,
+  .legend,
+  .note,
+  .reasonMeta {
+    font-size: var(--circi-text-detail);
+  }
+
+  .table {
+    font-size: var(--circi-text-body);
+  }
+
+  /* What hides the shadow at an edge is the card's own color. */
+  .tw {
+    --cover: var(--circi-surface-panel);
+  }
+
+  /* Room for its headers; it scrolls sideways below this. */
+  .table.spread {
+    min-width: 680px;
+  }
+
+  .bar,
+  .stack {
+    width: min(36px, 50%);
+  }
+
+  .bar,
+  .segment:last-child,
+  .fill {
+    border-radius: 0;
+  }
+
+  .bar,
+  .fill {
+    background: var(--circi-text-primary);
+  }
+
+  .line,
+  .line[data-series='processing'],
+  .swatch,
+  .swatch[data-series='processing'] {
+    stroke: var(--circi-text-primary);
+    stroke-linecap: butt;
+    stroke-linejoin: miter;
+    border-top-color: var(--circi-text-primary);
+  }
+
+  .line:is([data-series='p90'], [data-series][data-dash='true']) {
+    stroke: var(--circi-text-tertiary);
+  }
+
+  .swatch:is([data-series='p90'], [data-series][data-dash]) {
+    border-top-color: var(--circi-text-tertiary);
+  }
+
+  .dot,
+  .dot[data-series='processing'] {
+    width: 6px;
+    height: 6px;
+    border-radius: 0;
+    background: var(--circi-text-primary);
+    box-shadow: 0 0 0 1px var(--circi-surface-panel);
+  }
+
+  .dot[data-series='p90'] {
+    background: var(--circi-text-tertiary);
+  }
+
+  .areaFill {
+    fill: var(--circi-action-hover);
+  }
+
+  .slot[data-on] {
+    background: var(--circi-action-hover);
+  }
+
+  .tip {
+    position: absolute;
+    bottom: calc(100% + 2px);
+    z-index: 1;
+    width: max-content;
+    max-width: 100%;
+    padding: var(--circi-space-1) var(--circi-space-2);
+    background: var(--circi-text-primary);
+    color: var(--circi-surface-panel);
+    font-size: var(--circi-text-detail);
+    pointer-events: none;
+  }
+
+  .strip i {
+    box-sizing: border-box;
+    width: 12px;
+    height: 16px;
+    border: 1px solid var(--circi-line-strong);
+    border-radius: 0;
+    background: none;
+  }
+
+  .strip i[data-missing] {
+    border-color: var(--circi-line-subtle);
+    box-shadow: none;
+  }
+
+  .strip[data-kind] i[data-on='true'] {
+    border-color: var(--circi-diff);
+    background: var(--circi-diff);
+  }
+
+  @media (max-width: 1100px) {
+    .grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 760px) {
+    .body {
+      padding: var(--circi-space-3);
+    }
+
+    .body > button {
+      align-self: start;
+    }
+
+    .tiles {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    /* As high as a finger needs, without moving the line. */
+    .table .link,
+    .table th button {
+      display: inline-block;
+      margin-block: calc(-1 * var(--circi-space-2));
+      padding-block: var(--circi-space-2);
+    }
+
+    .tile,
+    .card {
+      padding: var(--circi-space-3);
+    }
+
+    .value {
+      font-size: 30px;
+    }
+
+    /* The title takes the line; what it is measured in and the table's button share the next. */
+    .head {
+      flex-wrap: wrap;
+    }
+
+    .title {
+      flex-basis: 100%;
+      white-space: normal;
+    }
+  }
 }

@@ -27,7 +27,7 @@ export function ReviewTargetSection(props: ReviewTargetSection.Props) {
       description="Requests waiting longer than this get an overdue badge in Reviews and a reminder in the reviewer's Inbox."
     >
       <SettingsRow>
-        <div className={styles.pair}>
+        <div className={styles.pair} data-field-rows="">
           <NumberField
             className={props.className}
             name="reviewTargetHours"

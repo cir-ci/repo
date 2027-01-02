@@ -105,3 +105,11 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .rules {
+    border-radius: 0;
+    background: var(--circi-surface-panel);
+  }
+}
