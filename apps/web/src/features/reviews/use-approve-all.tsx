@@ -3,7 +3,16 @@ import { ConfirmDialog, type Menu } from '@circi/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 
-import { buildQuery, decisionQueue, keptNote } from '#features/builds/api/index.ts'
+import {
+  buildQuery,
+  decisionQueue,
+  keptNote,
+  leftOutNote,
+  nothingDecided,
+  savedNames,
+  seenBuild,
+  seenShots,
+} from '#features/builds/api/index.ts'
 import { withBuildDecision, withSnapshotDecisions } from '#features/builds/api/optimistic.ts'
 import { buildHeading } from '#features/builds/build-title.ts'
 import { isUnchanged, undecidedNames, unreadableCount } from '#features/builds/review-model.ts'
@@ -55,15 +64,19 @@ export function useApproveAll(): useApproveAll.Result {
 
   const approval = useChange({
     what: 'approve the screenshots',
-    send: ({ target: { workspace, project, number }, names }: Approval) => {
+    send: ({ target: { workspace, project, number }, names, asOf }: Approval) => {
       const build = (...path: string[]) =>
         projectPath(workspace, project, 'builds', number, ...path)
-      return names.length === 0
-        ? post<Review.Decided>(build('review'), { state: 'approved' })
-        : post<Review.Decided>(build('snapshots', 'review'), {
-            snapshotNames: names,
-            decision: 'approved',
-          })
+      if (names.length === 0) {
+        const input: Build.ReviewInput = { state: 'approved', seen: seenBuild(asOf) }
+        return post<Review.Decided>(build('review'), input)
+      }
+      const input: Build.SnapshotReviewInput = {
+        snapshotNames: names,
+        decision: 'approved',
+        seen: seenShots(asOf.diffs, names),
+      }
+      return post<Review.Decided>(build('snapshots', 'review'), input)
     },
     patches: ({ target, names, left }) => [
       patchOf<Build.Detail>(keys.build(target.workspace, target.project, target.number), (d) =>
@@ -85,13 +98,21 @@ export function useApproveAll(): useApproveAll.Result {
       ...reviewChanged(target.workspace, target.project, target.number),
       keys.projects(),
     ],
-    said: (answer, { target, names, left }) => ({
-      message: `Approved ${names.length === 0 ? '' : `${screenshots(names.length)} of `}build #${target.number}${
-        left > 0 ? `. ${screenshots(left)} still ${left === 1 ? 'needs' : 'need'} a decision` : ''
-      }${keptNote(answer)}`,
-      undo: answer.undo,
-      scope: { workspace: target.workspace, project: target.project },
-    }),
+    said: (answer, { target, names, left: waited }) => {
+      const { leftOut = [] } = answer
+      const saved = savedNames(names, answer)
+      if (leftOut.length > 0 && saved.length === 0) {
+        return { message: nothingDecided('approved', leftOut, target.number) }
+      }
+      const left = waited + leftOut.filter((l) => !l.decision).length
+      return {
+        message: `Approved ${names.length === 0 ? '' : `${screenshots(saved.length)} of `}build #${target.number}${leftOutNote(answer)}${
+          left > 0 ? `. ${screenshots(left)} still ${left === 1 ? 'needs' : 'need'} a decision` : ''
+        }${keptNote(answer)}`,
+        undo: answer.undo,
+        scope: { workspace: target.workspace, project: target.project },
+      }
+    },
     queue: ({ target }) => decisionQueue(target.workspace, target.project),
   })
 
@@ -159,7 +180,7 @@ export function useApproveAll(): useApproveAll.Result {
         if (shots.size > 0 || isUnchanged(detail)) {
           before.current = document.activeElement
           about.current = { target, shown, step: 'asked' }
-          setAsked({ target, shots })
+          setAsked({ target, shots, detail })
           return
         }
         close()
@@ -175,7 +196,7 @@ export function useApproveAll(): useApproveAll.Result {
 
   const confirm = () => {
     if (!asked || loading) return
-    const { target, shots } = asked
+    const { target, shots, detail: askedAbout } = asked
     if (!navigator.onLine) {
       cancel()
       toast.failed('approve the build', new Error(OFFLINE))
@@ -193,7 +214,7 @@ export function useApproveAll(): useApproveAll.Result {
         close()
         if (shots.size === 0 && isUnchanged(detail) && current.size === 0) {
           target.leave()
-          void approval.run({ target, names, left: 0 })
+          void approval.run({ target, names, left: 0, asOf: askedAbout })
           return
         }
         if (names.length === 0) {
@@ -201,7 +222,7 @@ export function useApproveAll(): useApproveAll.Result {
           return
         }
         if (left === 0) target.leave()
-        void approval.run({ target, names, left })
+        void approval.run({ target, names, left, asOf: askedAbout })
       },
       (error: unknown) => {
         if (mine !== turn.current) return
@@ -253,6 +274,8 @@ interface Asked {
   target: useApproveAll.Target
   /** The comparisons the question counted; none for a build without changes. */
   shots: ReadonlySet<string>
+  /** The build it is about, as it was then. */
+  detail: Build.Detail
 }
 
 interface About {
@@ -267,6 +290,8 @@ interface Approval {
   names: string[]
   /** How many still wait for a decision. */
   left: number
+  /** The build as the question was about it: only what is still so is approved. */
+  asOf: Build.Detail
 }
 
 export namespace useApproveAll {

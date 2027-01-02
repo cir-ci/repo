@@ -1,7 +1,14 @@
 import type { Review, Triage, Undo } from '@circi/api'
 import type { QueryClient } from '@tanstack/react-query'
 
-import { buildQuery } from '#features/builds/api/index.ts'
+import {
+  buildQuery,
+  leftOutNote,
+  nothingDecided,
+  seenBuild,
+  seenShots,
+} from '#features/builds/api/index.ts'
+import { undecidedNames } from '#features/builds/review-model.ts'
 import { settingsQuery } from '#features/projects/api/index.ts'
 import { inboxPath, projectPath } from '#lib/api-paths.ts'
 import { HttpError, post, send } from '#lib/http.ts'
@@ -119,24 +126,47 @@ async function run(action: RowAction, ctx: ActionContext): Promise<ToastInput> {
       ctx.openTab(new URL(action.path, ctx.origin).href)
       return { message: '' }
     case 'review': {
-      const { subject, decision, names, reason } = action
+      const { subject, decision, names, reason, shown } = action
       const base = projectPath(subject.workspace, subject.project, 'builds', subject.number)
       const verb = decision === 'approved' ? 'Approved' : 'Rejected'
       const body = reason ? { reason } : {}
-      const answer =
-        names === undefined
-          ? await post<Review.Decided>(`${base}/review`, { state: decision, ...body })
-          : await post<Review.Decided>(`${base}/snapshots/review`, {
-              snapshotNames: names,
-              decision,
-              ...body,
-            })
+      // Without changes there is no screenshot to decide: the decision is the build's.
+      const whole = names === undefined || shown?.build.conclusion === 'no_changes'
+      const answer = whole
+        ? await post<Review.Decided>(`${base}/review`, {
+            state: decision,
+            ...body,
+            ...(shown ? { seen: seenBuild(shown) } : {}),
+          })
+        : await post<Review.Decided>(`${base}/snapshots/review`, {
+            snapshotNames: names,
+            decision,
+            ...body,
+            ...(shown
+              ? {
+                  seen: seenShots(
+                    shown.diffs,
+                    names === 'undecided'
+                      ? undecidedNames(shown.diffs, shown.build.reviewStatus)
+                      : names,
+                  ),
+                }
+              : {}),
+          })
       const refresh = () => invalidateAll(queryClient, ...reviewKeys(subject))
       await refresh()
       const what =
-        Array.isArray(names) && names.length === 1 ? (names[0] ?? subject.label) : subject.label
+        !whole && Array.isArray(names) && names.length === 1
+          ? (names[0] ?? subject.label)
+          : subject.label
+      const { leftOut = [] } = answer
+      if (leftOut.length > 0 && !answer.undo) {
+        return { message: nothingDecided(decision, leftOut, subject.number) }
+      }
       // No token: the decision changed nothing (everything was decided that way already).
-      const message = answer.undo ? `${verb} ${what}` : `Nothing to change in ${subject.label}`
+      const message = answer.undo
+        ? `${verb} ${what}${leftOutNote(answer)}`
+        : `Nothing to change in ${subject.label}`
       return withUndo(
         message,
         answer.undo,

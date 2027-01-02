@@ -435,7 +435,16 @@ describe('approving all of it', () => {
     await confirm()
     await expect
       .poll(() => sent(REVIEW))
-      .toEqual([{ snapshotNames: COUNTED, decision: 'approved' }])
+      .toEqual([
+        {
+          snapshotNames: COUNTED,
+          decision: 'approved',
+          // What the question was about, as the build had it just before.
+          seen: buildAnswer()
+            .diffs.filter((d) => COUNTED.includes(d.name))
+            .map((d) => ({ name: d.name, comparison: d.id, decision: null })),
+        },
+      ])
     expect(sent('/api/projects/acme/web/builds/7/review')).toEqual([])
     await expect.poll(shownId).toBe('n3')
     await expect.element(page.getByText('Approved 4 screenshots of build #7')).toBeVisible()
@@ -449,6 +458,58 @@ describe('approving all of it', () => {
     await expect.element(question()).not.toBeInTheDocument()
     expect(sent(REVIEW)).toEqual([])
     expect(shownId()).toBe('n1')
+  })
+
+  it('is about the comparisons it asked about, also when the same pictures were compared again', async () => {
+    const { sent } = await open()
+    await expect.poll(shownId).toBe('n1')
+    await key('{Shift>}a{/Shift}')
+    await expect.element(question()).toBeVisible()
+    build((d) => ({ ...d, id: `again-${d.id}` }))
+    await confirm()
+    const ids = buildAnswer()
+      .diffs.filter((d) => COUNTED.includes(d.name))
+      .map((d) => ({ comparison: d.id }))
+    await expect.poll(() => sent(REVIEW)).toMatchObject([{ seen: ids }])
+  })
+
+  it('says what the server left out, decided or compared again in that moment', async () => {
+    routes[`POST ${REVIEW}`] = {
+      undo: UNDO,
+      leftOut: [
+        {
+          name: 'checkout / legacy',
+          reason: 'decided_since',
+          decision: { decision: 'rejected', by: 'Grace Hopper' },
+        },
+      ],
+    }
+    await open()
+    await expect.poll(shownId).toBe('n1')
+    await key('{Shift>}a{/Shift}')
+    await confirm()
+    await expect
+      .element(
+        page.getByText(
+          'Approved 3 screenshots of build #7, but not checkout / legacy: it was rejected by Grace Hopper meanwhile',
+        ),
+      )
+      .toBeVisible()
+  })
+
+  it('says so when nothing was left to approve', async () => {
+    routes[`POST ${REVIEW}`] = {
+      undo: null,
+      leftOut: COUNTED.map((name) => ({ name, reason: 'compared_again', decision: null })),
+    }
+    await open()
+    await expect.poll(shownId).toBe('n1')
+    await key('{Shift>}a{/Shift}')
+    await confirm()
+    await expect
+      .element(page.getByText('Nothing approved: 4 screenshots changed meanwhile'))
+      .toBeVisible()
+    await expect.element(page.getByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
   })
 
   it('leaves out what arrived or was compared again since, and says so', async () => {
@@ -466,7 +527,7 @@ describe('approving all of it', () => {
     await confirm()
     await expect
       .poll(() => sent(REVIEW))
-      .toEqual([
+      .toMatchObject([
         { snapshotNames: COUNTED.filter((n) => n !== 'checkout / address'), decision: 'approved' },
       ])
     await expect
@@ -480,7 +541,12 @@ const unchanged = (): Build.Detail => {
   const d = buildAnswer()
   return {
     ...d,
-    build: { ...d.build, conclusion: 'no_changes', reviewStatus: 'pending' },
+    build: {
+      ...d.build,
+      conclusion: 'no_changes',
+      reviewStatus: 'pending',
+      completedAt: '2027-01-01T10:00:00.000Z',
+    },
     diffs: d.diffs.filter((i) => i.status === 'unchanged'),
   }
 }
@@ -501,7 +567,14 @@ describe('a build without changes, where a person decides', () => {
     await expect.element(wholeQuestion().getByText(/It has no changed screenshots/)).toBeVisible()
     expect(sent(WHOLE)).toEqual([])
     await wholeQuestion().getByRole('button', { name: 'Approve' }).click()
-    await expect.poll(() => sent(WHOLE)).toEqual([{ state: 'approved' }])
+    await expect
+      .poll(() => sent(WHOLE))
+      .toEqual([
+        {
+          state: 'approved',
+          seen: { completedAt: unchanged().build.completedAt, decision: null },
+        },
+      ])
     await expect.element(page.getByText('Approved build #7')).toBeVisible()
     await expect.poll(shownId).toBe('n3')
   })

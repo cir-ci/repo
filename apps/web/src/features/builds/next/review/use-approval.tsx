@@ -2,6 +2,7 @@ import type { Build } from '@circi/api'
 import { ConfirmDialog } from '@circi/ui'
 import { type ReactNode, useState } from 'react'
 
+import { isReviewable, needsDecision } from '#features/builds/review-model.ts'
 import type { ReviewControls } from '#features/builds/ReviewActions.tsx'
 import { toast } from '#lib/toast.ts'
 import { useStable } from '#lib/use-stable.ts'
@@ -30,33 +31,57 @@ export function useApproval({
   onAll,
   focusStage,
 }: useApproval.Options): useApproval.Result {
-  const [blind, setBlind] = useState<{ key: string; name: string; baseline: boolean }>()
-  const approveSeen = () => {
-    if (!review.canApprove || !shot || !looked.arrived) return
+  const [blind, setBlind] = useState<{ shot: Build.DiffItem; baseline: boolean }>()
+  /** Says why a menu's command does nothing, if it can't be done on the screenshot as it is now. */
+  const refused = (name: string, decision: 'approved' | 'rejected'): boolean => {
+    const now = data.diffs.find((d) => d.name === name)
+    if (now && (decision === 'approved' ? review.canApproveFor(now) : review.canRejectFor(now)))
+      return false
+    let why = `${name} is already ${decision}`
+    if (!now) why = `${name} is no longer in this build`
+    else if (!needsDecision(now)) why = `${name} has no change to decide on`
+    else if (!isReviewable(data.build)) why = `build #${data.build.number} can't be reviewed now`
+    toast(`Nothing ${decision}: ${why}`)
+    return true
+  }
+  /** `as`: the screenshot on the stage as the person knew it, when a menu was open meanwhile. */
+  const approveSeen = (as?: Build.DiffItem) => {
+    if (!review.canApprove || !shot) return
+    if (!looked.arrived || (sight.sight === 'seen' && !looked.steady)) {
+      // A key pressed twice is ignored; a command that was chosen is answered.
+      if (as) toast(`Look at ${as.name} first, then approve it`)
+      return
+    }
     if (sight.sight === 'seen') {
-      if (!looked.steady) return
-      if (looked.hasBegun(shot)) review.approve()
+      if (looked.hasBegun(shot)) review.approveFor(as ?? shot)
       else {
         looked.goOn()
         toast('The change was out of view. Look at it, then approve.')
       }
     } else if (sight.sight === 'failed' || sight.sight === 'baseline-failed') {
       const unseenBaseline = sight.sight === 'baseline-failed' || shot.head === null
-      setBlind({ key: seenKey(shot), name: shot.name, baseline: unseenBaseline })
+      setBlind({ shot: as ?? shot, baseline: unseenBaseline })
     } else toast(NOT_YET[sight.sight])
   }
   const approveBlind = () => {
     // Only the comparison the question was about.
-    const asked = data.diffs.find((d) => seenKey(d) === blind?.key)
+    const same = blind && data.diffs.some((d) => seenKey(d) === seenKey(blind.shot))
     setBlind(undefined)
-    if (asked) review.approveFor(asked)
-    else toast(`Nothing approved: ${blind?.name ?? 'the screenshot'} changed since you were asked`)
+    if (same) review.approveFor(blind.shot)
+    else
+      toast(
+        `Nothing approved: ${blind?.shot.name ?? 'the screenshot'} changed since you were asked`,
+      )
   }
   const gated: ReviewControls = {
     ...review,
-    approve: approveSeen,
+    approve: () => approveSeen(),
+    askRejectFor: (other) => {
+      if (!refused(other.name, 'rejected')) review.askRejectFor(other)
+    },
     approveFor: (other) => {
-      if (other === shot) approveSeen()
+      if (refused(other.name, 'approved')) return
+      if (other.name === shot?.name) approveSeen(other)
       else if (looked.hasSeen(other)) review.approveFor(other)
       else {
         show(other)
@@ -65,23 +90,28 @@ export function useApproval({
     },
   }
   const [confirming, setConfirming] = useState<{
-    keys: Set<string>
+    /** As they were when it asked. */
+    shots: Map<string, Build.DiffItem>
     count: number
     unseen: number
     /** Of some, a part was on screen. */
     partly: boolean
   }>()
-  const keysOf = () => {
+  const keysOf = (diffs: readonly Build.DiffItem[] = data.diffs) => {
     const undecided = new Set(review.undecided)
-    return new Map(data.diffs.filter((d) => undecided.has(d.name)).map((d) => [seenKey(d), d]))
+    return new Map(diffs.filter((d) => undecided.has(d.name)).map((d) => [seenKey(d), d]))
   }
-  const approveAll = useStable(() => {
-    const keys = keysOf()
-    if (keys.size === 0) return
+  const approveAll = useStable((diffs?: readonly Build.DiffItem[]) => {
+    const keys = keysOf(diffs)
+    if (keys.size === 0) {
+      if (diffs)
+        toast(`Nothing approved: build #${data.build.number} has no changes left to decide on`)
+      return
+    }
     const unseen = [...keys.values()].filter((d) => !looked.hasSeen(d))
     if (unseen.length > 0) {
       setConfirming({
-        keys: new Set(keys.keys()),
+        shots: keys,
         count: keys.size,
         unseen: unseen.length,
         partly: unseen.some(looked.hasBegun),
@@ -89,15 +119,23 @@ export function useApproval({
       return
     }
     onAll()
-    review.approveNames([...keys.values()].map((d) => d.name))
+    const shots = [...keys.values()]
+    review.approveNames(
+      shots.map((d) => d.name),
+      shots,
+    )
     focusStage()
   })
   const confirmAll = () => {
     // Only what the question was about: not a screenshot that changed, or came, since.
-    const asked = [...keysOf()].flatMap(([key, d]) => (confirming?.keys.has(key) ? [d.name] : []))
+    const asked = [...keysOf()].flatMap(([key, d]) => (confirming?.shots.has(key) ? [d.name] : []))
     setConfirming(undefined)
+    if (asked.length === 0) {
+      toast('Nothing approved: the screenshots changed since you were asked')
+      return
+    }
     onAll()
-    review.approveNames(asked)
+    review.approveNames(asked, [...(confirming?.shots.values() ?? [])])
     focusStage()
   }
 
@@ -126,7 +164,7 @@ export function useApproval({
           onOpenChange={(open) => {
             if (!open) setBlind(undefined)
           }}
-          title={`Approve ${blind?.name ?? ''} without seeing it?`}
+          title={`Approve ${blind?.shot.name ?? ''} without seeing it?`}
           description={
             blind?.baseline
               ? "Its baseline couldn't be loaded, so nobody can compare them."
@@ -156,7 +194,8 @@ export namespace useApproval {
   export interface Result {
     /** The review's controls, whose Approve looks first. */
     gated: ReviewControls
-    approveAll: () => void
+    /** With `diffs`, as the person knew them when a menu opened. */
+    approveAll: (diffs?: readonly Build.DiffItem[]) => void
     /** The dialogs that ask. */
     questions: ReactNode
   }

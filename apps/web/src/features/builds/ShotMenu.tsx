@@ -10,13 +10,12 @@ import { useActionTarget } from '#lib/use-action-target.ts'
  */
 export function ShotMenu({ items, menu, children }: ShotMenu.Props) {
   const opened = useActionTarget(items, (d) => d.id)
-  // What the menu shows while it fades out, after its row is gone.
+  // The row as it was when the menu opened: its actions are about what the person saw then.
   const [last, setLast] = useState<Build.DiffItem>()
-  const shot = opened.target ?? last
   return (
     <ContextMenu
       open={opened.target !== undefined}
-      items={shot ? menu(shot) : NO_ROW}
+      items={last ? menu(last) : NO_ROW}
       onOpenChange={(open, details) => {
         const { target } = details.event
         const id =

@@ -13,6 +13,7 @@ import type { Database } from '#src/client.ts'
 
 /** The current decision on a snapshot of a build. */
 export interface SnapshotReviewEntry {
+  id: string
   name: string
   decision: ReviewState
   /** Null for automatic approvals, or when the reviewer's account was deleted. */
@@ -29,6 +30,7 @@ export async function listSnapshotReviews(
 ): Promise<SnapshotReviewEntry[]> {
   const rows = await db
     .select({
+      id: snapshotReviews.id,
       name: snapshotReviews.snapshotName,
       decision: snapshotReviews.decision,
       reviewerName: user.name,
@@ -49,6 +51,7 @@ export async function listSnapshotReviews(
 }
 
 export interface ReviewEntry {
+  id: string
   state: ReviewState
   source: ReviewSource
   /** Why it was rejected, when the reviewer said. */
@@ -62,6 +65,7 @@ export interface ReviewEntry {
 export async function listBuildReviews(db: Database, buildId: string): Promise<ReviewEntry[]> {
   const rows = await db
     .select({
+      id: reviews.id,
       state: reviews.state,
       source: reviews.source,
       reason: reviews.reason,

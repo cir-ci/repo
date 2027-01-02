@@ -5,6 +5,7 @@ import {
   requestReviewsUndoable,
   reviewBuilds,
   reviewBuildUndoable,
+  type reviewSnapshots,
   reviewSnapshotsUndoable,
 } from '@circi/services'
 import type { FastifyPluginAsync } from 'fastify'
@@ -14,11 +15,37 @@ import type { Deps } from '#http/lib/deps.ts'
 import { loadBuild, loadProject } from '#http/lib/project-access.ts'
 import { presentUndo } from '#http/lib/undo.ts'
 import { parse } from '#http/lib/validation.ts'
+import { JSON_BODY_LIMIT, MAX_FILES_PER_BUILD } from '#http/routes/v1/schemas.ts'
 
 const body = z.object({
   state: z.enum(['approved', 'rejected']),
   /** Why the changes were rejected; the build's author sees it in their inbox. */
   reason: z.string().trim().max(2000).optional(),
+  /** A build without changes as the person saw it: decided only if it is still so. */
+  seen: z
+    .object({
+      completedAt: z.string().max(40).nullable(),
+      decision: z.uuid().nullable().optional(),
+    })
+    .optional(),
+})
+
+/** The build after a decision, and what the decision left as it was. */
+const presentDecided = ({
+  build,
+  undo,
+  keptOnDefaultBranch,
+  leftOut,
+}: reviewSnapshots.Undoable): Review.Decided => ({
+  build: {
+    number: build.number,
+    status: build.status,
+    conclusion: build.conclusion,
+    reviewStatus: build.reviewStatus,
+  },
+  undo: presentUndo(undo),
+  ...(keptOnDefaultBranch.length > 0 ? { keptOnDefaultBranch } : {}),
+  ...(leftOut.length > 0 ? { leftOut } : {}),
 })
 
 /**
@@ -28,64 +55,40 @@ const body = z.object({
  */
 export const dashboardReviewRoutes: FastifyPluginAsync<Deps.Dashboard> = async (app, deps) => {
   app.post('/projects/:workspace/:project/builds/:number/review', async (req) => {
-    const { state, reason } = parse(body, req.body)
+    const { state, reason, seen } = parse(body, req.body)
     const { build, user, project } = await loadBuild(deps, req, { notFound: 'Build not found' })
 
-    const {
-      build: updated,
-      undo,
-      keptOnDefaultBranch,
-    } = await reviewBuildUndoable(deps.db, {
+    const decided = await reviewBuildUndoable(deps.db, {
       buildId: build.id,
       projectId: project.id,
       userId: user.id,
       state,
       ...(reason ? { reason } : {}),
+      ...(seen ? { seenBuild: seen } : {}),
     })
-    const payload: Review.Decided = {
-      build: {
-        number: updated.number,
-        status: updated.status,
-        conclusion: updated.conclusion,
-        reviewStatus: updated.reviewStatus,
-      },
-      undo: presentUndo(undo),
-      ...(keptOnDefaultBranch.length > 0 ? { keptOnDefaultBranch } : {}),
-    }
-    return payload
+    return presentDecided(decided)
   })
 
   /**
    * `POST …/builds/:number/snapshots/review`: approve or reject some snapshots of a build.
-   * Members decide as for the whole build; the build's status follows from the decisions.
+   * Members decide as for the whole build; the build's status follows from the decisions. With
+   * `seen`, only those still as the person saw them; the answer's `leftOut` has the others.
    */
-  app.post('/projects/:workspace/:project/builds/:number/snapshots/review', async (req) => {
-    const { snapshotNames, decision, reason } = parse(snapshotsBody, req.body)
+  const limit = { bodyLimit: JSON_BODY_LIMIT }
+  app.post('/projects/:workspace/:project/builds/:number/snapshots/review', limit, async (req) => {
+    const { snapshotNames, decision, reason, seen } = parse(snapshotsBody, req.body)
     const { build, user, project } = await loadBuild(deps, req, { notFound: 'Build not found' })
 
-    const {
-      build: updated,
-      undo,
-      keptOnDefaultBranch,
-    } = await reviewSnapshotsUndoable(deps.db, {
+    const decided = await reviewSnapshotsUndoable(deps.db, {
       buildId: build.id,
       projectId: project.id,
       userId: user.id,
       decision,
       snapshotNames,
       ...(reason ? { reason } : {}),
+      ...(seen ? { seen } : {}),
     })
-    const payload: Review.Decided = {
-      build: {
-        number: updated.number,
-        status: updated.status,
-        conclusion: updated.conclusion,
-        reviewStatus: updated.reviewStatus,
-      },
-      undo: presentUndo(undo),
-      ...(keptOnDefaultBranch.length > 0 ? { keptOnDefaultBranch } : {}),
-    }
-    return payload
+    return presentDecided(decided)
   })
 }
 
@@ -97,6 +100,17 @@ const snapshotsBody = z.object({
   ]),
   decision: z.enum(['approved', 'rejected']),
   reason: z.string().trim().max(2000).optional(),
+  /** What the person saw of each screenshot: its comparison, and the decision it had. */
+  seen: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(500),
+        comparison: z.uuid(),
+        decision: z.uuid().nullable().optional(),
+      }),
+    )
+    .max(MAX_FILES_PER_BUILD * 2)
+    .optional(),
 })
 
 const bulkBody = z.object({

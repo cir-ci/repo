@@ -64,6 +64,7 @@ import { RelativeTime } from '#lib/RelativeTime.tsx'
 import { copyText, menuEntries, separator } from '#lib/row-menu.ts'
 import { useShortcutHandlers } from '#lib/shortcuts.ts'
 import { useNextReviewStore } from '#lib/stores/next-review-store.ts'
+import { type ShownBuildStore, useShownBuildStore } from '#lib/stores/shown-build-store.ts'
 import { toast } from '#lib/toast.ts'
 import { useClientLink } from '#lib/use-client-link.ts'
 import { useFocusKept } from '#lib/use-focus-kept.ts'
@@ -172,6 +173,8 @@ export function NextBuildReview({ data }: NextBuildReview.Props) {
     }
   }, [])
   const [decided, setDecided] = useState(false)
+  /** Reasons typed and not saved, by screenshot: closing the form doesn't lose one. */
+  const [reasons, setReasons] = useState<Readonly<Record<string, string>>>({})
   const review = useReviewControls(
     data,
     selected,
@@ -189,6 +192,7 @@ export function NextBuildReview({ data }: NextBuildReview.Props) {
       // The message had the focus, and it is gone.
       if (document.activeElement === document.body) focusStage()
     },
+    (name, reason) => setReasons((was) => ({ ...was, [name]: was[name] || reason })),
   )
   // A bar's button that did its work is gone: the keys go on working.
   useFocusKept(() => stageRef.current)
@@ -459,8 +463,6 @@ export function NextBuildReview({ data }: NextBuildReview.Props) {
     show(shot)
     afterPointer(pointer)
   })
-  /** Reasons typed and not sent, by screenshot: closing the form doesn't lose one. */
-  const [reasons, setReasons] = useState<Readonly<Record<string, string>>>({})
   const cancelReject = () => {
     review.cancelReject()
     focusStage()
@@ -468,6 +470,31 @@ export function NextBuildReview({ data }: NextBuildReview.Props) {
   // Back to where it was opened from: Reviews, or the project's builds.
   const close = () =>
     void navigate(queue?.from ? { href: queue.from } : { to: '/$workspace/$project', params })
+
+  // The command menu decides by the same rules as the keys.
+  const fromMenu = useStable(
+    (what: keyof ShownBuildStore.Page, { detail, shot }: ShownBuildStore.Shown) => {
+      if (what === 'approveAll') {
+        if (unchanged.possible) unchanged.ask(detail)
+        else approveAll(detail.diffs)
+      } else if (shot && !onShots) {
+        // As the keys: only what is in sight is decided on.
+        toast(`Open Screenshots first, then ${what} ${shot.name}`)
+      } else if (shot) {
+        if (what === 'approve') gated.approveFor(shot)
+        else gated.askRejectFor(shot)
+      }
+    },
+  )
+  useEffect(() => {
+    const page: ShownBuildStore.Page = {
+      approve: (as) => fromMenu('approve', as),
+      approveAll: (as) => fromMenu('approveAll', as),
+      reject: (as) => fromMenu('reject', as),
+    }
+    useShownBuildStore.setState({ page })
+    return () => useShownBuildStore.setState((s) => (s.page === page ? { page: undefined } : s))
+  }, [fromMenu])
 
   useShortcutHandlers({
     next: () => (onShots ? step(1) : false),
@@ -733,12 +760,12 @@ export function NextBuildReview({ data }: NextBuildReview.Props) {
           number={build.number}
         />
         {unchanged.possible ? (
-          <Button variant="primary" onClick={unchanged.ask}>
+          <Button variant="primary" onClick={() => unchanged.ask()}>
             Approve build <Kbd>⇧A</Kbd>
           </Button>
         ) : null}
         {undecided > 1 ? (
-          <Button className={styles.approveAll} onClick={approveAll}>
+          <Button className={styles.approveAll} onClick={() => approveAll()}>
             Approve all {undecided} <Kbd>⇧A</Kbd>
           </Button>
         ) : null}

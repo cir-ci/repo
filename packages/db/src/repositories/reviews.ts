@@ -1,4 +1,4 @@
-import { deriveReviewStatus, assertFound } from '@circi/core'
+import { deriveReviewStatus, assertFound, type LeftOutReason, whyLeftOut } from '@circi/core'
 import { and, desc, eq, inArray, isNull, ne } from 'drizzle-orm'
 
 import {
@@ -46,8 +46,11 @@ function* chunks<T>(items: T[], size: number): Generator<T[]> {
  * transaction. Only a finished build with changes can be reviewed, and only its changed
  * snapshots can be decided. Deciding a snapshot the same way again changes nothing, so a double
  * click doesn't pile up history; changing your mind supersedes the earlier decision (kept for the
- * timeline). `changed` is true when the build's derived status moved. Data only: announcing a
- * decision is `reviewSnapshots` in `@circi/services`.
+ * timeline). With `seen` (or `seenBuild`), what is no longer as the person saw it is left as it is and
+ * listed in `leftOut`: nothing can change between that check and the decision, because whatever
+ * compares the build again or decides on it waits for the same locks. `changed` is true when the
+ * build's derived status moved. Data only: announcing a decision is `reviewSnapshots` in
+ * `@circi/services`.
  */
 export async function recordSnapshotReviews(
   db: Database,
@@ -116,6 +119,16 @@ async function decideSnapshots(tx: Database, input: recordSnapshotReviews.Input)
       `Build #${build.number} is ${build.status}; it can be reviewed once it's complete`,
     )
   }
+  if (input.seen && build.conclusion !== 'changes_detected') {
+    // It was compared again, and nothing in it differs now: a decision on screenshots is not one on it.
+    const names = requested(input, [], new Map())
+    return nothingDecided(
+      build,
+      names.length === 0
+        ? [{ name: null, reason: 'compared_again', decision: null }]
+        : names.map((name) => ({ name, reason: 'compared_again', decision: null })),
+    )
+  }
   if (build.conclusion !== 'changes_detected') {
     const [project] = await tx
       .select({ autoApprove: projects.autoApproveNoChanges })
@@ -128,15 +141,27 @@ async function decideSnapshots(tx: Database, input: recordSnapshotReviews.Input)
     }
     throw new ConflictError(`Build #${build.number} has no changes to review`)
   }
-  const changed = await listChangedSnapshotNames(tx, build.id)
+  if (input.seenBuild) {
+    if (input.seenBuild.completedAt === (build.completedAt?.toISOString() ?? null)) {
+      throw new ConflictError(
+        `Build #${build.number} has changes: say what was seen of each screenshot`,
+      )
+    }
+    return nothingDecided(build, [{ name: null, reason: 'compared_again', decision: null }])
+  }
+  const comparisons = await listChangedSnapshots(tx, build.id)
+  const changed = comparisons.map((c) => c.name)
   const current = await currentDecisions(tx, build.id)
 
-  let names: string[]
-  if (input.snapshotNames === 'all') names = changed
-  else if (input.snapshotNames === 'undecided') names = changed.filter((n) => !current.has(n))
-  else {
-    names = [...new Set(input.snapshotNames)]
-    const unknown = names.filter((n) => !changed.includes(n))
+  let names = requested(input, changed, current)
+  let leftOut: recordSnapshotReviews.LeftOut[] = []
+  if (input.seen) {
+    const kept = await asSeen(tx, names, input, { comparisons, current })
+    names = kept.names
+    leftOut = kept.leftOut
+  } else if (Array.isArray(input.snapshotNames)) {
+    const known = new Set(changed)
+    const unknown = names.filter((n) => !known.has(n))
     if (unknown.length > 0) {
       throw new ConflictError(`Not a changed snapshot of build #${build.number}: ${unknown[0]}`)
     }
@@ -210,6 +235,7 @@ async function decideSnapshots(tx: Database, input: recordSnapshotReviews.Input)
       supersededIds,
       replacedRefs,
       reviewId: null,
+      leftOut,
     }
   }
   const [updated] = await tx
@@ -254,8 +280,92 @@ async function decideSnapshots(tx: Database, input: recordSnapshotReviews.Input)
     supersededIds,
     replacedRefs,
     reviewId,
+    leftOut,
   }
 }
+
+/** The names a decision is about; more than are left once `seen` is checked. */
+function requested(
+  { snapshotNames, seen }: recordSnapshotReviews.Input,
+  changed: string[],
+  current: ReadonlyMap<string, unknown>,
+): string[] {
+  if (Array.isArray(snapshotNames)) return [...new Set(snapshotNames)]
+  if (snapshotNames === 'all') {
+    return [...new Set([...changed, ...(seen ?? []).map((s) => s.name)])]
+  }
+  // One that was seen with a decision isn't undecided, even if that was taken back since.
+  const decidedThen = new Set(seen?.flatMap((s) => (s.decision === null ? [] : [s.name])))
+  const undecided = changed.filter((n) => !current.has(n) && !decidedThen.has(n))
+  const seenUndecided = (seen ?? []).flatMap((s) => (s.decision === null ? [s.name] : []))
+  return [...new Set([...undecided, ...seenUndecided])]
+}
+
+/** Parts `names` into what is still as the person saw it, and what isn't, with the reason. */
+async function asSeen(
+  tx: Database,
+  names: string[],
+  input: recordSnapshotReviews.Input,
+  now: {
+    comparisons: { id: string; name: string }[]
+    current: Awaited<ReturnType<typeof currentDecisions>>
+  },
+): Promise<{ names: string[]; leftOut: recordSnapshotReviews.LeftOut[] }> {
+  const seen = new Map(input.seen?.map((s) => [s.name, s]))
+  const comparisons = new Map(now.comparisons.map((c) => [c.name, c.id]))
+  const kept: string[] = []
+  const out: { name: string; reason: LeftOutReason }[] = []
+  for (const name of names) {
+    const comparison = comparisons.get(name)
+    const reason = whyLeftOut({
+      seen: seen.get(name),
+      now: comparison === undefined ? undefined : { comparison, decision: now.current.get(name) },
+      deciding: input,
+    })
+    if (reason) out.push({ name, reason })
+    else kept.push(name)
+  }
+  const nameOf = await userNames(
+    tx,
+    out.map(({ name }) => now.current.get(name)?.userId),
+  )
+  return {
+    names: kept,
+    leftOut: out.map(({ name, reason }) => {
+      const live = now.current.get(name)
+      const decision = live ? { decision: live.decision, by: nameOf(live.userId) } : null
+      return { name, reason, decision }
+    }),
+  }
+}
+
+/** Looks the people up once; the result answers null for nobody, or an account that is gone. */
+async function userNames(
+  db: Database,
+  userIds: (string | null | undefined)[],
+): Promise<(id: string | null) => string | null> {
+  const ids = [...new Set(userIds.filter((id) => typeof id === 'string'))]
+  const people =
+    ids.length === 0
+      ? []
+      : await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids))
+  const names = new Map(people.map((p) => [p.id, p.name]))
+  return (id) => (id === null ? null : (names.get(id) ?? null))
+}
+
+const nothingDecided = (build: Build, leftOut: recordSnapshotReviews.LeftOut[] = []): Decided => ({
+  build,
+  changed: false,
+  previousStatus: build.reviewStatus,
+  decided: [],
+  reviewerName: null,
+  reasons: [],
+  insertedIds: [],
+  supersededIds: [],
+  replacedRefs: [],
+  reviewId: null,
+  leftOut,
+})
 
 export namespace recordSnapshotReviews {
   export interface Input {
@@ -268,6 +378,22 @@ export namespace recordSnapshotReviews {
     source?: ReviewSource
     /** Why the snapshots were rejected; stored only with a rejection. */
     reason?: string | null
+    /**
+     * What the person saw of each snapshot: only what is still so is decided (`whyLeftOut`). A
+     * comparison is a row of `screenshot_diffs`, a decision one of `snapshot_reviews`.
+     */
+    seen?: { name: string; comparison: string; decision?: string | null | undefined }[] | undefined
+    /** The same for a build decided as a whole; its decision is a row of `reviews`. */
+    seenBuild?: { completedAt: string | null; decision?: string | null | undefined } | undefined
+  }
+
+  /** What wasn't decided because it is no longer what the person saw. */
+  export interface LeftOut {
+    /** Null for the build itself, one without changes. */
+    name: string | null
+    reason: LeftOutReason
+    /** The decision in force, and the name of whoever made it. */
+    decision: { decision: ReviewState; by: string | null } | null
   }
 
   export interface Result {
@@ -285,6 +411,8 @@ export namespace recordSnapshotReviews {
     supersededIds: string[]
     /** The `reviews` row written when the build's status became approved or rejected. */
     reviewId: string | null
+    /** Empty without `seen`. */
+    leftOut: LeftOut[]
     /** Builds that had taken over the decision and wait for a person again. */
     withdrawn: Build[]
     /** The status each of those had (for `restoreSnapshotReviews`). */
@@ -321,8 +449,16 @@ export namespace recordReview {
  * must never become a baseline).
  */
 export async function listChangedSnapshotNames(db: Database, buildId: string): Promise<string[]> {
-  const rows = await db
-    .select({ name: screenshotDiffs.name })
+  return (await listChangedSnapshots(db, buildId)).map((r) => r.name)
+}
+
+/** The same with the ID of each one's comparison, which is new every time the build is compared. */
+async function listChangedSnapshots(
+  db: Database,
+  buildId: string,
+): Promise<{ id: string; name: string }[]> {
+  return db
+    .select({ id: screenshotDiffs.id, name: screenshotDiffs.name })
     .from(screenshotDiffs)
     .where(
       and(
@@ -332,7 +468,6 @@ export async function listChangedSnapshotNames(db: Database, buildId: string): P
       ),
     )
     .orderBy(screenshotDiffs.name)
-  return rows.map((r) => r.name)
 }
 
 async function currentDecisions(db: Database, buildId: string) {
@@ -350,22 +485,26 @@ async function decideBuildWithoutChanges(
   input: recordSnapshotReviews.Input,
 ): Promise<Decided> {
   const previousStatus = build.reviewStatus
-  // Agreeing with a review that was taken over makes it this person's own.
-  const confirms = input.userId !== null && (await decidingReview(db, build))?.source === 'rerun'
-  if (input.decision === previousStatus && !confirms) {
-    return {
-      build,
-      changed: false,
-      previousStatus,
-      decided: [],
-      reviewerName: null,
-      reasons: [],
-      insertedIds: [],
-      supersededIds: [],
-      replacedRefs: [],
-      reviewId: null,
+  const deciding = await decidingReview(db, build)
+  if (input.seenBuild) {
+    const { completedAt: comparison, decision } = input.seenBuild
+    const reason = whyLeftOut({
+      seen: { comparison, decision },
+      now: {
+        comparison: build.completedAt?.toISOString() ?? null,
+        decision: deciding && { ...deciding, decision: deciding.state },
+      },
+      deciding: input,
+    })
+    if (reason) {
+      const nameOf = await userNames(db, [deciding?.userId])
+      const inForce = deciding && { decision: deciding.state, by: nameOf(deciding.userId) }
+      return nothingDecided(build, [{ name: null, reason, decision: inForce ?? null }])
     }
   }
+  // Agreeing with a review that was taken over makes it this person's own.
+  const confirms = input.userId !== null && deciding?.source === 'rerun'
+  if (input.decision === previousStatus && !confirms) return nothingDecided(build)
   const reason = input.decision === 'rejected' ? input.reason || null : null
   const [updated] = await db
     .update(builds)
@@ -397,6 +536,7 @@ async function decideBuildWithoutChanges(
     supersededIds: [],
     replacedRefs: [],
     reviewId: written?.id ?? null,
+    leftOut: [],
   }
 }
 

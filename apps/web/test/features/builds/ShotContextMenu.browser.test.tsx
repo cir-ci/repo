@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 
+import { keys } from '#lib/query-keys.ts'
 import { menuItemNames } from '#test/support/menu.ts'
 import { toastNamed } from '#test/support/toast.ts'
 
@@ -98,5 +99,26 @@ describe('right-click menu on a screenshot row', () => {
       snapshotNames: ['checkout / address'],
       decision: 'rejected',
     })
+  })
+
+  it('is about the screenshot as the menu opened on it, also once a colleague decided', async () => {
+    const api = fakeBuildApi(detail())
+    const { queryClient } = await renderBuild()
+    await row(/checkout \/ address/).click({ button: 'right' })
+    await expect.element(page.getByRole('menuitem', { name: 'Approve' })).toBeVisible()
+    const theirs = { ...decision('rejected'), reviewer: { id: 'u9', name: 'Grace Hopper' } }
+    api.build = {
+      ...api.build,
+      diffs: api.build.diffs.map((d) =>
+        d.name === 'checkout / address' ? Object.assign({}, d, { review: theirs }) : d,
+      ),
+    }
+    await queryClient.invalidateQueries({ queryKey: keys.build('acme', 'web-app', 7) })
+    await page.getByRole('menuitem', { name: 'Approve' }).click()
+    await expect
+      .element(
+        toastNamed('Nothing approved: checkout / address was rejected by Grace Hopper meanwhile'),
+      )
+      .toBeVisible()
   })
 })

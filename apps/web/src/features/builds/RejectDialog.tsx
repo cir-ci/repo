@@ -11,6 +11,7 @@ export function RejectDialog({
   subject,
   pending,
   reasonRequired,
+  initialReason,
   onCancel,
   onReject,
 }: RejectDialog.Props) {
@@ -28,6 +29,7 @@ export function RejectDialog({
         </>
       }
       pending={pending}
+      {...(initialReason ? { initialReason } : {})}
       onCancel={onCancel}
       onSubmit={onReject}
     />
@@ -42,6 +44,8 @@ export namespace RejectDialog {
     pending: boolean
     /** The project asks for a reason (the default until it is known). */
     reasonRequired?: boolean
+    /** What the field has when it opens. */
+    initialReason?: string
     onCancel: () => void
     onReject: (reason: string) => void
   }

@@ -11,6 +11,17 @@ import { patchOf } from '#lib/optimistic.ts'
 import { keys } from '#lib/query-keys.ts'
 import { useChange } from '#lib/use-change.ts'
 
+import { decidedMessage, leftOutNote, nothingDecided, savedNames } from './seen.ts'
+
+export {
+  decidedMessage,
+  leftOutNote,
+  nothingDecided,
+  savedNames,
+  seenBuild,
+  seenShots,
+} from './seen.ts'
+
 /** Builds still being uploaded or processed; their pages poll until they finish. */
 export const isActive = (status: string) =>
   status === 'pending' || status === 'uploading' || status === 'processing'
@@ -42,12 +53,16 @@ export const fileUrl = (sha256: string) => `${filePath(sha256)}${signedFileQuery
 /** A decision on some snapshots of a build; rejecting carries the reason the author will read. */
 export interface SnapshotDecision {
   snapshotNames: string[]
+  /** Each of them as it was on screen: one that isn't so any more is left as it is. */
+  seen: Build.SeenSnapshot[]
   decision: ReviewState
   reason?: string
   /** What the toast says once it is saved ("Approved home"). */
   message: string
   /** Called once the person took it back. */
   undone?: () => void
+  /** Called with the names the server left as they were, if any. */
+  onLeftOut?: (names: string[]) => void
 }
 
 /** The queue of one project's decisions: they reach the server in the order they were made. */
@@ -79,26 +94,45 @@ export function useReviewSnapshots(
 ) {
   return useChange({
     what: 'review the screenshots',
-    send: ({ snapshotNames, decision, reason }: SnapshotDecision) =>
-      post<Review.Decided>(
+    send: ({ snapshotNames, seen, decision, reason }: SnapshotDecision) => {
+      const input: Build.SnapshotReviewInput = {
+        snapshotNames,
+        decision,
+        ...(reason ? { reason } : {}),
+        seen,
+      }
+      return post<Review.Decided>(
         projectPath(workspace, project, 'builds', number, 'snapshots', 'review'),
-        reason ? { snapshotNames, decision, reason } : { snapshotNames, decision },
-      ),
+        input,
+      )
+    },
     patches: ({ snapshotNames, decision, reason }) => [
       patchOf<Build.Detail>(keys.build(workspace, project, number), (d) =>
         withSnapshotDecisions(d, snapshotNames, decision, reason ?? null, me, new Date()),
       ),
     ],
     refresh: () => [...reviewChanged(workspace, project, number), keys.projects()],
-    said: (answer, { message, undone }) => ({
-      // No token: the decision changed nothing (everything was decided that way already).
-      message:
-        answer.undo || keptNote(answer) ? `${message}${keptNote(answer)}` : 'Nothing to change',
-      undo: answer.undo,
-      scope: { workspace, project },
-      undoFailed: `Couldn't undo: ${message.toLowerCase()}`,
-      ...(undone ? { undone } : {}),
-    }),
+    said: (answer, { snapshotNames, decision, message: all, undone, onLeftOut }) => {
+      const { leftOut = [] } = answer
+      if (leftOut.length > 0) onLeftOut?.(leftOut.flatMap((l) => (l.name === null ? [] : [l.name])))
+      const saved = savedNames(snapshotNames, answer)
+      if (leftOut.length > 0 && saved.length === 0) {
+        return { message: nothingDecided(decision, leftOut, number) }
+      }
+      const message =
+        leftOut.length === 0 ? all : `${decidedMessage(decision, saved)}${leftOutNote(answer)}`
+      return {
+        // No token: the decision changed nothing (everything was decided that way already).
+        message:
+          answer.undo || keptNote(answer) || leftOut.length > 0
+            ? `${message}${keptNote(answer)}`
+            : 'Nothing to change',
+        undo: answer.undo,
+        scope: { workspace, project },
+        undoFailed: `Couldn't undo: ${decidedMessage(decision, saved).toLowerCase()}`,
+        ...(undone ? { undone } : {}),
+      }
+    },
     queue: () => decisionQueue(workspace, project),
   })
 }

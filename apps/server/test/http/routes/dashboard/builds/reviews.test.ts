@@ -24,6 +24,7 @@ describe('reviewing a build', () => {
     expect(await reviewStatus()).toBe('approved')
     expect((await buildDetail(acmeCookie)).json().reviews).toEqual([
       {
+        id: expect.any(String),
         state: 'approved',
         source: 'auto',
         reason: null,
@@ -41,6 +42,7 @@ describe('reviewing a build', () => {
     const detail = (await buildDetail(acmeCookie)).json()
     expect(detail.build.reviewStatus).toBe('rejected')
     expect(detail.reviews[0]).toEqual({
+      id: expect.any(String),
       state: 'rejected',
       source: 'ui',
       reason: null,
@@ -161,6 +163,60 @@ describe('reviewing snapshots', () => {
     const unchanged = await decide({ snapshotNames: ['about'], decision: 'approved' })
     expect(unchanged.statusCode).toBe(409)
     expect((await decide({ snapshotNames: [], decision: 'approved' })).statusCode).toBe(400)
+  })
+})
+
+const home = async () =>
+  (await buildDetail(acmeCookie)).json().diffs.find((d: { name: string }) => d.name === 'home')
+
+describe('saying what was seen', () => {
+  it('decides what is still so, and answers what it left out and why', async () => {
+    const { id, review: auto } = await home()
+    const say = (seen: object) => ({
+      snapshotNames: ['home'],
+      decision: 'rejected',
+      seen: [{ name: 'home', comparison: id, decision: auto.id, ...seen }],
+    })
+    const stale = await decide(say({ decision: null }))
+    expect(stale.statusCode).toBe(200)
+    expect(stale.json()).toMatchObject({
+      build: { number: 2, reviewStatus: 'approved' },
+      undo: null,
+      leftOut: [
+        { name: 'home', reason: 'decided_since', decision: { decision: 'approved', by: null } },
+      ],
+    })
+    const other = '01890000-0000-7000-8000-000000000000'
+    expect((await decide(say({ comparison: other }))).json().leftOut).toMatchObject([
+      { name: 'home', reason: 'compared_again' },
+    ])
+    expect((await decide({ ...say({}), seen: [] })).json().leftOut).toMatchObject([
+      { name: 'home', reason: 'not_seen' },
+    ])
+    expect((await home()).review.id).toBe(auto.id)
+
+    const saved = (await decide(say({}))).json()
+    expect(saved).toMatchObject({ build: { reviewStatus: 'rejected' }, undo: expect.anything() })
+    expect(saved).not.toHaveProperty('leftOut')
+  })
+
+  it('refuses what is no ID, and a whole-build answer about a build with changes', async () => {
+    const seen = [{ name: 'home', comparison: 'home', decision: null }]
+    const bad = await decide({ snapshotNames: ['home'], decision: 'approved', seen })
+    expect(bad.statusCode).toBe(400)
+    const { completedAt } = (await buildDetail(acmeCookie)).json().build
+    const whole = (over: object) =>
+      fx.app.inject({
+        method: 'POST',
+        url: `/api/projects/${acme.workspaceSlug}/web/builds/2/review`,
+        headers: { 'content-type': 'application/json', cookie: acmeCookie },
+        payload: { state: 'rejected', seen: { completedAt, decision: null, ...over } },
+      })
+    expect((await whole({})).statusCode).toBe(409)
+    expect((await whole({ completedAt: null })).json().leftOut).toEqual([
+      { name: null, reason: 'compared_again', decision: null },
+    ])
+    expect(await reviewStatus()).toBe('approved')
   })
 })
 
