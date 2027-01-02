@@ -1,4 +1,4 @@
-import type { Build, BuildConclusion, BuildStatus, ReviewStatus } from './build.ts'
+import type { Build, BuildConclusion, BuildStatus, ReviewState, ReviewStatus } from './build.ts'
 import type { Undo } from './undo.ts'
 
 export type ReviewRequestState = 'open' | 'done' | 'superseded' | 'dismissed'
@@ -18,6 +18,24 @@ export namespace Review {
      * it, and stay the baseline: the change is already merged. Left out when there are none.
      */
     keptOnDefaultBranch?: number[]
+    /**
+     * What wasn't decided, because it is no longer what the request's `seen` says. It stays as it is.
+     * Left out when there is none.
+     */
+    leftOut?: LeftOut[]
+  }
+
+  /** A screenshot that a decision left as it is. */
+  export interface LeftOut {
+    /** Null for the build itself, one without changes. */
+    name: string | null
+    /**
+     * `not_seen`: it isn't in `seen`. `compared_again`: it isn't the comparison the person saw, or has
+     * nothing to decide any more. `decided_since`: somebody decided, or took the decision back.
+     */
+    reason: 'not_seen' | 'compared_again' | 'decided_since'
+    /** The decision in force; `by` is null for an automatic one, or a reviewer whose account is gone. */
+    decision: { decision: ReviewState; by: string | null } | null
   }
 
   /** `POST …/review-requests/:id/snooze`. */

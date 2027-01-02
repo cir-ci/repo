@@ -1,3 +1,4 @@
+import type { Build } from '@circi/api'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
@@ -7,12 +8,15 @@ import { useOverlayStore } from '#lib/stores/overlay-store.ts'
 import { RECENT_SEARCHES_KEY, useRecentSearchesStore } from '#lib/stores/recent-searches-store.ts'
 import { RECENT_CAP, RECENT_KEY, useRecentStore } from '#lib/stores/recent-store.ts'
 import { useSettingsReturnStore } from '#lib/stores/settings-return-store.ts'
+import { type ShownBuildStore, useShownBuildStore } from '#lib/stores/shown-build-store.ts'
 import { clipboard } from '#lib/use-copy.ts'
 import { authClientModule } from '#test/support/auth-client.ts'
 import { fakeApi, type ReplyHandler } from '#test/support/fetch.ts'
 import { sidebarModel, sidebarProject } from '#test/support/fixtures.ts'
 import { renderPage } from '#test/support/render.tsx'
 import { openDialogs, toastNamed, toasts } from '#test/support/toast.ts'
+
+import { detail, shot } from '../builds/fake-build-api.tsx'
 
 const optionElements = () => page.getByRole('option').elements()
 
@@ -911,6 +915,16 @@ async function openBuildActions() {
 const posts = (calls: { of: (m: string) => { path: string; body: unknown }[] }) =>
   calls.of('POST').map((c) => [c.path, c.body])
 
+const PATH = '/api/projects/acme/web/builds/148'
+const shots = () => [shot('home', 'changed', { id: 'c1' }), shot('b', 'changed', { id: 'c2' })]
+/** What the page shows: the build, and the screenshot on screen (by its place in the list). */
+const showing = (diffs: Build.DiffItem[], at = 0, over: Partial<Build.Detail['build']> = {}) => {
+  const shown = detail({ number: 148, ...over }, { diffs })
+  const project = { ...shown.project, workspaceSlug: 'acme', slug: 'web' }
+  useShownBuildStore.setState({ shown: { detail: { ...shown, project }, shot: diffs[at] } })
+}
+const pick = (name: string) => page.getByRole('option', { name }).first().click()
+
 describe('row actions', () => {
   it('opens the highlighted row in a new tab with ⌘↵, and copies its link with ⌘⇧C', async () => {
     buildAndProject()
@@ -1022,21 +1036,150 @@ describe('row actions', () => {
     ])
   })
 
-  it('runs the build page actions from the menu: Reject takes the screenshot in the address', async () => {
-    const calls = buildAndProject()
-    await show(
-      '/acme/web/builds/148?shot=checkout%2Fsummary',
-      '/$workspace/$project/builds/$number',
+  describe("on a build's page", () => {
+    afterEach(() => useShownBuildStore.setState({ shown: undefined, page: undefined }))
+
+    it("leaves approving to a page with rules of its own, also from the build's row", async () => {
+      const calls = buildAndProject()
+      const rules = {
+        approve: vi.fn<ShownBuildStore.Page['approve']>(),
+        approveAll: vi.fn<ShownBuildStore.Page['approveAll']>(),
+        reject: vi.fn<ShownBuildStore.Page['reject']>(),
+      }
+      await onBuild()
+      showing(shots())
+      useShownBuildStore.setState({ page: rules })
+      const { shown } = useShownBuildStore.getState()
+      await openMenu()
+      await userEvent.type(field(), '148')
+      // The found build, not the quick way to its number that is there before it.
+      const row = page.getByRole('option', { name: /#148.*Checkout/ })
+      await row.hover()
+      await expect.element(row).toHaveAttribute('aria-selected', 'true')
+      await userEvent.keyboard('{Meta>}.{/Meta}')
+      // What the page shows later is not what the person saw.
+      showing([shot('home', 'changed', { id: 'again' })])
+      await pick('Approve all')
+      await expect.poll(() => rules.approveAll.mock.calls).toEqual([[shown]])
+      expect(posts(calls)).toEqual([])
+    })
+
+    it('Reject and Approve mean the one on screen, also without one in the address', async () => {
+      const calls = buildAndProject()
+      await onBuild()
+      showing(shots(), 1)
+      await openMenu()
+      await pick('Reject screenshot')
+      await expect.element(toast().getByText('Rejected b')).toBeVisible()
+      await openMenu()
+      await pick('Approve screenshot')
+      await expect.element(toast().getByText('Approved b')).toBeVisible()
+      const seen = [{ name: 'b', comparison: 'c2', decision: null }]
+      expect(posts(calls)).toEqual([
+        [`${PATH}/snapshots/review`, { snapshotNames: ['b'], decision: 'rejected', seen }],
+        [`${PATH}/snapshots/review`, { snapshotNames: ['b'], decision: 'approved', seen }],
+      ])
+    })
+
+    it.each(['Approve screenshot', 'Reject screenshot'])(
+      '%s is sent once, also when clicked twice',
+      async (name) => {
+        const calls = buildAndProject()
+        await onBuild()
+        showing(shots())
+        await openMenu()
+        const option = page.getByRole('option', { name }).first()
+        await expect.element(option).toBeVisible()
+        const twice = option.element()
+        twice.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        twice.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        await expect.element(toast().getByText(/^(Approved|Rejected) home$/)).toBeVisible()
+        expect(posts(calls)).toHaveLength(1)
+      },
     )
-    await openMenu()
-    await page.getByRole('option', { name: 'Reject screenshot' }).click()
-    await expect.element(toast().getByText('Rejected checkout/summary')).toBeVisible()
-    expect(posts(calls)).toEqual([
-      [
-        '/api/projects/acme/web/builds/148/snapshots/review',
-        { snapshotNames: ['checkout/summary'], decision: 'rejected' },
-      ],
-    ])
+
+    it('decides on what was there when the menu opened, and tells what was left out', async () => {
+      const leftOut = [{ name: 'home', reason: 'compared_again', decision: null }]
+      const calls = buildAndProject({
+        [`POST ${PATH}/snapshots/review`]: {
+          body: { ...decided(token('u2')), undo: null, leftOut },
+        },
+      })
+      await onBuild()
+      showing(shots())
+      await openMenu()
+      await expect.element(page.getByRole('option', { name: 'Approve screenshot' })).toBeVisible()
+      showing([shot('home', 'changed', { id: 'again' })])
+      await pick('Approve screenshot')
+      await expect
+        .element(toast().getByText('Nothing approved: home was compared again meanwhile'))
+        .toBeVisible()
+      expect(posts(calls)).toMatchObject([
+        [`${PATH}/snapshots/review`, { seen: [{ name: 'home', comparison: 'c1' }] }],
+      ])
+    })
+
+    it('still does after a reason was typed', async () => {
+      const calls = buildAndProject({
+        'GET /api/projects/acme/web/settings': {
+          body: { settings: { requireRejectReason: true } },
+        },
+      })
+      await onBuild()
+      showing(shots())
+      await openMenu()
+      await pick('Reject screenshot')
+      await expect.element(field()).toHaveAttribute('placeholder', 'Why are you rejecting this?')
+      showing([shot('home', 'changed', { id: 'again' })])
+      await userEvent.type(field(), 'Clipped')
+      await userEvent.keyboard('{Enter}')
+      await expect.element(toast().getByText('Rejected home')).toBeVisible()
+      expect(posts(calls)).toMatchObject([
+        [`${PATH}/snapshots/review`, { reason: 'Clipped', seen: [{ comparison: 'c1' }] }],
+      ])
+    })
+
+    it.each(['Approve screenshot', 'Reject screenshot', 'Approve all'])(
+      '%s sends nothing for a build that was not on screen yet, and says why',
+      async (name) => {
+        const calls = buildAndProject()
+        await show('/acme/web/builds/148?shot=home', '/$workspace/$project/builds/$number')
+        await openMenu()
+        await expect.element(page.getByRole('option', { name }).first()).toBeVisible()
+        // It arrives under the menu: still not what the person saw.
+        showing(shots())
+        await pick(name)
+        await expect
+          .element(toast().getByText(/build #148 wasn't on screen when the menu opened/))
+          .toBeVisible()
+        expect(posts(calls)).toEqual([])
+      },
+    )
+
+    it('decides nothing for a screenshot without a change', async () => {
+      const calls = buildAndProject()
+      await onBuild()
+      showing([shot('home', 'unchanged'), ...shots()])
+      await openMenu()
+      await pick('Approve screenshot')
+      await expect
+        .element(toast().getByText('Nothing approved: home has no change to decide on'))
+        .toBeVisible()
+      expect(posts(calls)).toEqual([])
+    })
+
+    it('Approve all decides a build without changes as a whole', async () => {
+      const calls = buildAndProject()
+      await onBuild()
+      const completedAt = '2027-01-01T00:00:00.000Z'
+      showing([shot('home', 'unchanged')], 0, { conclusion: 'no_changes', completedAt })
+      await openMenu()
+      await pick('Approve all')
+      await expect.element(toast().getByText('Approved build #148')).toBeVisible()
+      expect(posts(calls)).toEqual([
+        [`${PATH}/review`, { state: 'approved', seen: { completedAt, decision: null } }],
+      ])
+    })
   })
 
   describe('Request review', () => {

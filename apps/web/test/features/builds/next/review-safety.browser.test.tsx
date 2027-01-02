@@ -5,6 +5,7 @@ import { page, userEvent } from 'vitest/browser'
 
 import { createAppRouter } from '#app/router.tsx'
 import { LOOK_MS } from '#features/builds/next/review/use-looked.ts'
+import { keys as queryKeys } from '#lib/query-keys.ts'
 import { renderPage } from '#test/support/render.tsx'
 
 import { nextRoutes } from '../../../../visual/next-data.ts'
@@ -462,8 +463,10 @@ describe('the focus and the picture', () => {
   })
 })
 
+/** A change near the foot of a long screenshot. */
+const LOW: [number, number, number, number] = [0.1, 0.985, 0.2, 0.01]
+
 describe('a change that is out of view', () => {
-  const LOW: [number, number, number, number] = [0.1, 0.985, 0.2, 0.01]
   const HIGH: [number, number, number, number] = [0.1, 0.01, 0.2, 0.01]
   it('opens where the first change is, also the next one while zoomed in', async () => {
     await open([long('a', [LOW]), long('b', [[0.1, 0.5, 0.2, 0.01]])])
@@ -680,5 +683,259 @@ describe('a build without changes', () => {
     await openSame(over, diffs)
     await wait(200)
     expect(approveBuild().elements()).toHaveLength(0)
+  })
+})
+
+const replace = (api: FakeApi, name: string, over: Partial<Build.DiffItem>) => {
+  api.build = {
+    ...api.build,
+    diffs: api.build.diffs.map((d) => (d.name === name ? Object.assign({}, d, over) : d)),
+  }
+}
+
+/** Grace approves `name`, and the page hears of it. */
+const graceApproves = async (
+  { api, queryClient }: Awaited<ReturnType<typeof open>>,
+  name: string,
+) => {
+  replace(api, name, { review: { ...colleague('Grace Hopper'), decision: 'approved' } })
+  await queryClient.invalidateQueries({ queryKey: queryKeys.build('acme', 'web-app', 7) })
+}
+
+describe('what changed in the moment of deciding', () => {
+  it('leaves the decision somebody just made, and says whose it is', async () => {
+    const { api } = await open([changed('a'), changed('b')])
+    await look()
+    api.meanwhile = () => replace(api, 'a', { review: colleague('Grace Hopper') })
+    await key('a')
+    await says('Nothing approved: a was rejected by Grace Hopper meanwhile')
+    expect(api.seen).toEqual([[{ name: 'a', comparison: 'id-a', decision: null }]])
+    expect(api.build.diffs[0]?.review?.decision).toBe('rejected')
+    expect(bar().elements()).toHaveLength(0)
+  })
+
+  it('approves the rest of them all, and leaves one compared again undecided', async () => {
+    const { api } = await open([changed('a'), changed('b'), changed('c')])
+    await key('{Shift>}A{/Shift}')
+    api.meanwhile = () => replace(api, 'b', { id: 'again' })
+    await dialog().getByRole('button', { name: 'Approve all' }).click()
+    await says('Approved 2 screenshots, but not b: it was compared again meanwhile')
+    expect(api.build.diffs.map((d) => d.review?.decision)).toEqual([
+      'approved',
+      undefined,
+      'approved',
+    ])
+    // The page has it as waiting again, not as approved.
+    api.meanwhile = null
+    await key('{Shift>}A{/Shift}')
+    await dialog().getByRole('button', { name: 'Approve all' }).click()
+    await expect.poll(() => sent(api).at(-1)?.snapshotNames).toEqual(['b'])
+  })
+
+  it('trying again leaves it too, when it changes after the page asked', async () => {
+    const { api } = await fail([changed('a'), changed('b')])
+    api.meanwhile = () => replace(api, 'a', { review: colleague('Grace Hopper') })
+    await bar().getByRole('button', { name: 'Try again' }).click()
+    await says('Nothing approved: a was rejected by Grace Hopper meanwhile')
+    expect(api.build.diffs[0]?.review?.reviewer?.name).toBe('Grace Hopper')
+  })
+
+  it('a second thought before the first was saved is no change by somebody else', async () => {
+    const { api } = await open([changed('a'), changed('b')])
+    const first = api.holdPost('/snapshots/review', 'once')
+    await look()
+    await key('a')
+    await expect.poll(shown).toBe('b')
+    await key('k')
+    await expect.poll(shown).toBe('a')
+    await look()
+    await key('r')
+    await key('No{Meta>}{Enter}{/Meta}')
+    first.release()
+    await expect.poll(() => sent(api).map((d) => d.decision)).toEqual(['approved', 'rejected'])
+    expect(api.seen[1]).toEqual([{ name: 'a', comparison: 'id-a' }])
+    await says('Rejected a')
+    expect(api.build.diffs[0]?.review?.decision).toBe('rejected')
+  })
+
+  it('a build without changes, compared again, is not approved', async () => {
+    const { api } = await open([changed('a')], {
+      settle: false,
+      setup: (state) => {
+        state.build = detail({ conclusion: 'no_changes', title: 'Same' }, { diffs: same() })
+      },
+    })
+    api.meanwhile = () => {
+      api.build = { ...api.build, build: { ...api.build.build, completedAt: null } }
+    }
+    await approveBuild().click()
+    await dialog().getByRole('button', { name: 'Approve', exact: true }).click()
+    await says('Nothing approved: build #7 was compared again meanwhile')
+    expect(api.build.build.reviewStatus).toBe('pending')
+  })
+
+  it('the reject form is about the screenshot as it was opened, and keeps the reason', async () => {
+    const opened = await open([changed('a'), changed('b')])
+    const { api } = opened
+    await look()
+    await key('r')
+    await key('Too wide')
+    await graceApproves(opened, 'a')
+    await key('{Meta>}{Enter}{/Meta}')
+    await says('Nothing rejected: a was approved by Grace Hopper meanwhile')
+    expect(api.build.diffs[0]?.review?.decision).toBe('approved')
+    await key('k')
+    await expect.poll(shown).toBe('a')
+    await look()
+    await key('r')
+    await expect.element(page.getByRole('textbox', { name: /Reason/ })).toHaveValue('Too wide')
+  })
+
+  it('Approve all is about the comparisons it asked about', async () => {
+    const opened = await open([changed('a'), changed('b')])
+    const { api, queryClient } = opened
+    await key('{Shift>}A{/Shift}')
+    await expect.element(dialog()).toBeVisible()
+    replace(api, 'b', { id: 'again' })
+    await queryClient.invalidateQueries({ queryKey: queryKeys.build('acme', 'web-app', 7) })
+    await dialog().getByRole('button', { name: 'Approve all' }).click()
+    await says('Approved a, but not b: it was compared again meanwhile')
+  })
+
+  it('Approve anyway is about the comparison it asked about', async () => {
+    const { api, queryClient } = await open([changed('a', { head: 'broken' }), changed('b')])
+    await says("Couldn't load this build's image.")
+    await key('a')
+    await expect.element(dialog()).toBeVisible()
+    replace(api, 'a', { id: 'again' })
+    await queryClient.invalidateQueries({ queryKey: queryKeys.build('acme', 'web-app', 7) })
+    await dialog().getByRole('button', { name: 'Approve anyway' }).click()
+    await says('Nothing approved: a was compared again meanwhile')
+  })
+
+  it('a build without changes is approved as it was when it asked', async () => {
+    const { api } = await open([changed('a')], {
+      settle: false,
+      setup: (state) => {
+        state.build = detail({ conclusion: 'no_changes', title: 'Same' }, { diffs: same() })
+      },
+    })
+    await approveBuild().click()
+    await expect.element(dialog()).toBeVisible()
+    api.build = {
+      ...api.build,
+      build: { ...api.build.build, completedAt: '2027-01-01T00:00:00.000Z' },
+    }
+    await dialog().getByRole('button', { name: 'Approve', exact: true }).click()
+    await says('Nothing approved: build #7 was compared again meanwhile')
+  })
+})
+
+/** Chooses a command in ⌘K, and waits for the menu to be gone. */
+const pick = async (name: string) => {
+  await key('{Meta>}k{/Meta}')
+  await page.getByRole('option', { name }).first().click()
+  await expect.poll(() => page.getByRole('combobox').elements()).toHaveLength(0)
+}
+
+/** Chooses a command once `meanwhile` happened under the open menu. */
+const pickAfter = async (name: string, meanwhile: () => Promise<void>) => {
+  await key('{Meta>}k{/Meta}')
+  await expect.element(page.getByRole('option', { name }).first()).toBeVisible()
+  await meanwhile()
+  await page.getByRole('option', { name }).first().click()
+}
+
+describe('the command menu decides by the rules of the keys', () => {
+  it('Reject opens the form for the screenshot on screen', async () => {
+    const { api, router } = await open([changed('a'), changed('b')])
+    expect(router.state.location.search).not.toHaveProperty('shot')
+    await pick('Reject screenshot')
+    await expect.element(page.getByRole('textbox', { name: /Reason/ })).toHaveFocus()
+    await key('No{Meta>}{Enter}{/Meta}')
+    await expect
+      .poll(() => sent(api))
+      .toEqual([{ snapshotNames: ['a'], decision: 'rejected', reason: 'No' }])
+    expect(api.seen).toEqual([[{ name: 'a', comparison: 'id-a', decision: null }]])
+  })
+
+  it('Approve takes one that was looked at', async () => {
+    const { api } = await open([changed('a'), changed('b')])
+    await look()
+    await pick('Approve screenshot')
+    await expect.poll(() => sent(api)).toEqual([{ snapshotNames: ['a'], decision: 'approved' }])
+  })
+
+  it('Approve waits for an image that is still loading', async () => {
+    const { api } = await open([changed('a', { head: 'never' }), changed('b')])
+    await pick('Approve screenshot')
+    await wait(400)
+    expect(api.reviews).toEqual([])
+    expect(shown()).toBe('a')
+  })
+
+  it('Approve asks about an image that is lost', async () => {
+    const { api } = await open([changed('a', { head: 'broken' }), changed('b')])
+    await says("Couldn't load this build's image.")
+    await pick('Approve screenshot')
+    await expect.element(dialog().getByText('Approve a without seeing it?')).toBeVisible()
+    expect(api.reviews).toEqual([])
+  })
+
+  it('Approve goes to a change that was out of view first', async () => {
+    const { api } = await open([long('a', [LOW]), changed('b')], { url: `${ROOT}?shot=b` })
+    await look()
+    await key('k')
+    await expect.poll(shown).toBe('a')
+    // Scrolled away before it was on screen for a moment.
+    view().scrollTop = 0
+    await look()
+    expect(showsAt(0.99)).toBe(false)
+    await pick('Approve screenshot')
+    await says(/The change was out of view/)
+    await expect.poll(() => showsAt(0.99)).toBe(true)
+    expect(api.reviews).toEqual([])
+  })
+
+  it('Approve all asks about the ones nobody looked at', async () => {
+    const { api } = await open([changed('a'), changed('b')])
+    await look()
+    await pick('Approve all')
+    await expect.element(dialog().getByText(/You haven't looked at 1 of them yet/)).toBeVisible()
+    expect(api.reviews).toEqual([])
+    await dialog().getByRole('button', { name: 'Approve all' }).click()
+    await expect.poll(() => sent(api).map((d) => d.snapshotNames)).toEqual([['a', 'b']])
+  })
+
+  it('says so when a colleague approved it while the menu was open', async () => {
+    const opened = await open([changed('a'), changed('b')])
+    await look()
+    await pickAfter('Approve screenshot', () => graceApproves(opened, 'a'))
+    await says('Nothing approved: a is already approved')
+    expect(opened.api.reviews).toEqual([])
+  })
+
+  it('says so when Approve all has nothing left to approve', async () => {
+    const review = colleague('Grace Hopper')
+    const { api } = await open([changed('a', {}, { review }), changed('b', {}, { review })])
+    await look()
+    await pick('Approve all')
+    await says('Nothing approved: build #7 has no changes left to decide on')
+    expect(api.reviews).toEqual([])
+  })
+
+  it.each([
+    ['Approve screenshot', 'approve'],
+    ['Reject screenshot', 'reject'],
+  ])('%s does nothing from the Activity tab, and says why', async (name, verb) => {
+    const { api } = await open([changed('a'), changed('b')])
+    await look()
+    await page.getByRole('link', { name: /^Activity/ }).click()
+    await pick(name)
+    await says(`Open Screenshots first, then ${verb} a`)
+    await page.getByRole('link', { name: /^Screenshots/ }).click()
+    await expect.poll(stage).not.toBeNull()
+    expect(page.getByRole('textbox', { name: /Reason/ }).elements()).toHaveLength(0)
+    expect(api.reviews).toEqual([])
   })
 })

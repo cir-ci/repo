@@ -2,7 +2,9 @@ import type { Sidebar } from '@circi/api'
 import type { ColorMode } from '@circi/ui'
 
 import { switchWorkspacePath, type WorkspaceRef } from '#app/shell-model.ts'
+import { needsDecision } from '#features/builds/review-model.ts'
 import { SHORTCUTS } from '#lib/shortcuts.ts'
+import type { ShownBuildStore } from '#lib/stores/shown-build-store.ts'
 
 import type {
   Entry,
@@ -425,29 +427,44 @@ export function rowActionEntries(entry: Entry): Entry[] {
 export const hasRowActions = (entry: Entry | undefined): boolean =>
   entry !== undefined && (entry.path !== undefined || entry.subject !== undefined)
 
+/** Whether that is the build on screen. */
+export const isShown = (subject: ReviewSubject, { detail }: ShownBuildStore.Shown): boolean =>
+  detail.build.number === subject.number &&
+  detail.project.workspaceSlug === subject.workspace &&
+  detail.project.slug === subject.project
+
 /**
- * What a build page's registry action does when run from the menu: the decision (on the screenshot
- * in the address, else the ones with no decision yet), or `page` for the people list of Request
- * review. Undefined for keys that are not one of those, which the page handles itself.
+ * What a build page's registry action does when run from the menu: the decision on the screenshot on
+ * screen, or on all without one, both as the page had them when the menu opened (`shown`); `page`
+ * for the people list of Request review; or `refused`, with why it can't be done. Undefined for keys
+ * that are not one of those, which the page handles itself.
  */
 export function buildPageAction(
   key: string,
-  build: { workspace: string; project: string; number: number; shot?: string | undefined },
-): RowAction | { page: 'reviewers'; subject: ReviewSubject } | undefined {
+  build: { workspace: string; project: string; number: number },
+  shown: ShownBuildStore.Shown | undefined,
+): RowAction | { page: 'reviewers'; subject: ReviewSubject } | { refused: string } | undefined {
   const type = SHORTCUTS.find((s) => s.key === key)?.action.type
+  const label = `build #${build.number}`
   const subject: ReviewSubject = {
     type: 'build',
     workspace: build.workspace,
     project: build.project,
     number: build.number,
-    label: `build #${build.number}`,
+    label,
   }
-  const names = build.shot ? [build.shot] : 'undecided'
-  if (type === 'approve') return { type: 'review', subject, decision: 'approved', names }
-  if (type === 'approveAll') {
-    return { type: 'review', subject, decision: 'approved', names: 'undecided' }
-  }
-  if (type === 'reject') return { type: 'review', subject, decision: 'rejected', names }
   if (type === 'requestReview') return { page: 'reviewers', subject }
-  return undefined
+  if (type !== 'approve' && type !== 'approveAll' && type !== 'reject') return undefined
+  const decision = type === 'reject' ? 'rejected' : 'approved'
+  if (!shown || !isShown(subject, shown)) {
+    return { refused: `Nothing ${decision}: ${label} wasn't on screen when the menu opened` }
+  }
+  const { detail, shot } = shown
+  const common = { type: 'review', subject, decision, shown: detail } as const
+  if (type === 'approveAll') return { ...common, names: 'undecided' }
+  if (!shot) return { refused: `Nothing ${decision}: no screenshot is on screen` }
+  if (!needsDecision(shot)) {
+    return { refused: `Nothing ${decision}: ${shot.name} has no change to decide on` }
+  }
+  return { ...common, names: [shot.name] }
 }

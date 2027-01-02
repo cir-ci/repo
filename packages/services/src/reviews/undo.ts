@@ -56,7 +56,10 @@ export async function undoBuildReview(tx: Database, data: BuildReviewUndo): Prom
     names: addedFlaky,
   })
   await announceHeirs(tx, [...withdrawn, ...restored])
-  await reopenReviewRequests(tx, data.closedRequestIds)
+  // Someone may have decided another screenshot since, which settles the build without this one.
+  if (build.reviewStatus === 'pending' || build.reviewStatus === data.previousStatus) {
+    await reopenReviewRequests(tx, data.closedRequestIds)
+  }
   await deleteNotificationsById(tx, data.noticeIds)
   // The check run, and any webhook, follow the undo as they followed the decision.
   if (changed) {

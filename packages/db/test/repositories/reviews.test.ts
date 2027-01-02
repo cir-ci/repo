@@ -58,6 +58,7 @@ describe('recordReview', () => {
     expect(build.reviewStatus).toBe('approved')
     expect(await listBuildReviews(t.db, buildId)).toEqual([
       {
+        id: expect.any(String),
         state: 'approved',
         source: 'ui',
         reason: null,

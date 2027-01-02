@@ -1,4 +1,4 @@
-import type { Search } from '@circi/api'
+import type { Build, Search } from '@circi/api'
 import type { ColorMode, Status, ProjectColor } from '@circi/ui'
 
 /**
@@ -137,6 +137,8 @@ export type RowAction =
       names?: string[] | 'undecided'
       /** Why it is rejected; a project that requires one asks for it first. */
       reason?: string
+      /** The build's page as the menu opened over it: only what is still so is decided. */
+      shown?: Build.Detail
     }
   | { type: 'requestReview'; subject: ReviewSubject; reviewers: Reviewer[] }
   | { type: 'snoozeRequest'; subject: RequestSubject; choice: SnoozeUntil }

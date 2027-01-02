@@ -17,3 +17,4 @@ export {
 } from './rotation.ts'
 export { SNOOZE_WAKE_HOUR, snoozeUntil, type SnoozeChoice } from './snooze.ts'
 export { parseMentions } from './mentions.ts'
+export { LEFT_OUT_REASONS, type LeftOutReason, whyLeftOut } from './left-out.ts'

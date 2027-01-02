@@ -1,11 +1,13 @@
 import type { Build } from '@circi/api'
 import { Button, CancelIcon, Kbd, TaskDoneIcon, Tooltip } from '@circi/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import {
   buildQuery,
+  decidedMessage,
   isActive,
+  seenShots,
   type SnapshotDecision,
   useReviewSnapshots,
 } from '#features/builds/api/index.ts'
@@ -15,6 +17,7 @@ import {
   type FailedDecisionsStore,
   useFailedDecisionsStore,
 } from '#lib/stores/failed-decisions-store.ts'
+import { useShownBuildStore } from '#lib/stores/shown-build-store.ts'
 import { toast } from '#lib/toast.ts'
 import { useActionTarget } from '#lib/use-action-target.ts'
 
@@ -53,8 +56,11 @@ export interface ReviewControls {
   askRejectFor: (d: Build.DiffItem) => void
   /** The names Approve all decides. */
   undecided: readonly string[]
-  /** Approves the ones of `names` that still have no decision (what a confirmation listed). */
-  approveNames: (names: readonly string[]) => void
+  /**
+   * Approves the ones of `names` that still have no decision (what a confirmation listed), as they
+   * were in `shots` when it asked.
+   */
+  approveNames: (names: readonly string[], shots?: readonly Build.DiffItem[]) => void
   /** Like `confirmReject`, without waiting for the answer: a refusal is in `failed`, with its reason. */
   rejectNow: (reason: string) => void
   /** Decisions that weren't saved, to try again or let go. */
@@ -70,6 +76,8 @@ export interface ReviewControls {
   changedSince: readonly ChangedSince[]
   /** Forgets what failed: about these screenshots, or all of it. */
   dismissFailed: (names?: readonly string[]) => void
+  /** What was typed for that snapshot before, when the rejection was left out. */
+  keptReason: string
   /** The snapshot the reject dialog is asking about; undefined while it is closed. */
   rejectName: string | undefined
   /** The `key` of the buttons about the selected screenshot. */
@@ -92,6 +100,8 @@ export function useReviewControls(
   onDecided?: (decided: Build.DiffItem) => void,
   /** Called once the person took back a decision on one snapshot. */
   onUndone?: (name: string) => void,
+  /** Called with the reason of a rejection that `rejectNow` sent and the server left out. */
+  onReasonKept?: (name: string, reason: string) => void,
 ): ReviewControls {
   const { build, project } = data
   const { data: session } = authClient.useSession()
@@ -111,6 +121,19 @@ export function useReviewControls(
   // The dialog is about the screenshot it was opened for, whatever is selected since. By name, and
   // held while the build is compared again: a re-run gives each comparison a new ID.
   const rejecting = useActionTarget(data.diffs, (d) => d.name, isActive(build.status))
+  // And as it was then: what arrives under the dialog isn't what the person decides on.
+  const [asked, setAsked] = useState<Build.DiffItem>()
+  const openReject = (d: Build.DiffItem) => {
+    setAsked(d)
+    rejecting.openFor(d)
+  }
+  const [keptReasons, setKeptReasons] = useState<Readonly<Record<string, string>>>({})
+  // The command menu decides on what is on screen.
+  useEffect(() => {
+    const shown = { detail: data, shot: selected }
+    useShownBuildStore.setState({ shown })
+    return () => useShownBuildStore.setState((s) => (s.shown === shown ? { shown: undefined } : s))
+  }, [data, selected])
   const reviewable = isReviewable(build)
   const decisionOf = (d: Build.DiffItem | undefined) =>
     d && needsDecision(d) ? shotDecision(d, build.reviewStatus) : undefined
@@ -128,12 +151,20 @@ export function useReviewControls(
   const canApproveAll = undecided.length > 0
 
   /** Sends a decision; refused, it is kept for `retry`. A newer one on the same snapshots replaces it. */
-  const send = async (decision: SnapshotDecision) => {
+  const send = async (
+    decision: Omit<SnapshotDecision, 'seen'>,
+    /** The screenshots as the person knows them. */
+    shots: readonly Build.DiffItem[] = data.diffs,
+  ) => {
     const names = decision.snapshotNames
     const [name] = names
     const one = names.length === 1 && name !== undefined
-    const sent = one && onUndone ? { ...decision, undone: () => onUndone(name) } : decision
-    const now = Object.fromEntries(names.map((n) => [n, stateNow(data.diffs, n)]))
+    const sent = {
+      ...decision,
+      seen: seenShots(shots, names),
+      ...(one && onUndone ? { undone: () => onUndone(name) } : {}),
+    }
+    const now = Object.fromEntries(names.map((n) => [n, stateNow(shots, n)]))
     const begun = useFailedDecisionsStore.getState().begin(home, now)
     const saved = await review.run(sent)
     useFailedDecisionsStore
@@ -158,12 +189,14 @@ export function useReviewControls(
         .failed.filter((entry) => entry.build === home)) {
         const names = f.names.filter((n) => stateNow(now.diffs, n) === f.before[n])
         if (names.length === 0) continue
-        void send({
+        const again = {
           snapshotNames: names,
           decision: f.decision,
           message: decidedMessage(f.decision, names),
           ...(f.reason ? { reason: f.reason } : {}),
-        })
+        }
+        // As the answer has them, which is as they were when it was decided.
+        void send(again, now.diffs)
       }
     } catch (error) {
       toast.failed('try again', error)
@@ -171,24 +204,30 @@ export function useReviewControls(
       setRetrying(false)
     }
   }
-  const approveMany = (names: string[]) => {
+  const approveMany = (names: string[], shots?: readonly Build.DiffItem[]) => {
     if (names.length === 0) return
     // Screenshots the server couldn't read are never approved; the toast says they were skipped.
     const skipped = unreadableCount(data.diffs)
-    void send({
-      snapshotNames: names,
-      decision: 'approved',
-      message: `Approved ${names.length} ${names.length === 1 ? 'screenshot' : 'screenshots'}${skipped > 0 ? `; ${skipped} couldn't be read` : ''}`,
-    })
+    void send(
+      {
+        snapshotNames: names,
+        decision: 'approved',
+        message: `Approved ${names.length} ${names.length === 1 ? 'screenshot' : 'screenshots'}${skipped > 0 ? `; ${skipped} couldn't be read` : ''}`,
+      },
+      shots,
+    )
   }
   const approveOne = (d: Build.DiffItem) => {
     // Moving on doesn't wait for the answer: a late one would pull back a reviewer who has.
     if (d.id === selected?.id) onDecided?.(d)
-    void send({
-      snapshotNames: [d.name],
-      decision: 'approved',
-      message: `Approved ${d.name}`,
-    })
+    void send(
+      {
+        snapshotNames: [d.name],
+        decision: 'approved',
+        message: `Approved ${d.name}`,
+      },
+      [d],
+    )
   }
   return {
     canApprove,
@@ -199,11 +238,12 @@ export function useReviewControls(
     canRejectFor,
     handovers,
     rejectName: rejecting.target?.name,
+    keptReason: keptReasons[rejecting.target?.name ?? ''] ?? '',
     approveFor: (d) => {
       if (canApproveFor(d)) approveOne(d)
     },
     askRejectFor: (d) => {
-      if (canRejectFor(d)) rejecting.openFor(d)
+      if (canRejectFor(d)) openReject(d)
     },
     rejectPending,
     error: review.error,
@@ -214,18 +254,26 @@ export function useReviewControls(
     },
     approveAll: () => approveMany(undecided),
     undecided,
-    approveNames: (names) => approveMany(undecided.filter((name) => names.includes(name))),
+    approveNames: (names, shots) =>
+      approveMany(
+        undecided.filter((name) => names.includes(name)),
+        shots,
+      ),
     rejectNow: (reason) => {
       const target = rejecting.target
-      if (!target || !canRejectFor(target)) return
+      if (!target || !asked || !reviewable) return
       rejecting.close()
       if (target.id === selected?.id) onDecided?.(target)
-      void send({
-        snapshotNames: [target.name],
-        decision: 'rejected',
-        message: `Rejected ${target.name}`,
-        ...(reason ? { reason } : {}),
-      })
+      void send(
+        {
+          snapshotNames: [target.name],
+          decision: 'rejected',
+          message: `Rejected ${target.name}`,
+          ...(reason ? { reason } : {}),
+          onLeftOut: () => onReasonKept?.(target.name, reason),
+        },
+        [asked],
+      )
     },
     failed,
     retry: () => void retry(),
@@ -240,17 +288,20 @@ export function useReviewControls(
     dismissFailed: (names) =>
       useFailedDecisionsStore.getState().dismiss(home, names ?? failed.flatMap((f) => f.names)),
     askReject: () => {
-      if (canReject && selected) rejecting.openFor(selected)
+      if (canReject && selected) openReject(selected)
     },
     cancelReject: rejecting.close,
     confirmReject: (reason) => {
       const name = rejecting.target?.name
-      if (!name || rejectPending) return
+      if (!name || !asked || rejectPending) return
+      setKeptReasons((was) => ({ ...was, [name]: '' }))
       // The dialog waits for its own answer only: an earlier approval's never closes it.
       setRejectPending(true)
       void review
         .run({
           snapshotNames: [name],
+          seen: seenShots([asked], [name]),
+          onLeftOut: () => setKeptReasons((was) => ({ ...was, [name]: reason })),
           decision: 'rejected',
           message: `Rejected ${name}`,
           ...(reason ? { reason } : {}),
@@ -292,15 +343,6 @@ const whatChanged = (d: Build.DiffItem | undefined, before: string | undefined):
   return `was ${d.review.decision}${by ? ` by ${by}` : ''}`
 }
 
-/** "Approved home", "Rejected 3 screenshots". */
-export const decidedMessage = (
-  decision: 'approved' | 'rejected',
-  names: readonly string[],
-): string => {
-  const verb = decision === 'approved' ? 'Approved' : 'Rejected'
-  return `${verb} ${names.length === 1 ? names[0] : `${names.length} screenshots`}`
-}
-
 /**
  * The confirmation for Reject, for every button, key and menu that asks. Rendered once by the page,
  * whatever the build's state: the reason being typed stays while the build is compared again.
@@ -311,6 +353,7 @@ export function ReviewRejectDialog({ review }: { review: ReviewControls }) {
       open={review.rejecting}
       subject={review.rejectName ?? 'this screenshot'}
       pending={review.rejectPending}
+      initialReason={review.keptReason}
       reasonRequired={review.reasonRequired}
       onCancel={review.cancelReject}
       onReject={review.confirmReject}

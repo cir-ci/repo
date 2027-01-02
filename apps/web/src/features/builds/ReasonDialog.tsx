@@ -19,11 +19,21 @@ export function ReasonDialog({
   required = true,
   hint,
   pending,
+  initialReason = '',
   onCancel,
   onSubmit,
 }: ReasonDialog.Props) {
   const [reason, setReason] = useState('')
   const [touched, setTouched] = useState(false)
+  const [wasOpen, setWasOpen] = useState(false)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    // Each opening is about its own subject, also one before the last has finished closing.
+    if (open) {
+      setReason(initialReason)
+      setTouched(false)
+    }
+  }
   const field = useRef<HTMLTextAreaElement>(null)
   const trimmed = reason.trim()
   const invalid = required && touched && trimmed === ''
@@ -93,6 +103,8 @@ export namespace ReasonDialog {
     /** Shown under the field while it is valid (the shortcut, for example). */
     hint?: ReactNode
     pending: boolean
+    /** What the field has when it opens. */
+    initialReason?: string
     onCancel: () => void
     /** Called with the trimmed reason (empty only when it is optional). */
     onSubmit: (reason: string) => void

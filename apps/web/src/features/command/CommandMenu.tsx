@@ -17,6 +17,7 @@ import { useOverlayStore } from '#lib/stores/overlay-store.ts'
 import { useRecentSearchesStore } from '#lib/stores/recent-searches-store.ts'
 import { type RecentEntry, useRecentStore } from '#lib/stores/recent-store.ts'
 import { useSettingsReturnStore } from '#lib/stores/settings-return-store.ts'
+import { type ShownBuildStore, useShownBuildStore } from '#lib/stores/shown-build-store.ts'
 import { useToastStore } from '#lib/stores/toast-store.ts'
 import { useWorkspaceStore } from '#lib/stores/workspace-store.ts'
 import { toast } from '#lib/toast.ts'
@@ -45,6 +46,7 @@ import {
 import {
   buildPageAction,
   hasRowActions,
+  isShown,
   PAGE_META,
   type PageState,
   pageEntries,
@@ -111,7 +113,15 @@ export function CommandMenu({
   const [contextCleared, setContextCleared] = useState(false)
   const [stack, setStack] = useState<PageState[]>([])
   const [active, setActive] = useState<number | null>(null)
+  // The build's page as the person saw it before the menu lay over it.
+  const shown = useRef<ShownBuildStore.Shown>(undefined)
   const afterClose = useRef<(() => void) | undefined>(undefined)
+  // Something was chosen and the menu is closing: a second click in that moment chooses nothing.
+  const chosen = useRef(false)
+  const close = () => {
+    chosen.current = true
+    onOpenChange(false)
+  }
   const listId = useId()
   const fieldRef = useRef<HTMLInputElement>(null)
   // The last element focused outside the menu: the shortcut has no trigger for the dialog to return to.
@@ -130,7 +140,6 @@ export function CommandMenu({
   const now = Date.now()
   const [tip, setTip] = useState(0)
 
-  const search = useRouterState({ select: (s) => s.location.search })
   const reviewersFor = page?.page === 'reviewers' ? page.subject : undefined
   const { data: members } = useQuery({
     ...projectMembersQuery(reviewersFor?.workspace ?? '', reviewersFor?.project ?? ''),
@@ -233,6 +242,8 @@ export function CommandMenu({
 
   useEffect(() => {
     if (!open) return
+    chosen.current = false
+    shown.current = useShownBuildStore.getState().shown
     // Each time the menu opens it starts clean (a close that has not finished leaves nothing behind) with a new tip.
     setText('')
     setChips([])
@@ -271,7 +282,7 @@ export function CommandMenu({
 
   function openTab(path: string) {
     openInNewTab(path)
-    onOpenChange(false)
+    close()
   }
 
   function perform(action: RowAction) {
@@ -292,16 +303,40 @@ export function CommandMenu({
     void performAction(action, ctx).then((result) => {
       if (result.message) useToastStore.getState().show(result)
     })
-    onOpenChange(false)
+    close()
+  }
+
+  /**
+   * A page with rules of its own for deciding (the next design's review) decides about its build
+   * itself, also when the build was found as a row: as it was shown when the menu opened, and once
+   * the menu no longer lies over the screenshot.
+   */
+  function leftToPage(action: RowAction): boolean {
+    const as = shown.current
+    const { page: rules } = useShownBuildStore.getState()
+    if (action.type !== 'review' || !as || !rules || !isShown(action.subject, as)) return false
+    const all = action.names === undefined || action.names === 'undecided'
+    // Rejecting all has no key on the page.
+    if (all && action.decision === 'rejected') return false
+    afterClose.current = () => {
+      if (all) rules.approveAll(as)
+      else if (action.decision === 'rejected') rules.reject(as)
+      else rules.approve(as)
+    }
+    close()
+    return true
   }
 
   /** Rejecting asks for a reason first when the project requires one; everything else goes at once. */
   function runAction(action: RowAction) {
+    if (leftToPage(action)) return
     if (!needsReason(action)) {
       perform(action)
       return
     }
+    chosen.current = true
     void rejectNeedsReason(queryClient, action.subject).then((required) => {
+      chosen.current = false
       if (!required) {
         perform(action)
         return
@@ -330,15 +365,17 @@ export function CommandMenu({
   /** The build page's own actions run here, so they undo like the rest (and Reject asks for a reason). */
   function buildPageRun(key: string): boolean {
     if (!params.workspace || !params.project || !params.number) return false
-    const shot = typeof search.shot === 'string' ? search.shot : undefined
-    const found = buildPageAction(key, {
+    const build = {
       workspace: params.workspace,
       project: params.project,
       number: Number(params.number),
-      shot,
-    })
+    }
+    const found = buildPageAction(key, build, shown.current)
     if (!found) return false
-    if ('page' in found) {
+    if ('refused' in found) {
+      toast(found.refused)
+      close()
+    } else if ('page' in found) {
       setStack((s) => [...s, { page: found.page, subject: found.subject }])
       setText('')
       setActive(null)
@@ -347,17 +384,18 @@ export function CommandMenu({
   }
 
   function choose(entry: Entry) {
+    if (chosen.current) return
     const { target } = entry
     const remembered = workspace ? rememberedSearch(entry, chips, text) : undefined
     if (workspace && remembered) useRecentSearchesStore.getState().record(workspace, remembered)
     switch (target.type) {
       case 'path':
         router.history.push(target.path)
-        onOpenChange(false)
+        close()
         return
       case 'project':
         router.history.push(entry.path ?? '/')
-        onOpenChange(false)
+        close()
         return
       case 'workspace': {
         chooseWorkspace(target.slug)
@@ -370,12 +408,12 @@ export function CommandMenu({
               .map((o) => o.project.slug)[0],
         )
         if (go) router.history.push(go)
-        onOpenChange(false)
+        close()
         return
       }
       case 'theme':
         setMode(target.mode)
-        onOpenChange(false)
+        close()
         return
       case 'key': {
         if (buildPageRun(target.key)) return
@@ -388,14 +426,14 @@ export function CommandMenu({
             document.body.dispatchEvent(new KeyboardEvent('keydown', init))
           }
         }
-        onOpenChange(false)
+        close()
         return
       }
       case 'signOut':
         afterClose.current = () => {
           void signOut().catch((error: unknown) => toast.failed('sign out', error))
         }
-        onOpenChange(false)
+        close()
         return
       case 'page':
         setStack((s) => [
@@ -432,7 +470,7 @@ export function CommandMenu({
           if (what === 'project') overlays.setNewProjectOpen(true)
           else overlays.setNewWorkspaceOpen(true)
         }
-        onOpenChange(false)
+        close()
         return
       }
       case 'search':
@@ -619,7 +657,7 @@ export function CommandMenu({
             onKeyDown={onKeyDown}
           />
           {/* The full-screen sheet on a phone has no Escape key: a visible way out (hidden elsewhere). */}
-          <button type="button" className={styles.cancel} onClick={() => onOpenChange(false)}>
+          <button type="button" className={styles.cancel} onClick={close}>
             Cancel
           </button>
         </div>

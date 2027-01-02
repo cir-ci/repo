@@ -49,7 +49,8 @@ import type { BuildReviewUndo, RequestReviewUndo, RequestSnoozeUndo } from './un
  * author's inbox and chat events follow only when that derived status actually moves, exactly
  * once, in the same transaction (the outbox). The pull request comment shows each snapshot's
  * decision, so a decision that doesn't move the status still refreshes it. Deciding what was
- * already decided is a no-op.
+ * already decided is a no-op. With `seen`, only what is still as the person saw it is decided, and all
+ * of the above follows from that; the rest is in `leftOut` of `reviewSnapshotsUndoable`.
  * Whoever was asked to review the build no longer needs to once it is decided: its open review
  * requests close as done.
  */
@@ -67,7 +68,7 @@ export async function reviewSnapshots(db: Database, input: reviewSnapshots.Input
 export async function reviewSnapshotsUndoable(
   db: Database,
   input: reviewSnapshots.Input & { projectId: string },
-): Promise<{ build: Build; undo: UndoToken | null; keptOnDefaultBranch: number[] }> {
+): Promise<reviewSnapshots.Undoable> {
   const { projectId, ...rest } = input
   return db.transaction((tx) => decideSnapshots(tx, rest, { projectId }))
 }
@@ -76,7 +77,7 @@ async function decideSnapshots(
   tx: Database,
   input: reviewSnapshots.Input,
   undo: { projectId: string } | undefined,
-): Promise<{ build: Build; undo: UndoToken | null; keptOnDefaultBranch: number[] }> {
+): Promise<reviewSnapshots.Undoable> {
   const { reason, userId, ...decision } = input
   await assertRejectReason(tx, input)
   const addedFlaky: string[] = []
@@ -85,12 +86,17 @@ async function decideSnapshots(
     { ...decision, userId, ...(reason ? { reason } : {}) },
     addedFlaky,
   )
-  const { build, changed, decided, reasons, reviewerName } = recorded
+  const { build, changed, decided, reasons, reviewerName, leftOut } = recorded
   await notifyFlakyDetected(tx, {
     projectId: build.projectId,
     buildId: build.id,
     names: addedFlaky,
   })
+  // Nothing was saved, so nothing follows: also no review request closes, which may be newer than
+  // the decision the person didn't know of.
+  if (leftOut.length > 0 && !changed && decided.length === 0 && recorded.reviewId === null) {
+    return { build, undo: null, keptOnDefaultBranch: [], leftOut }
+  }
   await announceHeirs(tx, recorded.withdrawn)
   const closedRequestIds: string[] = []
   const noticeIds: string[] = []
@@ -147,7 +153,7 @@ async function decideSnapshots(
   if (changed || decided.length > 0) await emitBuildLive(tx, 'review.changed', build)
   const worthUndoing = changed || decided.length > 0 || recorded.reviewId !== null
   const keptOnDefaultBranch = recorded.kept.map((b) => b.number)
-  if (!undo || !worthUndoing) return { build, undo: null, keptOnDefaultBranch }
+  if (!undo || !worthUndoing) return { build, undo: null, keptOnDefaultBranch, leftOut }
   const data: BuildReviewUndo = {
     buildId: build.id,
     decision: input.decision,
@@ -164,6 +170,7 @@ async function decideSnapshots(
   return {
     build,
     keptOnDefaultBranch,
+    leftOut,
     undo: await recordUndo(tx, { userId, projectId: undo.projectId, kind: 'build_review', data }),
   }
 }
@@ -194,6 +201,16 @@ export namespace reviewSnapshots {
     source?: recordSnapshotReviews.Input['source']
     /** Why the snapshots were rejected; goes to the build's author once the build is rejected. */
     reason?: string | null
+    /** What the person saw of each snapshot, or of a build without changes. */
+    seen?: recordSnapshotReviews.Input['seen']
+    seenBuild?: recordSnapshotReviews.Input['seenBuild']
+  }
+  export interface Undoable {
+    build: Build
+    undo: UndoToken | null
+    keptOnDefaultBranch: number[]
+    /** What was no longer as the person saw it, and so stays as it is. */
+    leftOut: recordSnapshotReviews.LeftOut[]
   }
 }
 
@@ -222,6 +239,8 @@ export namespace reviewBuild {
     source?: recordReview.Input['source']
     /** Why the changes were rejected; goes to the build's author in their inbox. */
     reason?: string | null
+    /** What the person saw of a build without changes; one that is no longer so is left as it is. */
+    seenBuild?: recordSnapshotReviews.Input['seenBuild']
   }
 }
 

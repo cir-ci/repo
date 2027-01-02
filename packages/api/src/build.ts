@@ -73,6 +73,8 @@ export namespace Build {
 
   /** The current decision on one snapshot. */
   export interface SnapshotReview {
+    /** What `SeenSnapshot.decision` names. Absent from older servers, and until it is saved. */
+    id?: string
     decision: ReviewState
     /** Null for automatic approvals, or when the reviewer's account is gone. */
     reviewer: { id: string; name: string } | null
@@ -83,6 +85,7 @@ export namespace Build {
   }
 
   export interface DiffItem {
+    /** The comparison's: compared again, a screenshot gets a new one. */
     id: string
     name: string
     status: DiffStatus | null
@@ -117,10 +120,54 @@ export namespace Build {
     snapshotNames: string[] | 'undecided'
     decision: ReviewState
     reason?: string
+    /**
+     * What the person saw of each screenshot. With it only those still as they were seen are
+     * decided; the answer's `leftOut` has the others, also any that isn't in this list. Without
+     * it, they are decided whatever happened to them since. `undecided` with it: those of this list
+     * that were seen without a decision.
+     */
+    seen?: SeenSnapshot[]
+  }
+
+  /** A screenshot of a build as a person saw it, before deciding on it. */
+  export interface SeenSnapshot {
+    name: string
+    /** `DiffItem.id`. */
+    comparison: string
+    /**
+     * `SnapshotReview.id` of the decision it had, null for none. Leave it out only when that was the
+     * person's own and is still being saved: then anything but somebody else's decision is fine.
+     */
+    decision?: string | null
+  }
+
+  /** `POST …/builds/:number/review`. */
+  export interface ReviewInput {
+    state: ReviewState
+    reason?: string
+    /**
+     * For a build without changes: what the person saw of it. It is decided only if it is still so;
+     * otherwise `leftOut` says why not. A build with changes is refused with this: say what was seen
+     * of each screenshot instead (`SnapshotReviewInput`).
+     */
+    seen?: SeenBuild
+  }
+
+  /** A build without changes as a person saw it. */
+  export interface SeenBuild {
+    /** `Detail.build.completedAt`. */
+    completedAt: string | null
+    /**
+     * `Review.id` of the decision in force: the newest in `Detail.reviews` that says what
+     * `reviewStatus` does; null while it is pending. Left out as in `SeenSnapshot`.
+     */
+    decision?: string | null
   }
 
   /** One approve/reject decision. */
   export interface Review {
+    /** Absent from older servers. */
+    id?: string
     state: ReviewState
     source: ReviewSource
     /** Why it was rejected, when the reviewer said. */

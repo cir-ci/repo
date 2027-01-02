@@ -450,7 +450,29 @@ describe('the reject dialog', () => {
     expect(JSON.parse(api.reviews[0] ?? '{}')).toMatchObject({ snapshotNames: ['a'] })
   })
 
-  it('keeps the reason typed while the build is compared again', async () => {
+  it("never has another screenshot's reason, also when it opens before the last has closed", async () => {
+    fakeBuildApi(two())
+    await renderBuild()
+    await expect.element(viewerTitle()).toHaveTextContent('a')
+    await userEvent.keyboard('r')
+    await reason().fill('Too wide')
+    // Rejected, and on to the next one while the dialog is still fading out.
+    const slow = document.createElement('style')
+    slow.textContent = '* { transition-duration: 1.5s !important; }'
+    document.head.append(slow)
+    try {
+      await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+      await userEvent.keyboard('j')
+      await expect.element(viewerTitle()).toHaveTextContent('b')
+      await userEvent.keyboard('r')
+      await expect.element(page.getByRole('dialog', { name: 'Reject b?' })).toBeVisible()
+      await expect.element(reason()).toHaveValue('')
+    } finally {
+      slow.remove()
+    }
+  })
+
+  it('keeps the reason typed while the build is compared again, and asks to look first', async () => {
     const api = fakeBuildApi(two())
     const { queryClient } = await renderBuild()
     await expect.element(viewerTitle()).toHaveTextContent('a')
@@ -466,7 +488,41 @@ describe('the reject dialog', () => {
     await refetch()
     await expect.element(reason()).toHaveValue('Too wide')
     await page.getByRole('dialog').getByRole('button', { name: 'Reject' }).click()
+    await expect
+      .element(toastNamed('Nothing rejected: a was compared again meanwhile'))
+      .toBeVisible()
+    // Having looked at the new one, the same reason can be sent.
+    await expect.element(reason()).not.toBeInTheDocument()
+    await userEvent.keyboard('r')
+    await expect.element(reason()).toHaveValue('Too wide')
+    await page
+      .getByRole('dialog', { name: 'Reject a?' })
+      .getByRole('button', { name: 'Reject' })
+      .click()
     await expect.element(toastNamed('Rejected a')).toBeVisible()
+    expect(JSON.parse(api.reviews.at(-1) ?? '{}').reason).toBe('Too wide')
+  })
+
+  it('leaves what a colleague decided while it was open, and keeps the reason', async () => {
+    const api = fakeBuildApi(two())
+    const { queryClient } = await renderBuild()
+    await expect.element(viewerTitle()).toHaveTextContent('a')
+    await userEvent.keyboard('r')
+    await reason().fill('Too wide')
+    const theirs = { ...decision('approved'), reviewer: { id: 'u9', name: 'Grace Hopper' } }
+    api.build = {
+      ...api.build,
+      diffs: api.build.diffs.map((d) => (d.name === 'a' ? { ...d, review: theirs } : d)),
+    }
+    await queryClient.invalidateQueries({ queryKey: keys.build('acme', 'web-app', 7) })
+    await page.getByRole('dialog').getByRole('button', { name: 'Reject' }).click()
+    await expect
+      .element(toastNamed('Nothing rejected: a was approved by Grace Hopper meanwhile'))
+      .toBeVisible()
+    expect(api.build.diffs[0]?.review?.decision).toBe('approved')
+    await expect.element(reason()).not.toBeInTheDocument()
+    await userEvent.keyboard('r')
+    await expect.element(reason()).toHaveValue('Too wide')
   })
 
   it('goes with its build when another build is opened', async () => {
@@ -545,5 +601,39 @@ describe('a link to a screenshot', () => {
     await userEvent.keyboard('j')
     await userEvent.keyboard('a')
     await vi.waitFor(() => expect(api.reviews).toEqual([approved('b')]))
+  })
+})
+
+describe('what changed in the moment of deciding', () => {
+  it('leaves it as it is, approves the rest, and says so', async () => {
+    const api = fakeBuildApi(
+      detail({}, { diffs: [shot('a', 'changed'), shot('b', 'changed'), shot('c', 'changed')] }),
+    )
+    await renderBuild()
+    await expect.element(viewerTitle()).toHaveTextContent('a')
+    const before = api.build.diffs
+    api.meanwhile = () => {
+      const theirs = { ...decision('rejected', 'no'), reviewer: { id: 'u9', name: 'Grace Hopper' } }
+      api.build = {
+        ...api.build,
+        diffs: api.build.diffs.map((d) => (d.name === 'b' ? { ...d, review: theirs } : d)),
+      }
+    }
+    await userEvent.keyboard('{Shift>}a{/Shift}')
+    await expect
+      .element(
+        toastNamed('Approved 2 screenshots, but not b: it was rejected by Grace Hopper meanwhile'),
+      )
+      .toBeVisible()
+    expect(api.seen).toEqual([
+      before.map((d) => ({ name: d.name, comparison: d.id, decision: null })),
+    ])
+    await expect
+      .element(
+        page
+          .getByRole('navigation', { name: 'Screenshots' })
+          .getByRole('img', { name: 'Changed, rejected' }),
+      )
+      .toBeVisible()
   })
 })

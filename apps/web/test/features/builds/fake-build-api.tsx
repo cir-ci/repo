@@ -1,4 +1,13 @@
-import type { Activity, Build, Comment, Flaky, IgnoreRegion, Issue, Snapshot } from '@circi/api'
+import type {
+  Activity,
+  Build,
+  Comment,
+  Flaky,
+  IgnoreRegion,
+  Issue,
+  Review,
+  Snapshot,
+} from '@circi/api'
 
 import { BuildPage } from '#features/builds/BuildPage.tsx'
 import { validateBuildSearch } from '#features/builds/search.ts'
@@ -43,6 +52,7 @@ export const decision = (
   state: 'approved' | 'rejected',
   reason: string | null = null,
 ): NonNullable<Build.DiffItem['review']> => ({
+  id: `r${(nextId += 1)}`,
   decision: state,
   reviewer: { id: 'u1', name: 'Ada Lovelace' },
   at: new Date().toISOString(),
@@ -110,8 +120,12 @@ export interface FakeApi {
   flaky: { name: string; changedIn: number; reason: Flaky.Reason }[]
   /** Answers the review POST with an error instead. */
   reviewError: string | null
-  /** The bodies of the review POSTs, in order. */
+  /** The bodies of the review POSTs, in order, without what they say was seen (`seen`). */
   reviews: string[]
+  /** What each of those said was seen. */
+  seen: unknown[]
+  /** Called before a review POST is answered: what somebody else did in that moment. */
+  meanwhile: (() => void) | null
   /** The tokens of the undo POSTs, in order; each puts the build back as it was before its decision. */
   undos: string[]
   /** Answers the undo POST with this refusal (409) instead. */
@@ -157,6 +171,24 @@ const json = (body: unknown, status = 200): Reply => ({ body, status })
 /** A request's JSON body, as the build API's handlers read it. */
 const parsed = (call: FakeRequest) => JSON.parse(JSON.stringify(call.body ?? {}))
 
+/** What the server leaves out of a decision: no longer the comparison or the decision that was seen. */
+const leftOutOf = (
+  diffs: readonly Build.DiffItem[],
+  seen: readonly Build.SeenSnapshot[],
+): Review.LeftOut[] =>
+  seen.flatMap(({ name, comparison, decision: before }): Review.LeftOut[] => {
+    const now = diffs.find((d) => d.name === name)
+    const review = now?.review ?? null
+    const inForce = review && { decision: review.decision, by: review.reviewer?.name ?? null }
+    if (now?.id !== comparison) return [{ name, reason: 'compared_again', decision: inForce }]
+    // Undefined: the person's own, still being saved. Everybody here but Ada is somebody else.
+    const same =
+      before === undefined
+        ? !review || review.reviewer?.id === 'u1'
+        : before === (review?.id ?? null)
+    return same ? [] : [{ name, reason: 'decided_since', decision: inForce }]
+  })
+
 /** Stubs `fetch` with the build API (the network edge) and returns the state it serves. */
 export function fakeBuildApi(
   build: Build.Detail,
@@ -175,6 +207,8 @@ export function fakeBuildApi(
     flaky: [],
     reviewError: null,
     reviews: [],
+    seen: [],
+    meanwhile: null,
     undos: [],
     undoRefusal: null,
     kept: [],
@@ -222,9 +256,15 @@ export function fakeBuildApi(
     }
     if (url.pathname === '/api/projects/acme/web-app/builds/7/review' && method === 'POST') {
       if (api.reviewError) return json({ error: api.reviewError }, 500)
-      const body = JSON.stringify(call.body ?? '')
-      api.reviews.push(body)
-      const state = JSON.parse(body).state === 'rejected' ? 'rejected' : 'approved'
+      const { seen, ...body } = parsed(call)
+      api.reviews.push(JSON.stringify(body))
+      api.seen.push(seen)
+      api.meanwhile?.()
+      if (seen && seen.completedAt !== api.build.build.completedAt) {
+        const leftOut = [{ name: null, reason: 'compared_again', decision: null }]
+        return json({ build: api.build.build, undo: null, leftOut })
+      }
+      const state = body.state === 'rejected' ? 'rejected' : 'approved'
       const undo = token(api.build)
       api.build = { ...api.build, build: { ...api.build.build, reviewStatus: state } }
       return json({ build: { reviewStatus: state }, undo })
@@ -232,12 +272,17 @@ export function fakeBuildApi(
     const root = '/api/projects/acme/web-app/builds/7'
     if (url.pathname === `${root}/snapshots/review` && method === 'POST') {
       if (api.reviewError) return json({ error: api.reviewError }, 500)
-      const body = JSON.stringify(call.body ?? '')
-      api.reviews.push(body)
-      const { snapshotNames, decision: state, reason } = JSON.parse(body)
-      const undo = token(api.build)
+      const { seen = [], ...body } = parsed(call)
+      api.reviews.push(JSON.stringify(body))
+      api.seen.push(seen)
+      api.meanwhile?.()
+      const { snapshotNames, decision: state, reason } = body
+      const leftOut = leftOutOf(api.build.diffs, seen)
+      const out = new Set(leftOut.map((l) => l.name))
+      const saved = new Set(snapshotNames.filter((name: string) => !out.has(name)))
+      const undo = saved.size > 0 ? token(api.build) : null
       const diffs = api.build.diffs.map((d) =>
-        snapshotNames.includes(d.name) ? { ...d, review: decision(state, reason ?? null) } : d,
+        saved.has(d.name) ? { ...d, review: decision(state, reason ?? null) } : d,
       )
       const changed = diffs.filter((d) => d.status !== null && d.status !== 'unchanged')
       const reviewStatus = changed.some((d) => d.review?.decision === 'rejected')
@@ -250,6 +295,7 @@ export function fakeBuildApi(
         build: { reviewStatus },
         undo,
         ...(api.kept.length > 0 ? { keptOnDefaultBranch: api.kept } : {}),
+        ...(leftOut.length > 0 ? { leftOut } : {}),
       })
     }
     const undoRoute = /^\/api\/projects\/acme\/web-app\/undo\/([^/]+)$/.exec(url.pathname)
