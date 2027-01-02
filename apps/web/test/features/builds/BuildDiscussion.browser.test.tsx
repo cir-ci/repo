@@ -362,10 +362,25 @@ describe('a link to a comment', () => {
   })
 })
 
+const width = (el: Node) => (el instanceof Element ? el.getBoundingClientRect().width : 0)
+
 describe('region colors', () => {
   const region = { x: 0.1, y: 0.1, width: 0.2, height: 0.2 }
   const pinned = (id: string, snapshotName: string) =>
     comment(id, { snapshotName, region, body: `Pinned ${id}` })
+
+  it("has the width of its words on a comment's screenshot, in today's design", async () => {
+    const api = fakeBuildApi(detail())
+    api.comments = [pinned('c1', 'checkout / payment')]
+    await renderBuild('/acme/web-app/builds/7?sidebar=comments')
+    const chip = page.getByRole('button', { name: '1 · checkout / payment' })
+    await expect.element(chip).toBeVisible()
+    const label = chip.element()
+    const plain = label.cloneNode()
+    plain.textContent = '1 · checkout / payment'
+    label.after(plain)
+    expect(width(label)).toBeCloseTo(width(plain), 1)
+  })
 
   it('gives each region its own color, the same on its box, its pin number and its comment', async () => {
     const api = fakeBuildApi(detail())

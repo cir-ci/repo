@@ -32,8 +32,17 @@ export async function lockUndoAction(db: Database, id: string): Promise<UndoActi
   return row
 }
 
-export async function markUndoUsed(db: Database, id: string, at: Date): Promise<void> {
-  await db.update(undoActions).set({ usedAt: at }).where(eq(undoActions.id, id))
+/** `data`: what was undone, when it was only a part. */
+export async function markUndoUsed(
+  db: Database,
+  id: string,
+  at: Date,
+  data?: Record<string, unknown>,
+): Promise<void> {
+  await db
+    .update(undoActions)
+    .set({ usedAt: at, ...(data ? { data } : {}) })
+    .where(eq(undoActions.id, id))
 }
 
 /**

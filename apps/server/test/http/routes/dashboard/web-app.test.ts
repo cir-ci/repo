@@ -20,6 +20,13 @@ describe('web app', () => {
     expect(res.headers['cache-control']).toBe('public, max-age=31536000, immutable')
   })
 
+  it("answers a built file it doesn't have with a 404, never the page", async () => {
+    const res = await get('/assets/app-9z8y7x.js', '')
+    expect(res.statusCode).toBe(404)
+    expect(res.headers['cache-control']).toBe('no-store')
+    expect(res.body).not.toContain('id="root"')
+  })
+
   it('serves the installable app: the manifest as its own type, the service worker never cached', async () => {
     const manifest = await get('/manifest.webmanifest', '')
     expect(manifest.statusCode).toBe(200)

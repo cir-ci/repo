@@ -132,3 +132,45 @@ describe('the single-key shortcuts preference', () => {
     expect(approve).toHaveBeenCalledOnce()
   })
 })
+
+const bindCommand = () => {
+  const { approve } = bindApproveAll()
+  useShortcutStore.getState().bind({ current: { command: () => undefined } })
+  return approve
+}
+
+describe('typing right after ⌘K', () => {
+  afterEach(() => document.documentElement.removeAttribute('data-circi-design'))
+  it('waits for the search field and decides nothing', () => {
+    document.documentElement.setAttribute('data-circi-design', 'next')
+    const approve = bindCommand()
+    press({ key: 'k', metaKey: true })
+    for (const key of ['c', 'a', 'x', 'Backspace', 'r', 't']) press({ key })
+    expect(approve).not.toHaveBeenCalled()
+    expect(useShortcutStore.getState().takeAhead()).toBe('cart')
+    // Handed over: letters are shortcuts again.
+    press({ key: 'a' })
+    expect(approve).toHaveBeenCalledOnce()
+  })
+
+  it('pressed again in the open menu waits for nothing', () => {
+    document.documentElement.setAttribute('data-circi-design', 'next')
+    const approve = bindCommand()
+    press({ key: 'k', metaKey: true })
+    useShortcutStore.getState().takeAhead()
+    const field = add('<input />')
+    press({ key: 'k', metaKey: true }, field)
+    field.remove()
+    press({ key: 'a' })
+    expect(approve).toHaveBeenCalledOnce()
+  })
+
+  it('ends with Escape', () => {
+    document.documentElement.setAttribute('data-circi-design', 'next')
+    const approve = bindCommand()
+    press({ key: 'k', metaKey: true })
+    press({ key: 'Escape' })
+    press({ key: 'a' })
+    expect(approve).toHaveBeenCalledOnce()
+  })
+})

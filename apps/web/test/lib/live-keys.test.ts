@@ -1,6 +1,6 @@
 import type { Live } from '@circi/api'
 import { QueryClient } from '@tanstack/react-query'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { liveInvalidations, parseLiveEvent } from '#lib/live-keys.ts'
 import { keys } from '#lib/query-keys.ts'
@@ -31,6 +31,16 @@ describe('liveInvalidations', () => {
       expect(reached(event, keys.reviews('for-you'))).toBe(true)
       expect(reached(event, keys.sidebar('acme'))).toBe(true)
     }
+  })
+
+  it('a finished build refetches the build on screen, which it may replace, in the next design only', () => {
+    const older = keys.build('acme', 'web', 6)
+    const events = ['build.created', 'build.finalized', 'build.updated'] as const
+    const refetching = () => events.filter((type) => reached({ ...build, type }, older))
+    expect(refetching()).toEqual([])
+    vi.stubGlobal('document', { documentElement: { getAttribute: () => 'next' } })
+    expect(refetching()).toEqual(['build.updated'])
+    vi.unstubAllGlobals()
   })
 
   it("builds and decisions refetch the next design's counts and the workspace's triage", () => {

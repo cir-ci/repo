@@ -193,6 +193,19 @@ describe('the command menu, empty', () => {
     await expect.element(field()).toHaveAttribute('placeholder', 'Search or type a command')
   })
 
+  it('has in its field what was typed right after ⌘K, in the new design', async () => {
+    api()
+    await renderPage(
+      <ShortcutLayer>
+        <Opener />
+      </ShortcutLayer>,
+      { announcer: true, viewport: [1200, 800], design: 'next' },
+    )
+    await userEvent.keyboard('{Meta>}k{/Meta}cart')
+    await expect.element(field()).toHaveFocus()
+    await expect.element(field()).toHaveValue('cart')
+  })
+
   it('highlights a Go to or Recent row on open, not a "This page" action like Copy link', async () => {
     api()
     await show('/acme/web/builds/7', '/$workspace/$project/builds/$number')

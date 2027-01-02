@@ -1,0 +1,12 @@
+.members {
+  display: contents;
+}
+
+:where(:root[data-circi-design='next']) {
+  /* A phone: the project's name needs the room more than who is in it. */
+  @media (max-width: 559.98px) {
+    .members {
+      display: none;
+    }
+  }
+}

@@ -1,5 +1,5 @@
 import { Avatar, SuggestTextarea, Text } from '@circi/ui'
-import { type KeyboardEvent, type Ref, useId, useState } from 'react'
+import { type KeyboardEvent, type Ref, useId, useLayoutEffect, useRef, useState } from 'react'
 
 import { insertMention, matchMembers, mentionAt, type Mention, mentionHandle } from './mentions.ts'
 
@@ -16,6 +16,8 @@ export function MentionField(props: MentionField.Props) {
   const generated = useId()
   const id = props.id ?? generated
   const [caret, setCaret] = useState(value.length)
+  /** Where the caret goes after a pick, once the new text is in the field. */
+  const inserted = useRef<number | null>(null)
   const [dismissedAt, setDismissedAt] = useState<number | null>(null)
 
   const token = mentionAt(value, caret)
@@ -39,12 +41,18 @@ export function MentionField(props: MentionField.Props) {
     const next = insertMention(value, token, mentionHandle(member, members))
     onChange(next.text)
     setCaret(next.caret)
-    // The caret is set once React has written the new value.
-    requestAnimationFrame(() => {
-      const field = document.getElementById(id)
-      if (field instanceof HTMLTextAreaElement) field.setSelectionRange(next.caret, next.caret)
-    })
+    inserted.current = next.caret
   }
+
+  // As soon as React has written the new value, and not a frame later: by then the person may have
+  // typed on, and the caret would jump back into what they wrote.
+  useLayoutEffect(() => {
+    const at = inserted.current
+    if (at === null) return
+    inserted.current = null
+    const field = document.getElementById(id)
+    if (field instanceof HTMLTextAreaElement) field.setSelectionRange(at, at)
+  })
 
   return (
     <SuggestTextarea

@@ -44,7 +44,7 @@ export function ProjectsEmpty({
 
   return (
     <EmptyState icon={<LayersIcon />} title="No projects yet">
-      Ask an owner or admin to create one.
+      Ask an owner or admin to create one, or to add you to one.
     </EmptyState>
   )
 }

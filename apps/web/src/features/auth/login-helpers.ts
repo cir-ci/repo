@@ -73,6 +73,14 @@ export function describeFailure(failure: number | AuthFailure): string {
   return "Couldn't sign in. Check your connection and try again."
 }
 
+/** Asking for a code: there is no password in it, and a refusal (400) is about the address as typed. */
+export function describeCodeRequestFailure(failure: number | AuthFailure): string {
+  const f = asFailure(failure)
+  if (!isOriginRefusal(f) && f.status === 400)
+    return "Couldn't send a code to that address. Check how it's spelled."
+  return describeFailure(f)
+}
+
 export function describeCodeFailure(failure: number | AuthFailure): string {
   const f = asFailure(failure)
   if (isOriginRefusal(f)) return ORIGIN_REFUSED

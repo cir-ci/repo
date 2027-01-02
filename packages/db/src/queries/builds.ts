@@ -1,6 +1,19 @@
 import { canRerun, ISSUE_LINK_KIND, isSnoozed } from '@circi/core'
 import type { BuildOrder, BuildStateName } from '@circi/core'
-import { aliasedTable, and, eq, gt, gte, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm'
+import {
+  aliasedTable,
+  and,
+  desc,
+  eq,
+  gt,
+  gte,
+  ilike,
+  inArray,
+  isNull,
+  lt,
+  or,
+  sql,
+} from 'drizzle-orm'
 
 import {
   type AncestryStatus,
@@ -338,7 +351,42 @@ export namespace getBuildDetail {
     watchers: { id: string; name: string; image: string | null }[]
     /** The pull request the build is for; `repo` is the connected repository, when there is one. */
     pullRequest: { number: number; repo: string | null } | null
+    /** The newest build that took this one's place on its branch: see `replacementOf`. */
+    replacedBy: { number: number } | null
   }
+}
+
+/**
+ * The newest build that took the place of `build` on its branch. CirCI closes the review requests of
+ * every older build of the branch when one is uploaded (`finalizeBuild`), unless the project keeps
+ * them open; this names the build to look at instead, so it asks for more: a finished comparison
+ * (not a failed or expired one), the same name (another has other screenshots), and the same pull
+ * request, or none for both (a fork's branch can have the same name). Never on the default branch,
+ * where an older build stays the baseline of what was made from its commit.
+ */
+async function replacementOf(
+  db: Database,
+  build: typeof builds.$inferSelect,
+  project: { defaultBranch: string; closeReviewsOnNewerBuild: boolean } | undefined,
+): Promise<{ number: number } | null> {
+  if (!project?.closeReviewsOnNewerBuild) return null
+  if (build.branch === null || build.branch === project.defaultBranch) return null
+  const [newest] = await db
+    .select({ number: builds.number })
+    .from(builds)
+    .where(
+      and(
+        eq(builds.projectId, build.projectId),
+        eq(builds.branch, build.branch),
+        eq(builds.name, build.name),
+        gt(builds.number, build.number),
+        eq(builds.status, 'complete'),
+        build.prNumber === null ? isNull(builds.prNumber) : eq(builds.prNumber, build.prNumber),
+      ),
+    )
+    .orderBy(desc(builds.number))
+    .limit(1)
+  return newest ?? null
 }
 
 export async function getBuildDetail(
@@ -403,7 +451,11 @@ export async function getBuildDetail(
   }))
 
   const [project] = await db
-    .select({ hours: projects.reviewTargetHours })
+    .select({
+      hours: projects.reviewTargetHours,
+      defaultBranch: projects.defaultBranch,
+      closeReviewsOnNewerBuild: projects.closeReviewsOnNewerBuild,
+    })
     .from(projects)
     .where(eq(projects.id, projectId))
   const asked = await db
@@ -442,6 +494,7 @@ export async function getBuildDetail(
     },
     authorUserId: author?.id ?? null,
     watchers: [...watchers.values()],
+    replacedBy: await replacementOf(db, build, project),
     pullRequest: build.prNumber ? { number: build.prNumber, repo: link?.repoRef ?? null } : null,
     build: {
       id: build.id,

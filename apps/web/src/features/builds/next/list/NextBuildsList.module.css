@@ -146,5 +146,18 @@
     width: auto;
     /* Room for a count of four digits beside it. */
     min-width: 36px;
+    container: find / inline-size;
+  }
+
+  /* Typing takes the row: beside the tabs there is no room for a word. */
+  nav:has(~ .find:focus-within) {
+    display: none;
+  }
+
+  /* Until then only the glass shows, and no cut placeholder. */
+  @container find (max-width: 128px) {
+    .find input::placeholder {
+      color: transparent;
+    }
   }
 }

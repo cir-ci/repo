@@ -710,7 +710,8 @@ export async function restoreSnapshotReviews(
 ): Promise<restoreSnapshotReviews.Result> {
   return db.transaction(async (tx) => {
     await lockDecisions(tx, [input.buildId])
-    const { undoneReview, ...result } = await restoreDecisions(tx, input)
+    const ids = input.only ? await idsOf(tx, input, input.only) : input
+    const { undoneReview, ...result } = await restoreDecisions(tx, { ...input, ...ids })
     if (!result.stale) {
       const added = await refreshTriageProblems(tx, result.build.projectId, {
         branch: result.build.branch,
@@ -719,7 +720,7 @@ export async function restoreSnapshotReviews(
     }
     if (result.stale) return { ...result, withdrawn: [], lost: [], kept: [], restored: [] }
     const heirs = await withdrawFromHeirs(tx, result.build, {
-      decisions: input.insertedIds,
+      decisions: ids.insertedIds,
       whole: undoneReview ? [undoneReview] : [],
     })
     const restored = await giveBack(tx, input.lost ?? [])
@@ -733,6 +734,24 @@ export async function restoreSnapshotReviews(
   })
 }
 
+/** The rows of an action that are about some of its screenshots. */
+async function idsOf(
+  tx: Database,
+  input: Pick<restoreSnapshotReviews.Input, 'insertedIds' | 'supersededIds'>,
+  names: string[],
+): Promise<Pick<restoreSnapshotReviews.Input, 'insertedIds' | 'supersededIds'>> {
+  const wanted = new Set(names)
+  const rows = await tx
+    .select({ id: snapshotReviews.id, name: snapshotReviews.snapshotName })
+    .from(snapshotReviews)
+    .where(inArray(snapshotReviews.id, [...input.insertedIds, ...input.supersededIds]))
+  const about = new Set(rows.flatMap((r) => (wanted.has(r.name) ? [r.id] : [])))
+  return {
+    insertedIds: input.insertedIds.filter((id) => about.has(id)),
+    supersededIds: input.supersededIds.filter((id) => about.has(id)),
+  }
+}
+
 async function restoreDecisions(
   tx: Database,
   input: restoreSnapshotReviews.Input,
@@ -740,6 +759,8 @@ async function restoreDecisions(
   const [build] = await tx.select().from(builds).where(eq(builds.id, input.buildId)).for('update')
   assertFound(build, 'Build not found')
   const previousStatus = build.reviewStatus
+  // None of the screenshots named is one of the action's.
+  if (input.only && input.insertedIds.length === 0) return { stale: true, build, changed: false }
   if (input.insertedIds.length === 0) {
     // A build decided as a whole: its status is the decision.
     if (build.reviewStatus !== input.resultStatus) return { stale: true, build, changed: false }
@@ -839,6 +860,8 @@ export namespace restoreSnapshotReviews {
     buildId: string
     insertedIds: string[]
     supersededIds: string[]
+    /** Only these screenshots: the others were decided again since, and stay as they are. */
+    only?: string[] | undefined
     /**
      * The build's review status before the action, and the one the action left: used only for a
      * build decided as a whole (no `insertedIds`).

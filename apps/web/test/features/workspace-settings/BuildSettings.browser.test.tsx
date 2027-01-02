@@ -54,6 +54,10 @@ describe('BuildSettings', () => {
       .toEqual({ flakyBlocksMerge: false })
     await expect.element(control()).not.toBeChecked()
     await expect.element(save).toBeDisabled()
+    // The keyboard goes on from the section, not from the top of the page.
+    await expect
+      .poll(() => document.activeElement)
+      .toBe(page.getByRole('region', { name: 'Merge gate defaults' }).element())
   })
 
   it('shows the triage default off, and sends it only after Save', async () => {

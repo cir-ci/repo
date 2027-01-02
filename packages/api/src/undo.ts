@@ -16,6 +16,12 @@ export namespace Undo {
     undo: Token | null
   }
 
+  /** The body of `POST …/undo/:id`, for a project's actions. */
+  export interface Input {
+    /** Of a decision on several screenshots, only these (the others were decided again since). */
+    only?: readonly string[]
+  }
+
   /** `POST …/undo/:id`. */
   export interface Done {
     undone: true

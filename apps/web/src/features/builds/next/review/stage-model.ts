@@ -201,6 +201,21 @@ export function viewOn(
   return { x: middle(all.x, all.width, size.width), y: middle(all.y, all.height, size.height) }
 }
 
+/** Where a room of another size begins that is as far along `length` as the one before. */
+const along = (at: number, room: number, newRoom: number, length: number) =>
+  length > room ? Math.min(1, at / (length - room)) * Math.max(0, length - newRoom) : 0
+
+/**
+ * Where a view of another size begins that shows the same place: as far along the canvas as before,
+ * so the start stays the start, and the end the end.
+ */
+export function samePlace(was: Box, now: Size, canvas: Size): Pick<Box, 'x' | 'y'> {
+  return {
+    x: along(was.x, was.width, now.width, canvas.width),
+    y: along(was.y, was.height, now.height, canvas.height),
+  }
+}
+
 /** A region being placed without drawing it, in the pixels of its image. */
 export interface Placed extends Size {
   x: number

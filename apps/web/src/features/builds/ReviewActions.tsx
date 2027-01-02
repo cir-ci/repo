@@ -213,6 +213,7 @@ export function useReviewControls(
         snapshotNames: names,
         decision: 'approved',
         message: `Approved ${names.length} ${names.length === 1 ? 'screenshot' : 'screenshots'}${skipped > 0 ? `; ${skipped} couldn't be read` : ''}`,
+        ...(skipped > 0 ? { leftOut: true } : {}),
       },
       shots,
     )

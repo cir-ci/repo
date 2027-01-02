@@ -273,3 +273,84 @@
 .before {
   margin-right: auto;
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .thread {
+    gap: 12px;
+    padding: 12px;
+    border-radius: 0;
+  }
+
+  /* The hue is on the number, as on the screenshot. */
+  .thread[data-region] {
+    border-inline-start: 1px solid var(--circi-line-subtle);
+  }
+
+  .thread[data-region]:focus-visible,
+  .thread[data-region][data-focused] {
+    border-color: var(--region);
+  }
+
+  /* The screenshot it is about: a line of its own under the name. */
+  .pin {
+    flex-basis: 100%;
+    min-width: 0;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--circi-text-secondary);
+    font-size: var(--circi-text-detail);
+    font-weight: 500;
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+
+  .pin:hover {
+    color: var(--circi-text-primary);
+    text-decoration: underline;
+  }
+
+  .pinNumber {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    min-width: 16px;
+    height: 16px;
+    background: var(--region);
+    color: var(--circi-region-ink);
+    font-size: var(--circi-text-key);
+    font-weight: 700;
+  }
+
+  .pinText {
+    display: contents;
+  }
+
+  .pinDot {
+    display: none;
+  }
+
+  .mention {
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    font-weight: 600;
+  }
+
+  /* Replies, and the words of the quiet buttons, start where the comment's own words do. */
+  .reply {
+    margin-inline-start: 32px;
+  }
+
+  .actions > *,
+  .reply > button {
+    margin-inline-start: -11px;
+  }
+
+  .event[aria-current='true'],
+  .textarea,
+  .preview {
+    border-radius: 0;
+  }
+}

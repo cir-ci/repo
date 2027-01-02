@@ -24,6 +24,12 @@ function recorded<T>(data: unknown): T {
   return data as T
 }
 
+/** What the build's activity says was undone: only the screenshots that were. */
+const partOf = (data: BuildReviewUndo, only: string[]): BuildReviewUndo => ({
+  ...data,
+  names: data.names.filter((name) => only.includes(name)),
+})
+
 /**
  * Takes back an action the person did a moment ago: approving or rejecting, assigning, snoozing
  * or dismissing, reading, removing, asking for a review. `id` is the token the action returned.
@@ -40,7 +46,14 @@ function recorded<T>(data: unknown): T {
  */
 export async function undoAction(
   db: Database,
-  input: { id: string; userId: string; projectId: string | null; now?: Date },
+  input: {
+    id: string
+    userId: string
+    projectId: string | null
+    now?: Date
+    /** A decision on screenshots: only these of them. Any other action is undone as a whole. */
+    only?: string[] | undefined
+  },
 ): Promise<{ kind: UndoAction['kind'] }> {
   const now = input.now ?? new Date()
   return db.transaction(async (tx) => {
@@ -53,9 +66,11 @@ export async function undoAction(
     }
     const data = row.data
     const projectId = row.projectId ?? ''
+    let left: BuildReviewUndo | undefined
     switch (row.kind) {
       case 'build_review':
-        await undoBuildReview(tx, recorded<BuildReviewUndo>(data))
+        await undoBuildReview(tx, recorded<BuildReviewUndo>(data), input.only)
+        if (input.only) left = partOf(recorded<BuildReviewUndo>(data), input.only)
         await emitProjectLive(tx, 'review.changed', projectId)
         break
       case 'request_snooze':
@@ -82,7 +97,7 @@ export async function undoAction(
         await emitUserLive(tx, 'notification.read', row.userId)
         break
     }
-    await markUndoUsed(tx, row.id, now)
+    await markUndoUsed(tx, row.id, now, left && { ...left })
     return { kind: row.kind }
   })
 }

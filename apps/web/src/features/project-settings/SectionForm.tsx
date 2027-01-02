@@ -10,6 +10,8 @@ import {
   useState,
 } from 'react'
 
+import { useFocusAfterSave } from '#lib/use-focus-after-save.ts'
+
 import styles from './SectionForm.module.css'
 
 interface Group {
@@ -61,6 +63,7 @@ export function SectionForm({
     mark?.(id, dirty)
     return () => mark?.(id, false)
   }, [mark, id, dirty])
+  const keepFocus = useFocusAfterSave(dirty)
   const primary = group ? group.primary === id : true
 
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -69,7 +72,7 @@ export function SectionForm({
   }
 
   return (
-    <form onSubmit={submit} noValidate aria-label={title} className={styles.form}>
+    <form {...keepFocus} onSubmit={submit} noValidate aria-label={title} className={styles.form}>
       <SettingsSection title={title} description={description}>
         {children}
       </SettingsSection>

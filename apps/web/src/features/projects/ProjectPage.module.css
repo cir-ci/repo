@@ -101,3 +101,9 @@
   color: var(--circi-accent-text);
   text-decoration: none;
 }
+
+:where(:root[data-circi-design='next']) {
+  .openTriage {
+    border-radius: 0;
+  }
+}

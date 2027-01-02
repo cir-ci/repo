@@ -39,7 +39,14 @@ export function MemberStack({ count, people }: MemberStack.Props) {
 export function ProjectStack({ projects }: ProjectStack.Props) {
   return (
     <span className={styles.root}>
-      <ProjectAvatars aria-hidden="true" projects={projects} limit={STACK_LIMIT} overflow={false} />
+      {projects.length > 0 ? (
+        <ProjectAvatars
+          aria-hidden="true"
+          projects={projects}
+          limit={STACK_LIMIT}
+          overflow={false}
+        />
+      ) : null}
       <span className={styles.count}>{projectCountLabel(projects.length)}</span>
     </span>
   )

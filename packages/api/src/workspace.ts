@@ -15,6 +15,8 @@ export namespace Workspace {
      * did or can't open it any more (left, deleted). The landing page opens it.
      */
     lastWorkspace: string | null
+    /** Whether they belong to a workspace at all, also when no project in it is open to them yet. */
+    belongsToWorkspace: boolean
     manageableWorkspaces: {
       slug: string
       name: string

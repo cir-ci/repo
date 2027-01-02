@@ -34,18 +34,20 @@ import {
   QueueQuote,
   useOpenList,
 } from '#app/next/QueueParts.tsx'
-import { commentsQuery } from '#features/builds/api/discussion.ts'
+import { commentsQuery, useMentionMembers } from '#features/builds/api/discussion.ts'
 import { buildQuery } from '#features/builds/api/index.ts'
 import { undecidedNames } from '#features/builds/review-model.ts'
 import { InstallBanner } from '#features/pwa/InstallBanner.tsx'
 import { buildStatus, overdueLabel } from '#features/reviews/api.ts'
 import { ChangedShots, changedShots } from '#features/reviews/ChangedShots.tsx'
+import { spanText } from '#features/reviews/review-facts.ts'
 import { FailedBuild } from '#features/triage/FailedBuild.tsx'
 import { useDocumentTitle } from '#lib/document-title.ts'
 import { findIn } from '#lib/find.ts'
+import { MentionText } from '#lib/MentionText.tsx'
 import { PageHeading } from '#lib/PageHeading.tsx'
 import { QueryBoundary } from '#lib/QueryBoundary.tsx'
-import { RelativeTime } from '#lib/RelativeTime.tsx'
+import { RelativeTime, useNow } from '#lib/RelativeTime.tsx'
 import { useShortcutHandlers } from '#lib/shortcuts.ts'
 import type { SnoozeChoice } from '#lib/snooze.ts'
 import { SnoozeMenu } from '#lib/SnoozeMenu.tsx'
@@ -166,6 +168,22 @@ export default function NextInboxPage() {
           {...(list.phone ? { action: openList } : {})}
         >
           {query.data?.unread ? `${query.data.unread} unread in your inbox.` : null}
+        </EmptyState>
+      )
+    // The number on the rail counts these too: don't say that there is nothing.
+    const unread = query.data?.unread ?? 0
+    if (tab === 'for-you' && unread > 0)
+      return (
+        <EmptyState
+          icon={<InboxIcon />}
+          title="Nothing for you"
+          action={
+            <Button onClick={() => void navigate({ to: '/inbox', search: { tab: 'everything' } })}>
+              Show everything
+            </Button>
+          }
+        >
+          {unread} unread in Everything.
         </EmptyState>
       )
     return (
@@ -402,6 +420,15 @@ function Actions({
   )
 }
 
+/** "Due in 2 days", counted as Reviews and the build's header count it. */
+function DueIn({ iso }: { iso: string }) {
+  return (
+    <time dateTime={iso} title={new Date(iso).toLocaleString()}>
+      Due in {spanText(Date.parse(iso) - useNow())}
+    </time>
+  )
+}
+
 /** What happened, in full: who, about which build, what they wrote, and the screenshots it changed. */
 function Notification({ item }: { item: Inbox.Item }) {
   const { build } = item
@@ -450,8 +477,13 @@ function Notification({ item }: { item: Inbox.Item }) {
             {item.request?.dueAt ? (
               <span className={overdue ? styles.late : styles.quiet}>
                 {' '}
-                {overdue ? `${overdue}, it was due ` : 'Due '}
-                <RelativeTime iso={item.request.dueAt} />
+                {overdue ? (
+                  <>
+                    {overdue}, it was due <RelativeTime iso={item.request.dueAt} />
+                  </>
+                ) : (
+                  <DueIn iso={item.request.dueAt} />
+                )}
               </span>
             ) : null}
           </span>
@@ -537,7 +569,7 @@ function AboutBuild({
   const all = changedShots(diffs, comment?.snapshotName ?? undefined)
   const shots = all.slice(0, SHOTS)
   const rest = [
-    all.length > shots.length ? `${all.length - shots.length} more changed in this build` : '',
+    all.length > shots.length ? `${all.length - shots.length} more in this build` : '',
     build.counts.unchanged > 0 ? `${build.counts.unchanged} the same` : '',
     build.counts.failed > 0 ? `${build.counts.failed} couldn't be read` : '',
   ].filter(Boolean)
@@ -577,6 +609,7 @@ function Mention({ item }: { item: Inbox.Item }) {
   const comment = useMentionedComment(item)
   const body = comment?.body ?? notificationNote(item)
   const name = item.actor?.name ?? comment?.authorName ?? 'Someone'
+  const members = useMentionMembers(item.workspace?.slug ?? '', item.project?.slug ?? '')
   return (
     <>
       <QueueQuote
@@ -591,7 +624,7 @@ function Mention({ item }: { item: Inbox.Item }) {
           </>
         }
       >
-        {body}
+        {body ? <MentionText body={body} members={members} mentionClass={styles.mention} /> : null}
       </QueueQuote>
       {replyTarget(item) ? <Reply item={item} name={name} /> : null}
     </>

@@ -158,3 +158,33 @@
     flex: 1;
   }
 }
+
+/* The next design, behind its switch (next-design.ts). */
+:where(:root[data-circi-design='next']) {
+  .list,
+  .code {
+    border-radius: 0;
+  }
+
+  /* On the row's middle line, as the other columns are. */
+  .members {
+    display: flex;
+  }
+
+  .counts,
+  .updated {
+    white-space: nowrap;
+  }
+
+  .updated {
+    flex-basis: 96px;
+  }
+
+  /* A tablet, or a window with the drawer open: who is in it gives way, so the rest doesn't
+     run into each other. */
+  @media (min-width: 640.02px) and (max-width: 1199.98px) {
+    .members {
+      display: none;
+    }
+  }
+}

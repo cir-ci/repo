@@ -1,4 +1,5 @@
 import type { Live } from '@circi/api'
+import { activeDesign } from '@circi/ui'
 
 import { keys } from '#lib/query-keys.ts'
 
@@ -55,6 +56,10 @@ export function liveInvalidations(event: Live.Event): Key[] {
                   keys.build(workspace, project, build),
                   keys.activity(workspace, project, build),
                   keys.issues(workspace, project, build),
+                  // Finished, it may replace the build on screen, which says so in the next design.
+                  ...(event.type === 'build.updated' && activeDesign() === 'next'
+                    ? [keys.projectBuildPages(workspace, project)]
+                    : []),
                 ]),
             keys.flaky(workspace, project),
             keys.triage(workspace, project),

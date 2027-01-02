@@ -1,5 +1,6 @@
 import { createWorkspace, createProjectWithToken } from '@circi/auth'
 import {
+  belongsToWorkspace,
   getLastWorkspaceSlug,
   listManageableWorkspaces,
   listRefusingWorkspaces,
@@ -78,6 +79,12 @@ export const dashboardWorkspaceRoutes: FastifyPluginAsync<Deps.Dashboard> = asyn
         : false,
       /** The workspace this person opened last on any device, if they can still open it. */
       lastWorkspace: await getLastWorkspaceSlug(
+        deps.db,
+        currentUser(req).id,
+        currentUser(req).method,
+      ),
+      /** Belongs to a workspace, also when no project in it is open to them yet. */
+      belongsToWorkspace: await belongsToWorkspace(
         deps.db,
         currentUser(req).id,
         currentUser(req).method,

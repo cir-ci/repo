@@ -156,6 +156,25 @@ describe('undo of a build decision', () => {
     },
   )
 
+  it('takes back only the screenshots it is asked to, when another was decided again since', async () => {
+    const { project, owner, build } = await setup()
+    const who = { projectId: project.id, buildId: build.id, userId: owner.id }
+    const { undo } = await reviewBuildUndoable(t.db, { ...who, state: 'approved' })
+    await reviewSnapshotsUndoable(t.db, { ...who, decision: 'rejected', snapshotNames: ['b'] })
+    const token = { id: undo?.id ?? '', userId: owner.id, projectId: project.id }
+    // As a whole, or with the one that was decided again, it is refused as ever.
+    await expect(undoAction(t.db, token)).rejects.toThrow('Someone changed this review since')
+    await expect(undoAction(t.db, { ...token, only: ['a', 'b'] })).rejects.toThrow('Someone')
+    await expect(undoAction(t.db, { ...token, only: ['unknown'] })).rejects.toThrow('Someone')
+    await undoAction(t.db, { ...token, only: ['a', 'c'] })
+    expect(await current(build.id)).toEqual(['b:rejected:'])
+    expect((await buildRow(build.id))?.reviewStatus).toBe('rejected')
+    const undone = (await listBuildActivity(t.db, build.id)).filter(
+      (e) => e.type === 'review_undone',
+    )
+    expect(undone).toMatchObject([{ decision: 'approved', snapshotNames: ['a', 'c'] }])
+  })
+
   it('goes back to needs review for a screenshot decision, and reopens the review requests it closed', async () => {
     const { project, owner, lou, build } = await setup()
     await requestReviewsUndoable(t.db, {

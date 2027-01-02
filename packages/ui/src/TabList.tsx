@@ -30,6 +30,7 @@ export function TabList<T extends string>({
   value,
   onChange,
   size = 'md',
+  flush = false,
   className,
   panelClassName,
   children,
@@ -54,6 +55,7 @@ export function TabList<T extends string>({
         activateOnFocus
         className={styles.list}
         data-size={size === 'sm' ? 'sm' : undefined}
+        data-flush={flush || undefined}
       >
         {tabs.map((tab) => {
           const item = (
@@ -92,6 +94,8 @@ export namespace TabList {
     onChange: (value: T) => void
     /** `sm` is the tighter row of a side panel. */
     size?: 'md' | 'sm'
+    /** Starts where the panel starts, for tabs inside a form or a dialog (the next design only). */
+    flush?: boolean
     className?: string
     /** Added to the panel the tabs control. */
     panelClassName?: string

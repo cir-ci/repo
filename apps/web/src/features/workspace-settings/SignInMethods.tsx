@@ -7,6 +7,7 @@ import { workspaceAuthQuery, useSaveWorkspaceAuth } from '#features/members/api.
 import { HttpError } from '#lib/http.ts'
 import { toast } from '#lib/toast.ts'
 import { useDraft } from '#lib/use-draft.ts'
+import { useFocusAfterSave } from '#lib/use-focus-after-save.ts'
 
 import { methodsPatch, type MethodsDraft } from './model.ts'
 import { WorkspaceSso } from './WorkspaceSso.tsx'
@@ -35,6 +36,7 @@ function Methods({ workspace, data }: Methods.Props) {
   const { values: draft, edit, discard, settle } = useDraft(saved)
   const patch = methodsPatch(saved, draft)
   const dirty = Object.keys(patch).length > 0
+  const { ref: formRef, tabIndex, onFocus } = useFocusAfterSave(dirty)
   const locked = !data.canManage || save.isPending
   const change = (key: keyof MethodsDraft) => (on: boolean) => {
     edit({ [key]: on })
@@ -61,6 +63,8 @@ function Methods({ workspace, data }: Methods.Props) {
   return (
     <>
       <SettingsSection
+        ref={formRef}
+        tabIndex={tabIndex}
         title="Sign-in methods"
         description="People sign in with any method the instance offers, but this workspace only shows its projects to sessions that used a method you accept here."
       >
@@ -131,7 +135,12 @@ function Methods({ workspace, data }: Methods.Props) {
       </Banner>
       {save.error && !hasFieldError ? <Banner tone="danger">{save.error.message}</Banner> : null}
       {data.canManage ? (
-        <div className={styles.footer} data-save-bar="" data-clean={dirty ? undefined : ''}>
+        <div
+          className={styles.footer}
+          onFocus={onFocus}
+          data-save-bar=""
+          data-clean={dirty ? undefined : ''}
+        >
           <Button
             variant="ghost"
             disabled={!dirty || save.isPending}

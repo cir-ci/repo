@@ -2,6 +2,7 @@ import { Button, IconButton, Kbd, MinusIcon, PlusIcon, useAnnounce } from '@circ
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, useEffect, useRef } from 'react'
 
 import { regionStyle } from '#features/regions/geometry.ts'
+import { useShortcutStore } from '#lib/stores/shortcut-store.ts'
 
 import {
   growPlaced,
@@ -33,8 +34,10 @@ export interface Placing {
 }
 
 function onKey(event: KeyboardEvent, placing: Placing, inBox: boolean): void {
-  if (event.key === 'Escape') placing.onCancel()
-  else if (!inBox || event.metaKey || event.ctrlKey) return
+  if (event.key === 'Escape') {
+    useShortcutStore.getState().noteEscape()
+    placing.onCancel()
+  } else if (!inBox || event.metaKey || event.ctrlKey) return
   else if (event.key === 'Enter') placing.onPlace()
   else if (event.key === '+' || event.key === '=')
     placing.onChange(growPlaced(placing.box, GROW, placing.image))
@@ -44,6 +47,7 @@ function onKey(event: KeyboardEvent, placing: Placing, inBox: boolean): void {
     const next = nudgePlaced(placing.box, event.key, options, placing.image)
     if (next) placing.onChange(next)
     else if (event.key === 'Tab') return
+    else if (event.key.length === 1) useShortcutStore.getState().noteTyped(event.timeStamp)
   }
   // While the box has the focus no key may decide about the screenshot under it.
   event.preventDefault()

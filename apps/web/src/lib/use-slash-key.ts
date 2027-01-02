@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 
-import { isHandledElsewhere } from './shortcuts.ts'
+import { isHandledElsewhere, keysHeld } from './shortcuts.ts'
 import { useShortcutStore } from './stores/shortcut-store.ts'
 
 /**
@@ -16,7 +16,7 @@ export function useSlashKey(go: () => boolean): void {
     function onKey(event: KeyboardEvent) {
       if (event.key !== '/' || event.defaultPrevented || event.isComposing) return
       if (isHandledElsewhere(event.target, event)) return
-      if (useShortcutStore.getState().drafting.size > 0) return
+      if (useShortcutStore.getState().drafting.size > 0 || keysHeld(event)) return
       if (latest.current()) event.preventDefault()
     }
     window.addEventListener('keydown', onKey)

@@ -15,6 +15,7 @@ const caps = (setupPending: boolean) => ({
   instanceAdmin: true,
   setupPending,
   lastWorkspace: null,
+  belongsToWorkspace: true,
   manageableWorkspaces: [{ slug: 'acme', name: 'Acme', picture: null, role: 'owner' }],
   refusingWorkspaces: [],
   mailConfigured: false,

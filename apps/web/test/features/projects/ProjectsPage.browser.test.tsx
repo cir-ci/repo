@@ -169,6 +169,40 @@ describe('ProjectsPage', () => {
     await expect.element(page.getByRole('img', { name: 'No builds yet' })).toBeVisible()
   })
 
+  it('keeps its columns apart on a tablet in the new design', async () => {
+    const item = overview(
+      'acme',
+      'design-system',
+      build(12, {
+        branch: 'feature/a-long-name',
+        summary: { total: 9, changed: 4, added: 2, removed: 1, unchanged: 2, failed: 0 },
+      }),
+    )
+    item.project.memberCount = 3
+    item.project.memberPreview.push({ id: 'u3', name: 'Max Member', image: null })
+    fakeApi({
+      'GET /api/projects': { body: { projects: [item] } },
+      'GET /api/capabilities': { body: caps() },
+    })
+    await renderPage(<ProjectsPage />, {
+      route: '/',
+      url: '/',
+      design: 'next',
+      viewport: [740, 900],
+    })
+    const row = page.getByRole('link', { name: /design-system/ })
+    await expect.element(row).toBeVisible()
+    const columns = [...row.element().querySelectorAll('[class*="grid"] > *')].filter((el) =>
+      el.checkVisibility(),
+    )
+    expect(columns.length).toBeGreaterThan(3)
+    columns.slice(1).forEach((column, i) => {
+      const before = columns[i]!
+      const end = before.getBoundingClientRect().left + before.scrollWidth
+      expect(end).toBeLessThanOrEqual(column.getBoundingClientRect().left)
+    })
+  })
+
   it('shows the Connect a CI job panel while no project has a build', async () => {
     fakeApi({
       'GET /api/projects': { body: { projects: [overview('acme', 'web-app')] } },
@@ -268,8 +302,21 @@ describe('ProjectsPage', () => {
       'GET /api/capabilities': { body: caps() },
     })
     await renderPage(<ProjectsPage />, { route: '/$workspace', url: '/acme', announcer: true })
-    await expectEmptyState('No projects yet', { body: 'Ask an owner or admin to create one.' })
+    await expectEmptyState('No projects yet', {
+      body: 'Ask an owner or admin to create one, or to add you to one.',
+    })
     expect(page.getByRole('button', { name: /New/ }).elements()).toHaveLength(0)
+  })
+
+  it('tells someone who joined a workspace, but is in none of its projects, to ask for one', async () => {
+    fakeApi({
+      'GET /api/projects': { body: { projects: [] } },
+      'GET /api/capabilities': { body: caps({ belongsToWorkspace: true }) },
+    })
+    await show()
+    await expectEmptyState('No projects yet', {
+      body: 'Ask an owner or admin to create one, or to add you to one.',
+    })
   })
 
   it('tells which sign-in methods a workspace accepts', async () => {

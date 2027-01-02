@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { page, userEvent } from 'vitest/browser'
 
@@ -77,5 +77,22 @@ describe('TabList', () => {
     await expect.poll(() => under('Open')).toBe(true)
     await userEvent.click(page.getByRole('tab', { name: 'Done' }))
     await expect.poll(() => under('Done')).toBe(true)
+  })
+})
+
+describe('flush', () => {
+  it('begins where what is under it begins, in the new design', async () => {
+    document.documentElement.dataset['circiDesign'] = 'next'
+    onTestFinished(() => {
+      delete document.documentElement.dataset['circiDesign']
+    })
+    await render(
+      <TabList flush label="Items" tabs={TABS} value="open" onChange={() => {}}>
+        <p>Shown</p>
+      </TabList>,
+    )
+    const tabs = page.getByRole('tablist').element().getBoundingClientRect()
+    const text = page.getByText('Shown').element().getBoundingClientRect()
+    expect(tabs.left).toBe(text.left)
   })
 })

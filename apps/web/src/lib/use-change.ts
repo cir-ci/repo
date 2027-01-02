@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { isOffline, OFFLINE } from './http.ts'
 import type { CachePatch } from './optimistic.ts'
 import { pendingChanges } from './pending-changes.ts'
+import type { ToastDecision } from './stores/toast-store.ts'
 import { toast } from './toast.ts'
 import { refreshAll, type UndoScope, withUndo } from './undo.ts'
 
@@ -43,6 +44,8 @@ export interface Said {
   scope?: UndoScope
   /** What to say when the undo fails for no reason the server gave. */
   undoFailed?: string
+  /** For a decision on screenshots in the next design: see `ToastInput.decision`. */
+  decision?: ToastDecision
   /** Called once the person took it back. */
   undone?: () => void
 }
@@ -72,12 +75,15 @@ export function runChange<V, R>(
       if (!pending.live()) return
       const said = change.said?.(answer, vars)
       if (!said) return
-      const { message, undo = null, scope = null, undoFailed, undone } = said
+      const { message, undo = null, scope = null, undoFailed, undone, decision } = said
       const refresh = async () => {
         await refreshAll(queryClient)()
         undone?.()
       }
-      toast.show(withUndo(message, undo, scope, refresh, undoFailed))
+      toast.show({
+        ...withUndo(message, undo, scope, refresh, undoFailed),
+        ...(decision ? { decision } : {}),
+      })
     },
     onError: () => pending.fail(),
     onSettled: () => pending.settle(),

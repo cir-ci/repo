@@ -10,7 +10,7 @@ import {
   Text,
 } from '@circi/ui'
 import { useQuery } from '@tanstack/react-query'
-import { Fragment, type Ref, useEffect, useRef, useState } from 'react'
+import { type Ref, useEffect, useRef, useState } from 'react'
 
 import {
   commentsQuery,
@@ -20,7 +20,8 @@ import {
   useMentionMembers,
 } from '#features/builds/api/discussion.ts'
 import { regionHueStyle, regionThreads } from '#features/regions/geometry.ts'
-import { type Mention, splitMentions } from '#lib/mentions.ts'
+import type { Mention } from '#lib/mentions.ts'
+import { MentionText } from '#lib/MentionText.tsx'
 import { RelativeTime } from '#lib/RelativeTime.tsx'
 import { toast } from '#lib/toast.ts'
 
@@ -188,8 +189,15 @@ function ThreadView({
             className={styles.pin}
             onClick={() => root.snapshotName && onShow(root.snapshotName, root.id)}
           >
-            {number ? `${number} · ` : ''}
-            {root.snapshotName}
+            <span className={styles.pinText}>
+              {number ? (
+                <>
+                  <span className={styles.pinNumber}>{number}</span>
+                  <span className={styles.pinDot}> · </span>
+                </>
+              ) : null}
+              <span>{root.snapshotName}</span>
+            </span>
           </button>
         ) : null}
       </CommentView>
@@ -308,20 +316,7 @@ function CommentView({ comment, members, workspace, project, build, children }: 
         ) : (
           <p className={styles.commentBody}>
             <Text>
-              {splitMentions(comment.body, members).map((piece) =>
-                piece.member ? (
-                  <span
-                    key={piece.at}
-                    className={styles.mention}
-                    data-mention=""
-                    title={piece.member.name}
-                  >
-                    @{piece.member.name}
-                  </span>
-                ) : (
-                  <Fragment key={piece.at}>{piece.text}</Fragment>
-                ),
-              )}
+              <MentionText body={comment.body} members={members} mentionClass={styles.mention} />
             </Text>
           </p>
         )}
