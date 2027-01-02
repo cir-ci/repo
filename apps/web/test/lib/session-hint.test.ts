@@ -79,9 +79,20 @@ describe('sessionState', () => {
     expect(sessionState({ isPending: false, user: null, error: { status: 503 } }, ADA).kind).toBe(
       'signed-in',
     )
+    expect(sessionState({ isPending: false, user: null, error: { status: 429 } }, ADA).kind).toBe(
+      'signed-in',
+    )
     expect(sessionState({ isPending: false, user: null, error: { status: 503 } }, null).kind).toBe(
       'signed-out',
     )
+  })
+
+  it('stays signed out through further checks once one answered with nobody, until a real session', () => {
+    expect(sessionState({ isPending: true, user: null }, ADA, true)).toEqual({ kind: 'signed-out' })
+    expect(
+      sessionState({ isPending: false, user: null, error: { status: 503 } }, ADA, true),
+    ).toEqual({ kind: 'signed-out' })
+    expect(sessionState({ isPending: false, user: ADA }, ADA, true).kind).toBe('signed-in')
   })
 })
 

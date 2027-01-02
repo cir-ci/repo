@@ -11,7 +11,7 @@ import { forgetPendingChanges } from '#lib/pending-changes.ts'
 import { isPersistable, PERSIST_MAX_AGE } from '#lib/persist-policy.ts'
 import { forgetPrivateFiles } from '#lib/private-files.ts'
 import { createQueryRecords } from '#lib/query-records.ts'
-import { clearSessionHint } from '#lib/session-hint.ts'
+import { clearSessionHint, readSessionHint } from '#lib/session-hint.ts'
 import { useRecentSearchesStore } from '#lib/stores/recent-searches-store.ts'
 import { useRecentStore } from '#lib/stores/recent-store.ts'
 import { useTabStore } from '#lib/stores/tab-store.ts'
@@ -192,13 +192,16 @@ function forgetLocalPrivate(keepTabs: boolean): void {
  * stops storing (in the other tabs too). Never rejects.
  */
 export async function purgePersisted(keep: { keepTabs?: boolean } = {}): Promise<void> {
+  // Each purge the others hear of makes them fetch again, and their 401s purge in turn. Without a
+  // remembered person or a cache being kept here, they have been told already.
+  const tell = active !== undefined || readSessionHint() !== null
   clearSessionHint()
   stopActive()
   forgetLocalPrivate(keep.keepTabs === true)
   try {
     // A BroadcastChannel has no target origin (it never leaves this one).
     // oxlint-disable-next-line unicorn/require-post-message-target-origin
-    channel?.postMessage('purge')
+    if (tell) channel?.postMessage('purge')
   } catch {
     // A closed channel: the other tabs find out on their next session check.
   }

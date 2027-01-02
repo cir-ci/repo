@@ -175,6 +175,27 @@ describe('the stored query cache', () => {
     useTabStore.getState().clear()
   })
 
+  it('tells the other tabs once: a purge with nothing left to drop is no news to them', async () => {
+    const other = new BroadcastChannel('circi-purge')
+    const sender = new BroadcastChannel('circi-purge')
+    const heard: unknown[] = []
+    other.addEventListener('message', (event) => heard.push(event.data))
+    try {
+      writeSessionHint({ id: 'u1', name: 'Ada', email: 'a@b.test', image: null })
+      await purgePersisted()
+      await purgePersisted()
+      await purgePersisted()
+      // Sent last, so it arrives after whatever the purges sent.
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin
+      sender.postMessage('end')
+      await vi.waitFor(() => expect(heard).toContain('end'))
+      expect(heard).toEqual(['purge', 'end'])
+    } finally {
+      other.close()
+      sender.close()
+    }
+  })
+
   it("another tab's purge stops this tab storing and empties its memory", async () => {
     const mine = client()
     startPersisting(mine, 'u1', THROTTLE)

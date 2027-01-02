@@ -73,6 +73,7 @@ export function Shell() {
   // is checked (see lib/session-hint.ts), but only if the server confirmed them in the last 12 h;
   // an older hint shows the plain checking path. Read once; the checked session takes over.
   const [hint] = useState(() => readFreshSessionHint())
+  const [ended, setEnded] = useState(false)
   const state = sessionState(
     {
       isPending,
@@ -80,10 +81,12 @@ export function Shell() {
       error: error ? { status: error.status } : null,
     },
     hint,
+    ended,
   )
   // Keep the stored cache in step with the session: remember the person, or drop everything of theirs.
   const syncKey = state.kind === 'signed-in' ? `${state.user.id}:${state.verified}` : state.kind
   useEffect(() => {
+    if (state.kind === 'signed-out') setEnded(true)
     const action = sessionSync(state, readSessionHint())
     if (action === 'forget' || action === 'switch') {
       // On a switch the tab gate has already taken the new person's tabs (replacing the old ones).

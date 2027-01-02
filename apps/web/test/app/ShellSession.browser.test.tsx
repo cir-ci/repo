@@ -156,6 +156,21 @@ describe('a 401 from any request', () => {
     expect(purgePersisted).toHaveBeenCalled()
   })
 
+  it('purges and checks once for several requests refused together', async () => {
+    const queryClient = createQueryClient()
+    await Promise.allSettled(
+      ['for-you', 'mentions', 'snoozed'].map((list) =>
+        queryClient.fetchQuery({
+          queryKey: ['inbox', list],
+          retry: false,
+          queryFn: () => Promise.reject(new HttpError(401, 'Not signed in')),
+        }),
+      ),
+    )
+    expect(auth.getSession).toHaveBeenCalledTimes(1)
+    expect(purgePersisted).toHaveBeenCalledTimes(1)
+  })
+
   it('does the same for a change', async () => {
     const notify = vi.spyOn(auth.$store, 'notify')
     const queryClient = createQueryClient()
